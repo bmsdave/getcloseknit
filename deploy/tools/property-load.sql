@@ -140,6 +140,7 @@ VALUES ('src-osm-greater-london-2026-09', 'https://download.geofabrik.de/europe/
 ON CONFLICT (id) DO NOTHING;
 -- \copy osm_road (highway, name, geometry) ... from the extracted roads.csv (see etl_property.py roads stage)
 SELECT rebuild_city_blocks('src-os-open-uprn-2026-08');
+SELECT rebuild_area_home_point();  -- migration 147: where each area's places are measured from
 
 DROP TABLE staging_address_uprn; DROP TABLE staging_uprn_point; DROP TABLE staging_parcel;
 ANALYZE parcel; ANALYZE property; ANALYZE property_stock_value; ANALYZE city_block;

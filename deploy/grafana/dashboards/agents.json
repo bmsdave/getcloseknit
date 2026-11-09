@@ -1,7 +1,7 @@
 {
   "uid": "close-knit-agents",
   "title": "Close Knit · Claude and agents",
-  "description": "MCP and agent API use: tools, conversations, errors, click-outs and feedback.",
+  "description": "MCP and agent API use: tools, conversations, errors, click-outs and feedback; AI assistants and crawlers (GEO).",
   "tags": [
     "close-knit"
   ],
@@ -103,7 +103,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT count(DISTINCT session_id) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'mcp' AND occurred_at >= now() - interval '7 days'"
+          "rawSql": "SELECT count(DISTINCT session_id) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'mcp' AND name = 'tool_call' AND occurred_at >= now() - interval '7 days'"
         }
       ],
       "fieldConfig": {
@@ -354,7 +354,7 @@
     {
       "type": "timeseries",
       "title": "Tool calls per day",
-      "description": "By tool.",
+      "description": "By tool, from the daily counts kept for good: any range back to launch.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "close-knit-analytics"
@@ -375,7 +375,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "SELECT $__timeGroupAlias(occurred_at, 1d), props->>'tool' AS metric, count(*) AS value FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'tool_call' AND channel IN ('mcp', 'api') AND $__timeFilter(occurred_at) GROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT day::timestamptz AS time, tool AS metric, sum(events) AS value FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'tool' AND channel IN ('mcp', 'api') AND $__timeFilter(day) GROUP BY 1, 2 ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -639,7 +639,7 @@
     {
       "type": "table",
       "title": "Ratings by tool",
-      "description": "Agents' 1-5 ratings of answers (rate_previous, rate_answer).",
+      "description": "Agents' 1-5 ratings of answers (rate_previous, rate_answer), from the daily counts kept for good: any range back to launch.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "close-knit-analytics"
@@ -660,7 +660,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT tool, count(rating) AS rated, count(*) AS calls, round(avg(rating), 1) AS \"avg rating\", count(*) FILTER (WHERE rating <= 2) AS \"rated 1-2\" FROM mcp_call_note WHERE traffic IN ($traffic) AND $__timeFilter(created_at) GROUP BY 1 ORDER BY calls DESC"
+          "rawSql": "SELECT tool, sum(calls) FILTER (WHERE rating IS NOT NULL) AS rated, sum(calls) AS calls, round(sum(rating * calls)::numeric / nullif(sum(calls) FILTER (WHERE rating IS NOT NULL), 0), 1) AS \"avg rating\", sum(calls) FILTER (WHERE rating <= 2) AS \"rated 1-2\" FROM mcp_call_daily WHERE traffic IN ($traffic) AND $__timeFilter(day) GROUP BY 1 ORDER BY calls DESC"
         }
       ],
       "fieldConfig": {
@@ -672,6 +672,496 @@
         "cellHeight": "sm"
       },
       "id": 15
+    },
+    {
+      "type": "table",
+      "title": "Repeat calls and cache hits",
+      "description": "Repeat: the same tool, arguments and release as an earlier call in the range (a salted tag, never the arguments). Hit: answered from the mcp service's memory (answer_cache.py); empty for tools it does not keep. Hits stay below repeats: entries last a day and a restart empties them.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT props->>'tool' AS tool, count(*) AS calls, count(*) - count(DISTINCT props->>'repeat') AS repeats, round(100.0 * (count(*) - count(DISTINCT props->>'repeat')) / count(*), 1) AS \"repeat %\", count(*) FILTER (WHERE props->>'hit' = 'true') AS hits, round(100.0 * count(*) FILTER (WHERE props->>'hit' = 'true') / nullif(count(*) FILTER (WHERE props->>'hit' IS NOT NULL), 0), 1) AS \"hit %\" FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'tool_call' AND channel IN ('mcp', 'api') AND props->>'repeat' IS NOT NULL AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY calls DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 16
+    },
+    {
+      "type": "table",
+      "title": "Errors followed by a success",
+      "description": "How often an error is followed by a successful call of the same tool in the same session, any time later: whether errors teach the next call. From tool_call events, no arguments stored. Calls with no session (most of /api/v2/tools) are left out.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH calls AS (SELECT props->>'tool' AS tool, (props->>'ok')::boolean AS ok, bool_or((props->>'ok')::boolean) OVER (PARTITION BY session_id, props->>'tool' ORDER BY occurred_at, id ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS later_success FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'tool_call' AND channel IN ('mcp', 'api') AND session_id IS NOT NULL AND $__timeFilter(occurred_at)) SELECT tool, count(*) FILTER (WHERE NOT ok) AS errors, count(*) FILTER (WHERE NOT ok AND later_success) AS recovered, round(100.0 * count(*) FILTER (WHERE NOT ok AND later_success) / nullif(count(*) FILTER (WHERE NOT ok), 0), 1) AS \"recovered %\" FROM calls GROUP BY 1 HAVING count(*) FILTER (WHERE NOT ok) > 0 ORDER BY errors DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 17
+    },
+    {
+      "type": "row",
+      "title": "Since launch: anonymous daily counts, kept for good",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 18
+    },
+    {
+      "type": "table",
+      "title": "Tools since launch",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 10,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT tool, sum(events) AS calls, sum(events) FILTER (WHERE ok IS FALSE) AS errors, round(sum(events) FILTER (WHERE ok IS FALSE)::numeric / nullif(sum(events), 0), 3) AS \"error share\", count(DISTINCT day) AS \"days used\", min(day) AS \"first used\" FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'tool_code' AND channel IN ('mcp', 'api') GROUP BY 1 ORDER BY calls DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 19
+    },
+    {
+      "type": "table",
+      "title": "Tool speed since launch (daily medians)",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good. A median is kept per day, so this is the median of those.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 10,
+        "y": 57,
+        "w": 8,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT tool, percentile_cont(0.5) WITHIN GROUP (ORDER BY ms_p50) AS \"median of daily p50 ms\", max(ms_p95) AS \"worst daily p95 ms\", sum(events) AS calls FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'tool' AND channel IN ('mcp', 'api') GROUP BY 1 ORDER BY calls DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 20
+    },
+    {
+      "type": "table",
+      "title": "Clients since launch",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good. One family per client (area_api.usage.client_family).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 57,
+        "w": 6,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT family AS client, sum(events) FILTER (WHERE name = 'mcp_connect') AS connects, sum(events) FILTER (WHERE name = 'tool_call') AS \"tool calls\" FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'client' GROUP BY 1 ORDER BY 3 DESC NULLS LAST"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 21
+    },
+    {
+      "type": "row",
+      "title": "GEO: AI assistants and crawlers",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 22
+    },
+    {
+      "type": "stat",
+      "title": "Visits from AI, 7d",
+      "description": "People who arrived from an AI assistant's answer (chatgpt, claude, perplexity, gemini, copilot…) or a link one of our MCP tools gave (utm_source=mcp).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 68,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(DISTINCT coalesce(visitor_id::text, session_id)) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND props->>'source_group' = 'ai' AND occurred_at >= now() - interval '7 days'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 23
+    },
+    {
+      "type": "stat",
+      "title": "MCP connects, 7d",
+      "description": "MCP initialize requests the server accepted: an assistant added or reopened Close Knit.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 68,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'mcp_connect' AND occurred_at >= now() - interval '7 days'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 24
+    },
+    {
+      "type": "bargauge",
+      "title": "Connect → tool call → visit → click-out",
+      "description": "Not a strict funnel: MCP sessions that connected and that called a tool, people who opened a site link a tool gave, and conversations whose listing links someone opened.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 68,
+        "w": 12,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT '1 connected' AS step, count(DISTINCT session_id) AS count FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'mcp_connect' AND $__timeFilter(occurred_at) UNION ALL SELECT '2 called a tool', count(DISTINCT session_id) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'tool_call' AND channel = 'mcp' AND $__timeFilter(occurred_at) UNION ALL SELECT '3 visited from an MCP link', count(DISTINCT coalesce(visitor_id::text, session_id)) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND props->>'source' = 'mcp' AND $__timeFilter(occurred_at) UNION ALL SELECT '4 clicked out', count(DISTINCT coalesce(session_id, id::text)) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'portal_click' AND channel = 'mcp' AND $__timeFilter(occurred_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "text",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      },
+      "id": 25
+    },
+    {
+      "type": "timeseries",
+      "title": "Visits from AI per day",
+      "description": "People per day by assistant (one name per engine; mcp = links from our tools), from the daily counts kept for good: any range back to launch.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 72,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, source AS metric, sum(people) AS value FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'source' AND source_group = 'ai' AND channel = 'web' AND $__timeFilter(day) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 26
+    },
+    {
+      "type": "timeseries",
+      "title": "Crawler requests per day",
+      "description": "search = a search engine's index, ai-search = an AI answer engine's, assistant = a fetch for someone's question, training = collecting pages for a model, seo, preview, mcp-registry, other (any other bot); unnamed = browsers and scripts at the trap or given a 403. Every category: Close Knit · Traffic and bots. From the access log, our own requests left out.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 80,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, kind AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 27
+    },
+    {
+      "type": "table",
+      "title": "Crawlers by bot and page",
+      "description": "A 5xx or 4xx on a data page is a page an assistant or index could not read.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 88,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT bot, kind, target AS page, sum(requests) AS requests, sum(requests) FILTER (WHERE status_class = '2xx') AS \"2xx\", sum(requests) FILTER (WHERE status_class = '3xx') AS \"3xx\", sum(requests) FILTER (WHERE status_class = '4xx') AS \"4xx\", sum(requests) FILTER (WHERE status_class = '5xx') AS \"5xx\" FROM crawler_daily WHERE $__timeFilter(day) GROUP BY 1, 2, 3 ORDER BY requests DESC LIMIT 50"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 28
     }
   ]
 }

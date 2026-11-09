@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from . import coverage, evidence, schools
+from . import coverage, evidence, schools, verify_links
 
 SCHEMA_VERSION = "area-home.v1"
 CAVEATS = [
@@ -80,6 +80,18 @@ LEFT JOIN article4_coverage c ON 'uk:lad:' || c.borough_code = b.id
 LEFT JOIN area_broadband bb ON bb.geography_id = b.id
 WHERE g.id = %s"""
 
+# r5 listing-check: the live Article 4 directions on anything but householder works (change of use, such as a house to
+# a small HMO) over the area, each with the share of the area it covers. area_restriction counts householder ones
+# only, so without these an area under three such directions read "no Article 4".
+ARTICLE4_OTHER_SQL = """-- evidence:area-home-article4-other
+WITH g AS (SELECT ST_Transform(geometry, 27700) AS geom FROM area_geography WHERE id = %s)
+SELECT a.id, a.reference, ST_Area(ST_Intersection(a.geom, g.geom)) / nullif(ST_Area(g.geom), 0) AS share
+FROM article4_area a, g
+WHERE NOT a.householder AND ST_Intersects(a.geom, g.geom)
+ORDER BY share DESC, a.reference"""
+ARTICLE4_MIN_SHARE = 0.005  # an edge sliver under 0.5% of the area is the neighbour's direction, not this area's
+ARTICLE4_SHOWN = 5
+
 SOURCES_SQL = """-- evidence:area-home-sources
 SELECT s.id, s.source_url, s.licence, s.attribution FROM source_release s WHERE s.id = ANY(%s) ORDER BY s.id"""
 
@@ -109,7 +121,25 @@ def _pct(share: float | None) -> str:
     return "under 1%" if 0 < share < 0.005 else f"{round(share * 100)}%"
 
 
-def extend_value(row: Mapping[str, Any], borough: Mapping[str, Any] | None) -> dict:
+def other_article4(rows: list[Mapping[str, Any]]) -> dict:
+    """{share, count, directions: [{reference, share, verifyUrl}]}: the non-householder directions over the area;
+    share is the largest share one of them covers (at least that much of the area is under one)."""
+    covering = [row for row in rows if (row.get("share") or 0) >= ARTICLE4_MIN_SHARE]
+    return {"share": _share(max((row["share"] for row in covering), default=0.0)), "count": len(covering),
+            "directions": [{"reference": row.get("reference"), "share": _share(row["share"]),
+                            "verifyUrl": verify_links.planning_entity_url(row.get("id"))}
+                           for row in covering[:ARTICLE4_SHOWN]]}
+
+
+def other_article4_pct(other: Mapping[str, Any]) -> str:
+    """otherArticle4's share as text: exact for one direction (or all the land), else "at least" (the largest one's
+    share is a floor: together they may cover more)."""
+    share = other.get("share") or 0.0
+    return _pct(share) if (other.get("count") or 0) <= 1 or share >= 0.995 else f"at least {_pct(share)}"
+
+
+def extend_value(row: Mapping[str, Any], borough: Mapping[str, Any] | None,
+                 other: list[Mapping[str, Any]] | None = None) -> dict:
     area = float(row["area_m2"])
     listed = {"gradeI": row["listed_grade_i"], "gradeIIStar": row["listed_grade_ii_star"], "gradeII": row["listed_grade_ii"]}
     published = borough.get("article4_areas") if borough else None
@@ -124,6 +154,8 @@ def extend_value(row: Mapping[str, Any], borough: Mapping[str, Any] | None) -> d
         "regionShare": _share(row["london_share"]),
         # Unknown (no coverage row), published (areas > 0), or not published: never "no Article 4 here".
         "article4Data": None if published is None else "published" if published > 0 else "not-published",
+        # Directions on other permitted development (not householder works); None when the borough publishes none.
+        "otherArticle4": other_article4(other or []) if published else None,
     }
 
 
@@ -148,6 +180,12 @@ def card_notes(value: Mapping[str, Any], borough_name: str | None) -> list[str]:
             starred = listed["gradeI"] + listed["gradeIIStar"]
             notes.append(f"{listed['total']:,} listed {'building' if listed['total'] == 1 else 'buildings'}"
                          + (f" ({starred} grade I or II*)" if starred else ""))
+        other = extend.get("otherArticle4") or {}
+        if other.get("count"):
+            count = other["count"]
+            notes.append(f"{count} other Article 4 {'direction' if count == 1 else 'directions'} (not on householder "
+                         f"works) {'covers' if count == 1 else 'cover'} {other_article4_pct(other)} of the land: check what "
+                         "each restricts at its planning.data page")
         if extend["article4Data"] == "not-published":
             notes.append(f"{borough_name or 'The borough'} has not published Article 4 data: check the council's map")
     broadband = value.get("broadband")
@@ -209,12 +247,13 @@ def _home_value(connection: Any, area_id: str) -> dict | None:
     if not (restriction or broadband or settled):
         return None
     borough = _one(connection, BOROUGH_SQL, area_id)
+    other = list(connection.execute(ARTICLE4_OTHER_SQL, (area_id,))) if restriction else []
     fibre = borough.get("full_fibre_share") if borough else None
     region = next((row["region_code"] for row in (restriction, broadband) if row and row.get("region_code")), None)
     value = {
         "borough": {"id": borough["id"], "name": borough["name"]} if borough else None,
         "rankScope": coverage.rank_scope(region),
-        "extend": extend_value(restriction, borough) if restriction else None,
+        "extend": extend_value(restriction, borough, other) if restriction else None,
         "broadband": ranked_value(broadband, premises=broadband["premises"],
                                   boroughFullFibreShare=_share(fibre)) if broadband else None,
         "settled": ranked_value(settled, residents=settled["residents"]) if settled else None,

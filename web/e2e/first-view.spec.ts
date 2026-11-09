@@ -132,7 +132,8 @@ test("the Claude link opens /agents", async ({ page }) => {
 
 test("the default title and description carry the value line, and pages stay unlisted", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveTitle(`Close Knit: ${VALUE_LINE.charAt(0).toLowerCase()}${VALUE_LINE.slice(1)}`);
+  // The search title is the short one (lib/seo.ts › homeTitle); the description still opens with the value line.
+  await expect(page).toHaveTitle("Close Knit: what homes sold for, areas that fit your budget");
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", new RegExp(`^${VALUE_LINE}`));
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
 });

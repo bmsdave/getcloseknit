@@ -5,6 +5,7 @@
  * readable without changing the underlying values.
  */
 
+import { isCategoricalLayer } from "./build-age";
 import { censusView } from "./census-layers";
 import { filteredCrimeValue } from "./crime-filter";
 import { changeAvailable } from "./map-trend";
@@ -18,6 +19,17 @@ export interface ScaledEntry {
   /** The rank in England (stored per release, migration 124): the scale of a view across regions. */
   countryPercentile?: number | null;
   breakdown?: Record<string, number>;
+}
+
+/**
+ * Layers that open on their rank, coloured by the areas in view (lib/view-scale.ts) with the legend in real values:
+ * on England's fixed breaks nearly all of London read red for Refusals (planning round 2), and Renovation is a
+ * score whose spread is regional. Actual values stay a choice in Colour range.
+ */
+export const RANK_FIRST_LAYERS: readonly string[] = ["planning-refusal-rate", "planning-renovation"];
+
+export function opensOnRank(layer: string | null | undefined): boolean {
+  return !!layer && RANK_FIRST_LAYERS.includes(layer);
 }
 
 export function scaledMapValue(entry: ScaledEntry, mode: LegendScaleMode): number | null {
@@ -38,7 +50,7 @@ export function effectiveScaleMode(
   crimeFilterActive: boolean,
 ): LegendScaleMode {
   // My match paints its own bands by percentile among the scored areas: no other scale applies.
-  if (metricId === "personal-match") return "linear";
+  if (metricId === "personal-match" || isCategoricalLayer(metricId)) return "linear";
   if (mode === "change" && !changeAvailable(metricId)) return "linear";
   if (censusView(metricId)) return "linear";
   if (metricId === "crime" && crimeFilterActive && mode === "percentile") return "linear";

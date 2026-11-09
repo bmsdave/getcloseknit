@@ -60,6 +60,11 @@ export function sectorTitle(sector: { code: string; name: string | null }): stri
   return sector.name ? `${sector.code} · ${sector.name}` : sector.code;
 }
 
+/** The page's search title, as its H1 reads: "Sector W5 1 house prices per m², Pitshanger". */
+export function sectorSearchTitle(sector: { code: string; name: string | null }): string {
+  return `Sector ${sector.code} house prices per m²${sector.name ? `, ${sector.name}` : ""}`;
+}
+
 // ---- Reading the API -----------------------------------------------------------------------
 
 function record(value: unknown): Record<string, unknown> | null {

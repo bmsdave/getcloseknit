@@ -4,6 +4,7 @@ The reader tests run the production SQL text (evidence:search, address-search, d
 property-search) against an in-memory SQLite copy of live-shaped rows; the only changes are
 mechanical dialect ones (ILIKE -> LIKE, %s -> ?, ::text dropped, ST_*/to_char stubbed).
 """
+import re
 import sqlite3
 import unittest
 
@@ -56,6 +57,7 @@ class SqliteSearch:
         db.create_function("ST_X", 1, lambda g: 0.0)
         db.create_function("ST_Y", 1, lambda g: 51.5)
         db.create_function("to_char", 2, lambda v, f: None)
+        db.create_function("regexp", 2, lambda pattern, text: re.search(pattern, text or "", re.I) is not None)
         db.executescript("""
             CREATE TABLE area_geography (id text, kind text, official_code text, name text, parent_id text, geometry text);
             CREATE TABLE area_label (geography_id text, friendly_name text, postcode_district text);
@@ -102,7 +104,8 @@ class SqliteSearch:
             return [{"t": False}]
         if marker in ("-- evidence:search", "-- evidence:address-search", "-- evidence:district-areas",
                       "-- evidence:property-search", "-- evidence:address-by-postcode"):
-            text = sql.split("\n", 1)[1].replace("::text", "").replace("ILIKE", "LIKE").replace("%s", "?")
+            text = sql.split("\n", 1)[1].replace("::text", "").replace("ILIKE", "LIKE").replace("~*", "REGEXP")
+            text = text.replace("%s", "?")
             return self.db.execute(text, params).fetchall()
         if marker in ("-- evidence:station-search", "-- evidence:postcode-area"):
             return []

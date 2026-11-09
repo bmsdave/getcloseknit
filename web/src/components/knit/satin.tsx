@@ -1,39 +1,25 @@
 /**
- * Satin-stitched charts (DESIGN.md › Charts): legends, meters, steps, shares and
- * swatches are embroidered blocks: a felt base in the yarn's shade, close
- * slanted threads, and a contour stitch, so every edge is clean. Line charts and
- * dividers are stem stitch. The text value always sits beside the stitching.
+ * Chart blocks (DESIGN.md › Charts): legends, meters, steps, shares and swatches
+ * are plain rounded blocks in the yarn's colour, on a --wool track where they
+ * measure. Line charts and dividers are stem stitch. The text value always sits
+ * beside the block.
  */
-import { useId, type CSSProperties, type ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
-import { tone } from "@/lib/knit";
-import { satinThreads, STEM_DASH } from "@/lib/satin";
+import { STEM_DASH } from "@/lib/satin";
 
-const idPart = (value: string) => value.replace(/[^a-zA-Z0-9]/g, "");
 const f = (n: number) => +n.toFixed(2);
 
-/** One satin block, for use inside an <svg>. */
-export function SatinBlock({ x, y, width, height, colour, slant = 4, seed = 1 }: {
+/**
+ * One block, for use inside an <svg>: a single rounded rect in the yarn's colour. Stitched threads
+ * cost kilobytes per block, and a page draws hundreds of blocks (twice: the HTML and the RSC payload).
+ * `slant` and `seed` are accepted for callers and unused.
+ */
+export function SatinBlock({ x, y, width, height, colour }: {
   x: number; y: number; width: number; height: number; colour: string; slant?: number; seed?: number;
 }) {
-  const id = `sb${idPart(useId())}`;
   if (width <= 0.5) return null;
-  const rx = Math.min(2.5, height / 4);
-  const { tones, sheen } = satinThreads(x, y, width, height, slant, seed);
-  return (
-    <g className="satin">
-      <clipPath id={id}><rect x={f(x)} y={f(y)} width={f(width)} height={f(height)} rx={f(rx)} /></clipPath>
-      <rect x={f(x)} y={f(y)} width={f(width)} height={f(height)} rx={f(rx)} style={{ fill: tone(colour, -0.12) }} />
-      <g clipPath={`url(#${id})`} fill="none" strokeLinecap="round" strokeWidth={2.2}>
-        <path d={tones[0]} style={{ stroke: tone(colour, -0.08) }} />
-        <path d={tones[1]} style={{ stroke: colour }} />
-        <path d={tones[2]} style={{ stroke: tone(colour, 0.05) }} />
-        <path d={sheen} style={{ stroke: tone(colour, 0.42) }} strokeWidth={0.5} opacity={0.4} />
-      </g>
-      <rect x={f(x + 0.4)} y={f(y + 0.4)} width={f(width - 0.8)} height={f(height - 0.8)} rx={f(Math.min(2.2, height / 4))}
-        fill="none" style={{ stroke: tone(colour, -0.35) }} strokeWidth={0.8} opacity={0.8} />
-    </g>
-  );
+  return <rect className="satin" x={f(x)} y={f(y)} width={f(width)} height={f(height)} rx={f(Math.min(2.5, height / 4))} style={{ fill: colour }} />;
 }
 
 /** An unworked block: plain felt in --wool. */

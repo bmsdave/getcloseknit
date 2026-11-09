@@ -87,7 +87,7 @@ export function SectionTabs({ sections, prefix = "", scrollRoot = null, onGo }: 
       <ul ref={list}>
         {sections.map((section) => (
           <li key={section.id}>
-            <a href={`#${prefix}${section.id}`} data-testid={`area-tab-${section.id}`} data-section={section.id}
+            <a href={`#${prefix}${section.id}`} data-control="area.tab" data-control-value={section.id} data-testid={`area-tab-${section.id}`} data-section={section.id}
               aria-current={current === section.id ? "true" : undefined}
               onClick={(event) => {
                 if (!onGo || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

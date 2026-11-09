@@ -112,7 +112,9 @@ BEGIN
     PERFORM activate_product_release(rel);
     RAISE NOTICE 'activated % (+ %, - %)', rel, added, dropped;
 END
-$stage$;"""
+$stage$;
+-- The new release id is not in the planner's statistics yet (release_guard.ANALYZE_MEMBERS says why).
+ANALYZE product_release_member;"""
 
 
 def write(path: str, parts: Iterable[str]) -> str:

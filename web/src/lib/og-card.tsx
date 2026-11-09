@@ -5,10 +5,14 @@
  * reads no woff2 or variable fonts, so public/og holds static TTF instances of app/fonts' file, made
  * with fontTools' instancer at wght 500/opsz 18 and wght 800/opsz 72) and a band of the yarn box.
  * No textures. A card off real data says so on it.
+ * The same facts as share images (lib/share-image.ts): a 4:5 post and a 9:16 story with the number
+ * large, the source and getcloseknit.com, over the knitted street (public/og/share-street.svg).
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
+
+import { SHARE_FORMATS, SHARE_SITE, shareFileName, shareStreetAspect, type ShareFormat } from "./share-image";
 
 export const CARD_SIZE = { width: 1200, height: 630 } as const;
 export const CARD_TYPE = "image/png";
@@ -48,6 +52,20 @@ function loadAssets() {
   ]).then(([logo, regular, bold]) => ({ logo: `data:image/svg+xml;base64,${logo}`, regular, bold }));
   return assets;
 }
+
+let street: Promise<string> | null = null;
+
+function loadStreet() {
+  street ??= readFile(join(process.cwd(), "public/og/share-street.svg"), "base64").then((svg) => `data:image/svg+xml;base64,${svg}`);
+  return street;
+}
+
+const FONTS = (regular: Buffer, bold: Buffer) => [
+  { name: "Bricolage", data: regular, weight: 500 as const, style: "normal" as const },
+  { name: "Bricolage", data: bold, weight: 800 as const, style: "normal" as const },
+];
+// A card follows the data release, not each request.
+const CACHE = "public, max-age=86400, stale-while-revalidate=604800";
 
 export async function renderCard(input: CardInput): Promise<ImageResponse> {
   const { logo, regular, bold } = await loadAssets();
@@ -94,12 +112,78 @@ export async function renderCard(input: CardInput): Promise<ImageResponse> {
     ),
     {
       ...CARD_SIZE,
-      fonts: [
-        { name: "Bricolage", data: regular, weight: 500, style: "normal" },
-        { name: "Bricolage", data: bold, weight: 800, style: "normal" },
-      ],
-      // A card follows the data release, not each request.
-      headers: { "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400" },
+      fonts: FONTS(regular, bold),
+      headers: { "Cache-Control": CACHE },
+    },
+  );
+}
+
+/** "£9,850 per m²" → ["£9,850", "per m²"], so the number can be drawn large and its unit beside it. */
+export function splitFigure(figure: string): [number: string, unit: string | null] {
+  const match = /^(.*?\d)\s*((?:per |\/)(?:m²|sq ft))$/.exec(figure);
+  return match ? [match[1], match[2].startsWith("/") ? `per ${match[2].slice(1)}` : match[2]] : [figure, null];
+}
+
+const STREET_ASPECT = shareStreetAspect();
+/** A story's top and bottom bands, where story viewers draw their own bars: only the street goes there. */
+export const STORY_SAFE = 250;
+
+/** A share image: the card's facts as a 4:5 post or a 9:16 story, over the knitted street. */
+export async function renderShareImage(format: ShareFormat, input: CardInput): Promise<ImageResponse> {
+  const [{ logo, regular, bold }, streetSrc] = await Promise.all([loadAssets(), loadStreet()]);
+  const size = SHARE_FORMATS[format];
+  const story = format === "story";
+  const streetHeight = Math.round(size.width * STREET_ASPECT);
+  const [number, unit] = input.figure ? splitFigure(input.figure) : [null, null];
+  const titleSize = input.title.length > 40 ? 68 : input.title.length > 22 ? 84 : 104;
+  const numberSize = (story ? 210 : 180) * (number && number.length > 8 ? 0.8 : 1);
+  return new ImageResponse(
+    (
+      <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: PAPER, color: INK, fontFamily: "Bricolage" }}>
+        <div style={{ display: "flex", flexDirection: "column", flex: 1, padding: story ? `${STORY_SAFE}px 84px ${Math.max(40, STORY_SAFE - streetHeight)}px` : "76px 84px 36px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 22 }}>
+              {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+              <img src={logo} width={96} height={96} />
+              <span style={{ fontSize: 46, fontWeight: 800, letterSpacing: "-0.03em" }}>close knit</span>
+            </div>
+            {input.demo && (
+              <span style={{ display: "flex", background: ACCENT, color: INK, fontSize: 28, fontWeight: 800, padding: "12px 24px", borderRadius: 999 }}>
+                {DEMO_LABEL}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", flex: 1, justifyContent: "center", padding: "40px 0" }}>
+            <span style={{ fontSize: 36, fontWeight: 500, color: MUTED }}>{input.eyebrow}</span>
+            <span style={{ fontSize: titleSize, fontWeight: 800, letterSpacing: "-0.03em", lineHeight: 1.04, marginTop: 12 }}>{input.title}</span>
+            {number && (
+              <div style={{ display: "flex", flexDirection: "column", marginTop: story ? 96 : 56 }}>
+                <span style={{ fontSize: numberSize, fontWeight: 800, color: PRIMARY, letterSpacing: "-0.04em", lineHeight: 1 }}>{number}</span>
+                {unit && <span style={{ fontSize: 44, fontWeight: 800, color: PRIMARY, marginTop: 4 }}>{unit}</span>}
+              </div>
+            )}
+            {input.aside && <span style={{ fontSize: 48, fontWeight: 500, marginTop: 28, lineHeight: 1.15 }}>{input.aside}</span>}
+            {input.lines && input.lines.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", marginTop: 32, gap: 10 }}>
+                {input.lines.slice(0, 3).map((line, index) => (
+                  <span key={line} style={{ fontSize: 44, fontWeight: 500 }}>{`${index + 1}. ${line}`}</span>
+                ))}
+              </div>
+            )}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <span style={{ fontSize: 28, fontWeight: 500, color: MUTED, lineHeight: 1.3 }}>{input.source}</span>
+            <span style={{ fontSize: 44, fontWeight: 800, letterSpacing: "-0.02em" }}>{SHARE_SITE}</span>
+          </div>
+        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+        <img src={streetSrc} width={size.width} height={streetHeight} />
+      </div>
+    ),
+    {
+      ...size,
+      fonts: FONTS(regular, bold),
+      headers: { "Cache-Control": CACHE, "Content-Disposition": `inline; filename="${shareFileName(input.title, format)}"` },
     },
   );
 }

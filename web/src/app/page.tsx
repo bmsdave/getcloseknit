@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { preconnect, preload } from "react-dom";
 
+import { BrowseAreasSection } from "@/components/browse-areas";
 import { ExplorerPage } from "@/components/explorer-page";
 import { InlineScript } from "@/components/inline-script";
 import { serverCoverage, serverCoversEngland, serverDefaults } from "@/lib/deployment";
@@ -9,7 +11,7 @@ import { BASE_STYLE } from "@/lib/map-core";
 import { mapPreloads } from "@/lib/map-preload";
 import { PANEL_WIDTH_BOOT } from "@/lib/panel-width";
 import { applyEnvDefaults, DEV_QUERY_PARAM, parseMapState, selectedFitZoom, shouldFitSelectedArea } from "@/lib/map-state";
-import { homeDescription, homeTitle, pageMetadata, siteOrigin, websiteJsonLd } from "@/lib/seo";
+import { homeDescription, homeTitle, organizationJsonLd, pageMetadata, siteOrigin, websiteJsonLd } from "@/lib/seo";
 
 interface HomePageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -54,12 +56,15 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   return (
     <>
       {origin && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: websiteJsonLd(origin, england) }} />}
+      {origin && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: organizationJsonLd(origin) }} />}
       {/* Before the explorer's markup: hides the server-rendered intro card before it paints when it is not wanted. */}
       <InlineScript html={INTRO_BOOT_SCRIPT} />
       {/* And the side panel at the width this browser left it (lib/panel-width.ts), so it never jumps. */}
       <InlineScript html={PANEL_WIDTH_BOOT} />
       <ExplorerPage initialState={initialState} link={link} fitSelected={shouldFitSelectedArea(parameters)}
         fitZoom={selectedFitZoom(parameters)} dev={dev} />
+      {/* Under the map, streamed after it (SEO board item 4): regions, boroughs and areas as plain links. */}
+      <Suspense fallback={null}><BrowseAreasSection /></Suspense>
     </>
   );
 }

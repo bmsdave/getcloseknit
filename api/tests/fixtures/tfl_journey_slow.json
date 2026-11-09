@@ -1,0 +1,25 @@
+{
+  "$type": "Tfl.Api.Presentation.Entities.JourneyPlanner.ItineraryResult, Tfl.Api.Presentation.Entities",
+  "journeys": [
+    {
+      "startDateTime": "2026-11-03T08:30:00",
+      "duration": 41,
+      "arrivalDateTime": "2026-11-03T09:11:00",
+      "legs": [
+        {"duration": 9, "mode": {"id": "walking", "name": "walking"}, "departurePoint": {"commonName": "Stockwell"},
+         "arrivalPoint": {"commonName": "Stockwell Underground Station"}, "routeOptions": [{"name": ""}]},
+        {"duration": 12, "mode": {"id": "tube", "name": "tube"},
+         "departurePoint": {"commonName": "Stockwell Underground Station"},
+         "arrivalPoint": {"commonName": "Euston Underground Station"},
+         "routeOptions": [{"name": "Victoria", "lineIdentifier": {"id": "victoria", "name": "Victoria"}}]},
+        {"duration": 3, "mode": {"id": "tube", "name": "tube"},
+         "departurePoint": {"commonName": "Euston Underground Station"},
+         "arrivalPoint": {"commonName": "King's Cross St. Pancras Underground Station"},
+         "routeOptions": [{"name": "Northern", "lineIdentifier": {"id": "northern", "name": "Northern"}}]},
+        {"duration": 5, "mode": {"id": "walking", "name": "walking"},
+         "departurePoint": {"commonName": "King's Cross St. Pancras Underground Station"},
+         "arrivalPoint": {"commonName": "King's Cross St. Pancras"}, "routeOptions": [{"name": ""}]}
+      ]
+    }
+  ]
+}

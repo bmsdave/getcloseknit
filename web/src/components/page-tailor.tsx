@@ -38,7 +38,7 @@ export function usePageTailor(geographyId: GeographyId, profile: PreferenceProfi
   // nearest of a kind (a gym, a park) as Local places reads it (on foot, or by bike or car when that is its mode).
   const tagged: TailorPlace[] = placesByPriority(profile).map((place) => {
     const entry = commute?.places.find((item) => item.placeId === place.id);
-    const local = place.target.kind === "point" ? place.mode : place.mode === "cycle" || place.mode === "car" ? place.mode : "walk";
+    const local = place.target.kind === "point" || place.target.kind === "flight" ? place.mode : place.mode === "cycle" || place.mode === "car" ? place.mode : "walk";
     return { label: place.label, minutes: entry?.modes[local]?.minutes ?? null, targetMinutes: place.targetMinutes,
       softMinutes: place.softMinutes ?? Math.round(place.targetMinutes * SOFT_MINUTES_FACTOR) };
   });

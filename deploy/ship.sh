@@ -22,7 +22,7 @@ scp -q "$archive" "$target:/tmp/close-knit-code.tar.gz"
 # default unlink-and-recreate would leave the container reading the old file). Hashed before and
 # after: Caddy is reloaded below only when they changed.
 caddy_config_hash() {
-    ssh "$target" "cd /srv/close-knit/deploy && cat Caddyfile access-public.caddy access-private.caddy 2>/dev/null | sha256sum"
+    ssh "$target" "cd /srv/close-knit/deploy && cat Caddyfile access-public.caddy access-private.caddy crawler-refusals.caddy 2>/dev/null | sha256sum"
 }
 caddy_before="$(caddy_config_hash)"
 # Unpack, then prune: a file deleted from git (a page, an API route) must leave the server too, or the
@@ -35,6 +35,14 @@ ssh "$target" "set -e; export LC_ALL=C; cd /srv/close-knit; tar -xzf /tmp/close-
 
 ssh "$target" "test -f /srv/close-knit/deploy/.env" \
     || { echo "ship: run 'cd /srv/close-knit/deploy && ./init-env.sh' on the server and fill in .env first" >&2; exit 1; }
+
+# The page cache's maps (tools/edge_versions.py), which nginx.conf includes, before anything can restart it. A reload
+# cannot add a mount or a port, so a container without the folder is recreated, once. Caddy falls back to the web app
+# meanwhile. Its entries before the versions were in the key can never be read again, so that one time they go too.
+ssh "$target" "cd /srv/close-knit/deploy && python3 tools/edge_versions.py write && \
+    { $compose exec -T edge-cache test -d /etc/nginx/edge-cache </dev/null 2>/dev/null \
+      || { $compose up -d --no-deps --force-recreate edge-cache && \
+           $compose exec -T edge-cache find /var/cache/nginx/pages -mindepth 1 -delete </dev/null; }; }"
 
 if [ -n "$dump" ]; then
     echo "ship: snapshot $(du -h "$dump" | cut -f1) -> $target"
@@ -73,12 +81,49 @@ ssh "$target" "cd /srv/close-knit/deploy && \
 # for lb_try_duration (Caddyfile) while the new api starts, so /mcp never answers 502 during a
 # ship (#275). Caddy is created when missing (first ship), never recreated here, and reloaded
 # only when its config changed; reload validates the new config and keeps the old one on error.
-# Build cache older than a week is pruned afterwards so rebuilds do not fill the disk.
-ssh "$target" "cd /srv/close-knit/deploy && $compose up -d --build --no-deps api mcp web && $compose up -d --no-recreate caddy \
-    && { docker builder prune -f --filter until=168h >/dev/null || true; }"
-# A reload cannot add a volume: a Caddy created before the area tiles' mount (/srv/tiles) is recreated once.
+# Once the new web answers, the page cache learns which routes it changed (tools/edge_versions.py): nothing is deleted,
+# those routes miss and the rest stay. Not before: the old web would fill the new keys with the old code.
+# Then tools/server-cleanup.sh trims the build cache, unused images and old dumps so rebuilds do not fill the disk,
+# and the same cleanup is kept in the host's crontab (daily, 03:45) for days without a ship.
+ssh "$target" "cd /srv/close-knit/deploy && $compose up -d --build --no-deps api mcp web && $compose up -d --no-recreate edge-cache caddy \
+    && for i in \$(seq 1 60); do $compose exec -T web wget -q -O /dev/null http://127.0.0.1:4180/privacy </dev/null >/dev/null 2>&1 && break; sleep 2; done \
+    && python3 tools/edge_versions.py routes --reload \
+    && { tools/server-cleanup.sh /srv/backups/cleanup.log || true; }"
+ssh "$target" 'line="45 3 * * * cd /srv/close-knit/deploy && tools/server-cleanup.sh /srv/backups/cleanup.log >> /srv/backups/cleanup.out 2>&1";
+    crontab -l 2>/dev/null | grep -qF "tools/server-cleanup.sh" || { crontab -l 2>/dev/null; echo "$line"; } | crontab -' \
+    || echo "ship: the daily cleanup was not installed" >&2
+# DB-IP publishes its country ranges monthly; tools/ip-country.sh reloads ip_country (migration 141) on the 3rd.
+ssh "$target" 'line="20 4 3 * * cd /srv/close-knit/deploy && tools/ip-country.sh >> /srv/backups/ip-country.out 2>&1";
+    crontab -l 2>/dev/null | grep -qF "tools/ip-country.sh" || { crontab -l 2>/dev/null; echo "$line"; } | crontab -' \
+    || echo "ship: the monthly IP country refresh was not installed" >&2
+# The page cache, daily: a data release nobody bumped by hand reaches its pages (edge_versions.py sync), and the key
+# pages are read, so bot traffic cannot push them out.
+ssh "$target" 'line="50 4 * * * cd /srv/close-knit/deploy && python3 tools/edge_versions.py sync >> /srv/backups/warm-cache.out 2>&1; python3 tools/warm-cache.py --tier key >> /srv/backups/warm-cache.out 2>&1";
+    crontab -l 2>/dev/null | grep -qF "tools/warm-cache.py" || { crontab -l 2>/dev/null; echo "$line"; } | crontab -' \
+    || echo "ship: the daily page cache warm-up was not installed" >&2
+# The crawler ranges against the operators' lists: it warns and alerts, and never changes a list.
+ssh "$target" 'line="10 5 * * * cd /srv/close-knit/deploy && tools/crawler-ranges-check.sh >> /srv/backups/crawler-ranges.out 2>&1";
+    crontab -l 2>/dev/null | grep -qF "tools/crawler-ranges-check.sh" || { crontab -l 2>/dev/null; echo "$line"; } | crontab -' \
+    || echo "ship: the daily crawler ranges check was not installed" >&2
+# A hidden home leaves the page cache within a minute (edge_versions.py hidden): /privacy says it goes at once.
+# A send holds 100,000 URLs, so the sitemaps' pages reach Bing and the other IndexNow engines over days, not releases.
+ssh "$target" 'line="20 5 * * * cd /srv/close-knit/deploy && tools/indexnow.sh >> /srv/backups/indexnow.out 2>&1";
+    crontab -l 2>/dev/null | grep -qF "tools/indexnow.sh" || { crontab -l 2>/dev/null; echo "$line"; } | crontab -' \
+    || echo "ship: the daily IndexNow send was not installed" >&2
+# A full warm-up takes days and resumes where it stopped (a second run exits on its lock), so a reboot does not end it.
+ssh "$target" 'line="@reboot sleep 300; cd /srv/close-knit/deploy && python3 tools/warm-cache.py --tier all >> /srv/backups/warm-cache.out 2>&1";
+    crontab -l 2>/dev/null | grep -qF "warm-cache.py --tier all" || { crontab -l 2>/dev/null; echo "$line"; } | crontab -' \
+    || echo "ship: the warm-up after a reboot was not installed" >&2
+ssh "$target" 'line="* * * * * cd /srv/close-knit/deploy && python3 tools/edge_versions.py hidden >> /srv/backups/warm-cache.out 2>&1";
+    crontab -l 2>/dev/null | grep -qF "edge_versions.py hidden" || { crontab -l 2>/dev/null; echo "$line"; } | crontab -' \
+    || echo "ship: the page cache objection check was not installed" >&2
+# A reload cannot add a volume, a network or an environment variable: a Caddy created before the area tiles' mount
+# (/srv/tiles), the crawler refusals (crawler-refusals.caddy) or its IPv6 network edge (it came with
+# CLOSE_KNIT_REFUSED_SEARCH_CRAWL) is recreated once.
 ssh "$target" "cd /srv/close-knit/deploy && \
-    { $compose exec -T caddy test -d /srv/tiles </dev/null || $compose up -d --no-deps --force-recreate caddy; }"
+    { { $compose exec -T caddy test -d /srv/tiles && $compose exec -T caddy test -f /etc/caddy/crawler-refusals.caddy \
+        && $compose exec -T caddy printenv CLOSE_KNIT_REFUSED_SEARCH_CRAWL >/dev/null; } </dev/null \
+      || $compose up -d --no-deps --force-recreate caddy; }"
 if [ "$caddy_before" != "$(caddy_config_hash)" ]; then
     echo "ship: Caddy config changed; reloading"
     ssh "$target" "cd /srv/close-knit/deploy && $compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile"
@@ -110,6 +155,9 @@ listing='"listingId":"warmup","url":"https://www.rightmove.co.uk/properties/warm
 warm_post /api/v1/listing-card "{\"v\":1,\"portal\":\"rightmove\",$listing,\"askingPrice\":650000,\"bedrooms\":2}" \
     && warm_post /api/v1/listing-badges "{\"v\":1,\"portal\":\"rightmove\",\"items\":[{$listing}]}" \
     || echo "ship: the extension card did not warm" >&2
+# The key pages this deploy re-rendered, in the background: it paces itself and must not hold the ship.
+ssh "$target" "cd /srv/close-knit/deploy && { setsid nohup python3 tools/warm-cache.py --tier key >> /srv/backups/warm-cache.out 2>&1 </dev/null & }" \
+    || echo "ship: the page cache warm-up did not start" >&2
 echo "ship: stack is up; running preflight"
 ssh "$target" "cd /srv/close-knit/deploy && ./preflight.sh" || {
     echo "ship: preflight reported failures (see above)" >&2; exit 1; }

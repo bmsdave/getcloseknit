@@ -349,6 +349,8 @@ function placeMinutes(area: PreviewMatchArea, place: PreviewPlace): number {
         : PREVIEW_NEAREST_METRES[place.target.category][index];
     return estimatePlaceMinutes(metres / 1000, mode);
   }
+  // Flights to: no route data in the preview, so no minutes (no evidence, as the API with no routes loaded).
+  if (place.target.kind === "flight") return Number.NaN;
   const [lat, lon] = PREVIEW_ORIGINS[index];
   // Near any of: the quickest of the points, as personal_places.place_rows takes the best row.
   const points = place.target.kind === "any-of" ? place.target.points : [[place.target.latitude, place.target.longitude]];

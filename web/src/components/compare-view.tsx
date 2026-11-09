@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
 
 import { pageTailor, tailorLine } from "@/lib/area-tailor";
 import {
-  barColour, COMPARE_KINDS, compareHref, MAX_COMPARE_COLUMNS, withSearchRows, type CompareKind, type CompareTable,
+  barColour, COMPARE_KINDS, compareHref, maxCompareColumns, schoolsTable, withSearchRows,
+  type CompareCell, type CompareKind, type CompareTable, type SchoolCompareInput,
 } from "@/lib/compare-table";
 import type { GeographyId, PreferenceProfile } from "@/lib/contracts";
+import { findHomePoint, saveHomePoint, useHomePoint } from "@/lib/home-point";
 import { titleDistrict } from "@/lib/portal-zones";
 import { DEFAULT_PROFILE } from "@/lib/fixtures";
 import type { DataMode } from "@/lib/map-state";
@@ -86,16 +88,87 @@ export function CompareFromSaved({ kind }: { kind: CompareKind }) {
   );
 }
 
+/** Home for the schools comparison: a postcode kept on this device, never in the shared link. */
+function HomePostcode() {
+  const home = useHomePoint();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [status, setStatus] = useState<"idle" | "busy" | "not-found">("idle");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setStatus("busy");
+    const point = await findHomePoint(text);
+    if (!point) {
+      setStatus("not-found");
+      return;
+    }
+    saveHomePoint(point);
+    setStatus("idle");
+    setEditing(false);
+    setText("");
+  }
+  if (home && !editing) {
+    return (
+      <p className="compare-home" data-testid="compare-home">
+        <KnitIcon name="home" className="knit-inline" style={{ width: 16, height: 16 }} />
+        <span>Home <strong>{home.postcode}</strong></span>
+        <button type="button" className="link-button" onClick={() => { setText(home.postcode); setEditing(true); }}>Change</button>
+        <button type="button" className="link-button" onClick={() => saveHomePoint(null)} data-testid="compare-home-clear">Clear</button>
+      </p>
+    );
+  }
+  return (
+    <form className="compare-home" onSubmit={(event) => void submit(event)} data-testid="compare-home-form">
+      <KnitIcon name="home" className="knit-inline" style={{ width: 16, height: 16 }} />
+      <label htmlFor="compare-home-postcode">Home</label>
+      <input id="compare-home-postcode" className="knit-field compare-home__input" value={text} placeholder="Postcode" autoComplete="postal-code"
+        maxLength={10} required aria-invalid={status === "not-found" || undefined} aria-describedby={status === "not-found" ? "compare-home-error" : undefined}
+        onChange={(event) => { setText(event.target.value); if (status === "not-found") setStatus("idle"); }} />
+      <button type="submit" className="area-save-actions__button" disabled={status === "busy"}>Set</button>
+      {status === "not-found" && <small id="compare-home-error" className="compare-home__error" role="status">Postcode not found</small>}
+    </form>
+  );
+}
+
+/** A figure with its "Best" check, its small second line, and its satin bar with home's tick. */
+function Cell({ cell }: { cell: CompareCell }) {
+  const text = cell.href ? <a className="compare-link" href={cell.href} rel="noopener noreferrer" target="_blank">{cell.text}</a> : cell.text;
+  return (
+    <>
+      <span className="compare-cell">
+        {cell.best ? <strong>{text}</strong> : <span>{text}</span>}
+        {cell.best && (
+          <span className="compare-best" data-testid="compare-best" title="Best">
+            <KnitIcon name="check" colour="var(--on-primary)" className="knit-glyph" style={{ width: 11, height: 11 }} />
+            <span className="sr-only">Best</span>
+          </span>
+        )}
+      </span>
+      {cell.note && <small className="compare-note">{cell.note}</small>}
+      {cell.bar !== null && (
+        <span className="compare-track">
+          <SatinBar value={cell.bar} colour={barColour(cell.best)} width={88} height={10} className="compare-bar" />
+          {cell.tick !== undefined && <i className="compare-tick" style={{ left: `${(cell.tick * 100).toFixed(1)}%` }} aria-hidden="true" />}
+        </span>
+      )}
+    </>
+  );
+}
+
 /**
  * Compare v2: one kind side by side. Each row marks its best value (where better has a direction)
  * in bold with a "Best" tag and draws a satin bar where the figures share a scale. Phones scroll
  * the columns sideways under a fixed first column. Share copies this page's link (ids only).
  */
-export function CompareView({ table, source }: {
+export function CompareView({ table: served, source, schools }: {
   table: CompareTable;
   /** Areas only: the data the brief reads (Compare › Brief: the one way to a brief). */
   source?: { mode: DataMode; release: string };
+  /** Schools only: the slim inputs, rebuilt here with the home postcode's rows. */
+  schools?: SchoolCompareInput[];
 }) {
+  const home = useHomePoint();
+  const table = useMemo(() => (schools && home ? schoolsTable(schools, home.at) : served), [schools, home, served]);
   const shared = useShareLink("anyone with it sees the same comparison");
   const ids = table.columns.map((column) => column.id);
   const brief = useAreasBrief(table, source);
@@ -125,7 +198,7 @@ export function CompareView({ table, source }: {
             onClick={() => void shared.share(window.location.href, "A comparison on close knit")}>
             Share
           </button>
-          {ids.length < MAX_COMPARE_COLUMNS && (
+          {ids.length < maxCompareColumns(table.kind) && (
             <Link className="area-save-actions__button" href={SAVED_HREF} data-testid="compare-add">
               <KnitIcon name="plus" className="knit-inline" style={{ width: 14, height: 14 }} /> Add
             </Link>
@@ -141,6 +214,7 @@ export function CompareView({ table, source }: {
         </p>
       )}
       {shared.status}
+      {schools && <HomePostcode />}
       <div className="compare-scroll" data-testid="compare-table" data-columns={ids.length}>
         <table className="compare-table">
           <thead>
@@ -166,25 +240,19 @@ export function CompareView({ table, source }: {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.label} data-testid="compare-row" data-row={row.label}>
-                <th scope="row" title={row.note}>{row.label}</th>
-                {row.cells.map((cell, index) => (
-                  <td key={ids[index]} data-best={cell.best ? "" : undefined} data-bar={cell.bar ?? undefined}>
-                    <span className="compare-cell">
-                      {cell.best ? <strong>{cell.text}</strong> : <span>{cell.text}</span>}
-                      {cell.best && (
-                        <span className="compare-best" data-testid="compare-best" title="Best">
-                          <KnitIcon name="check" colour="var(--on-primary)" className="knit-glyph" style={{ width: 11, height: 11 }} />
-                          <span className="sr-only">Best</span>
-                        </span>
-                      )}
-                    </span>
-                    {cell.bar !== null && (
-                      <SatinBar value={cell.bar} colour={barColour(cell.best)} width={88} height={10} className="compare-bar" />
-                    )}
-                  </td>
-                ))}
-              </tr>
+              <Fragment key={row.label}>
+                {row.section && (
+                  <tr className="compare-section" data-testid="compare-section">
+                    <th scope="colgroup" colSpan={ids.length + 1}><span>{row.section}</span></th>
+                  </tr>
+                )}
+                <tr data-testid="compare-row" data-row={row.label}>
+                  <th scope="row" title={row.note}>{row.label}</th>
+                  {row.cells.map((cell, index) => (
+                    <td key={ids[index]} data-best={cell.best ? "" : undefined} data-bar={cell.bar ?? undefined}><Cell cell={cell} /></td>
+                  ))}
+                </tr>
+              </Fragment>
             ))}
             {table.kind === "places" && (
               // No dead end: each area's page and its homes on the portals (the search's ceiling and bedrooms).
@@ -204,6 +272,11 @@ export function CompareView({ table, source }: {
         </table>
       </div>
       {rows.length === 0 && <p className="compare-empty">No figures to compare for these yet.</p>}
+      {table.notes && table.notes.length > 0 && (
+        <div className="compare-notes" data-testid="compare-notes">
+          {table.notes.map((note) => <p key={note}>{note}</p>)}
+        </div>
+      )}
     </>
   );
 }

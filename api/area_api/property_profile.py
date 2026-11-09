@@ -29,7 +29,7 @@ import re
 from types import SimpleNamespace
 from typing import Any, Callable, Mapping
 
-from . import card_cache, feature_flags, market, price_bands, valuation
+from . import answer_cache, card_cache, feature_flags, market, price_bands, valuation
 from .epc_policy import floor_area_note, per_home
 from .flood import DWELLING_FLOOD_SQL, band_name
 from .evidence import (
@@ -140,6 +140,7 @@ def epc_addresses_ready(connection: Any) -> bool:
         ready = bool(list(connection.execute(EPC_TABLE_SQL))[0]["t"])
     except Exception:  # noqa: BLE001 - a failed check degrades like a missing table
         LOGGER.exception("epc-table check failed; treating CLOSE_KNIT_EPC_ADDRESSES as off")
+        answer_cache.spoil()
         return False
     if not ready:
         global _epc_table_missing_warned
@@ -567,6 +568,7 @@ def _borough_index(connect: Callable[[], Any], borough: Mapping[str, Any] | None
         raise
     except Exception:  # noqa: BLE001 - a market failure leaves the change unknown, not the page down
         LOGGER.exception("borough market unavailable for %s", borough["id"])
+        answer_cache.spoil()
         return None
     return valuation.type_index(payload, type_code)
 

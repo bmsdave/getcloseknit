@@ -37,6 +37,23 @@
   position: relative; display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--primary);
 }
 .compare-bar { display: block; margin-top: 4px; }
+.compare-note { display: block; color: var(--muted); font-size: var(--fs-2xs, .75rem); }
+.compare-link { color: var(--ink); text-underline-offset: 2px; }
+/* The bar with home's tick on it (schools: the last distance offered by year, one scale). */
+.compare-track { position: relative; display: block; width: 88px; max-width: 100%; margin-top: 4px; }
+.compare-track .compare-bar { margin-top: 0; }
+.compare-tick { position: absolute; top: -3px; bottom: -3px; width: 0; margin-left: -1px; border-left: 2px solid var(--ink); }
+/* "Results", "Last distance offered": a heading row over its group; the words stay put while columns scroll. */
+.compare-table .compare-section th { position: static; padding-top: var(--space-4); color: var(--ink); font-size: var(--fs-xs); font-weight: 800; background: none; }
+.compare-section th span { position: sticky; left: var(--space-3); }
+/* Home for the schools comparison: a postcode kept on this device. */
+.compare-home { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); }
+.compare-home label { font-weight: 800; }
+.compare-home__input { width: 9em; }
+.compare-home .link-button { display: inline-flex; align-items: center; min-height: 44px; }
+.compare-home__error { color: var(--danger); font-weight: 700; }
+.compare-notes { margin-top: var(--space-3); color: var(--muted); font-size: var(--fs-xs); }
+.compare-notes p { max-width: 72ch; margin: 0 0 var(--space-1); }
 /* "Tailored to: Buy ≤ £650k · 2-bed · King's Cross ✎" (CUJ03 board step 2). */
 .compare-tailored { margin: 0 0 var(--space-3); }
 .compare-tailored .tailor-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 44px; text-decoration: none; }

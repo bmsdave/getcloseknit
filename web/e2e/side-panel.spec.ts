@@ -108,6 +108,8 @@ test("a school's cap opens its page sections in the panel; Back returns to the a
   if (isMobile) {
     await page.getByTestId("sheet-handle").click();
     await expect(page.getByTestId("map-dock")).toHaveAttribute("data-snap", "collapsed");
+    // The sheet slides down (320ms): a tap on the cap before it lands hits the sheet and raises it again.
+    await expect.poll(() => page.getByTestId("map-dock").evaluate((node) => getComputedStyle(node).transform)).toBe("none");
   }
 
   const panel = page.getByTestId("school-panel");

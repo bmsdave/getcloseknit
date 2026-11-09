@@ -9,7 +9,7 @@ import {
   type AreaBrief, ballparkLabel, type BriefLayer, type BriefSchool, ringFor, SCHOOL_TIER_LABEL,
 } from "@/lib/brief-model";
 import type { GeographyId, MatchPack, MatchResult, PreferenceProfile } from "@/lib/contracts";
-import { type CommuteMode, drawableModes, type PlaceCommute, routeShapes } from "@/lib/commute";
+import { type AreaCommute, type CommuteMode, drawableModes, type PlaceCommute, routeShapes, topGoogleRoute } from "@/lib/commute";
 import { type Padding, paddingOffset, visiblePadding } from "@/lib/map-padding";
 import { type Box, clearOfControls, coveredLabels, pinOffsets } from "@/lib/map-clearance";
 import { AREA_FILL_LAYERS, AREA_TILE_KINDS, areaTileSourceId, areaTileTarget } from "@/lib/area-tiles";
@@ -240,7 +240,7 @@ export function MatchOverlays(props: MatchOverlaysProps) {
     // The route in the mode each place is reached by, along streets, from the area's neighbourhood to
     // the hub; then the short last stretch to the place itself. No route known: no line (never a straight one).
     // The mode is the place's own unless the switch on its label picked another.
-    const lines = layers.travel ? pinned(profile).flatMap((place) => {
+    const lines = layers.travel ? pinned(profile, commute).flatMap((place) => {
       const routed = commute?.places.find((entry) => entry.placeId === place.id);
       if (!routed?.hub?.location) return [];
       const mode = routeMode[`${place.id}:${place.mode}`] ?? place.mode;
@@ -267,8 +267,18 @@ export function MatchOverlays(props: MatchOverlaysProps) {
   const fitsFor = useRef<(id: string) => string | null>(() => null);
   fitsFor.current = (id) => {
     const result = live?.values.find((entry) => entry.geographyId === id);
-    return result ? fitPopup(result, profile, percentiles.get(result.geographyId), live) : null;
+    // The #1 place's Google route, from the selected area's commute (the one area whose routes are fetched).
+    const google = id === selected ? topGoogleRoute(profile, commute) : null;
+    return result ? fitPopup(result, profile, percentiles.get(result.geographyId), live, google) : null;
   };
+  const fitPopupAt = useRef<{ popup: maplibregl.Popup; id: string } | null>(null);
+  // The commute comes in after the tap that selected the area: the open card gains its Google link then.
+  useEffect(() => {
+    const open = fitPopupAt.current;
+    if (!open || open.id !== selected || !open.popup.isOpen()) return;
+    const html = fitsFor.current(open.id);
+    if (html) open.popup.setHTML(html);
+  }, [commute, selected]);
   useEffect(() => {
     if (!map) return;
     let popup: maplibregl.Popup | null = null;
@@ -282,6 +292,7 @@ export function MatchOverlays(props: MatchOverlaysProps) {
       popup?.remove();
       popup = html ? new maplibregl.Popup({ offset: 10, closeButton: true, className: "match-fit-popup", maxWidth: "280px" })
         .setLngLat(event.lngLat).setHTML(html).addTo(map) : null;
+      fitPopupAt.current = popup && pick?.kind === "area" ? { popup, id: String(pick.feature.id) } : null;
     };
     map.on("click", click);
     return () => { map.off("click", click); popup?.remove(); };
@@ -362,7 +373,7 @@ export function MatchOverlays(props: MatchOverlaysProps) {
           `${escape(area.station.name)}: ${area.station.walkMinutes} min walk`);
       }
       const result = selected ? ranks.get(selected) : undefined;
-      for (const place of pinned(profile)) {
+      for (const place of pinned(profile, commute)) {
         const minutes = result?.components.find((component) => component.factorId === `place:${place.id}`)?.rawValue;
         const routed = commute?.places.find((entry) => entry.placeId === place.id);
         // Your place is an ink pin with its type's glyph, one size for all, with a small label pill.
@@ -434,7 +445,8 @@ const FIT_WORD: Record<FitState, string> = { in: "fits", edge: "on the edge", ou
  * each criterion with a check, an "≈" for the soft edge or a cross, its value and a short note. The score badge is
  * red for an area in the bottom 10 % of this search (`percentile` among the scored areas).
  */
-export function fitPopup(result: MatchResult, profile: PreferenceProfile, percentile?: number | null, pack: MatchPack | null = null): string | null {
+export function fitPopup(result: MatchResult, profile: PreferenceProfile, percentile?: number | null, pack: MatchPack | null = null,
+  google: { placeId: string; url: string } | null = null): string | null {
   const rows = fitRows(result, profile, pack);
   if (!rows.length) return null;
   const low = inBottomDecile(percentile ?? result.percentile);
@@ -444,7 +456,8 @@ export function fitPopup(result: MatchResult, profile: PreferenceProfile, percen
   const items = rows.map((row) => {
     const mark = row.state === "edge" ? `<b class="fit-popup__edge" aria-hidden="true">≈</b>` : icon(FIT_ICON[row.state], 14);
     return `<li class="fit-popup__row fit-popup__row--${row.state}">${mark}<span class="sr-only">${FIT_WORD[row.state]}:</span>`
-      + `<span>${escape(row.name)} <strong>${escape(row.value)}</strong>${row.note ? ` · ${escape(row.note)}` : ""}</span></li>`;
+      + `<span>${escape(row.name)} <strong>${escape(row.value)}</strong>${row.note ? ` · ${escape(row.note)}` : ""}`
+      + `${google && row.id === `place:${google.placeId}` ? `<br><a class="fit-popup__google" href="${escape(google.url)}" target="_blank" rel="noopener noreferrer" data-testid="match-fit-google">Exact route in Google <span aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span></a>` : ""}</span></li>`;
   }).join("");
   return `<div class="fit-popup" data-testid="match-fit-popup"><p class="fit-popup__head"><strong>${escape(friendlyName(result))}</strong>${head}</p>`
     + `<ul class="fit-popup__rows">${items}</ul></div>`;
@@ -535,10 +548,20 @@ function modeSwitch(modes: CommuteMode[], current: string, routed: PlaceCommute 
   return `<span class="bm-modes" role="group" aria-label="Route mode">${buttons.join("")}</span>`;
 }
 
-function pinned(profile: PreferenceProfile) {
-  return (profile.places ?? []).flatMap((place) => place.target.kind === "point"
-    ? [{ id: place.id, label: place.label, must: place.must, mode: place.mode, latitude: place.target.latitude, longitude: place.target.longitude }]
-    : []);
+/**
+ * The household's pinned points; a Flights to place is drawn at the airport the selected area flies from (board
+ * "Flights · direct": one yarn line to the chosen airport on the selected area, no flight arcs).
+ */
+function pinned(profile: PreferenceProfile, commute?: AreaCommute | null) {
+  return (profile.places ?? []).flatMap((place) => {
+    if (place.target.kind === "point") {
+      return [{ id: place.id, label: place.label, must: place.must, mode: place.mode, latitude: place.target.latitude, longitude: place.target.longitude }];
+    }
+    if (place.target.kind !== "flight") return [];
+    const flight = commute?.places.find((entry) => entry.placeId === place.id)?.flight;
+    const airport = flight?.airports.find((entry) => entry.iata === flight.airport);
+    return airport ? [{ id: place.id, label: place.label, must: place.must, mode: place.mode, latitude: airport.latitude, longitude: airport.longitude }] : [];
+  });
 }
 
 function shortName(name: string): string {

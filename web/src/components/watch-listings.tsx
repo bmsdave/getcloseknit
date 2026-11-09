@@ -14,6 +14,7 @@ import { isUnsetProfile, loadLocalProfile } from "@/lib/profile-state";
 import { pagePath, track } from "@/lib/usage";
 
 import { CopyField } from "./copy-field";
+import { KnitIcon } from "./knit/knit-icon";
 import { MoneyInput } from "./money-input";
 import { MapSheet, useOpenMapSheet } from "./map-sheet";
 
@@ -90,7 +91,7 @@ export function WatchListings({ place, label = "Watch new listings", className =
   return (
     <>
       <button ref={trigger} type="button" className={className} aria-haspopup="dialog" aria-expanded={open}
-        data-testid="watch-listings-open" onClick={() => { openMapSheet(id); track("watch_open", { from: pagePath(window.location.pathname) }); }}>
+        data-control="area.watch" data-testid="watch-listings-open" onClick={() => { openMapSheet(id); track("watch_open", { from: pagePath(window.location.pathname) }); }}>
         {label}
       </button>
       {/* CUJ12 v4: the shared MapSheet (handle, snaps, ✕, Esc, back gesture), never a centred modal. */}
@@ -117,9 +118,9 @@ function WatchBody({ place }: { place: string }) {
       <section className="watch-agent" aria-label="With your AI agent">
         <h3 className="watch-dialog__lead">Or with your AI agent</h3>
         <p className="watch-agent__links">
-          <a href={assistantUrl("claude", prompt)} target="_blank" rel="noopener" data-testid="watch-open-claude">Open in Claude<span aria-hidden="true"> ↗</span></a>
-          <a href={assistantUrl("chatgpt", prompt)} target="_blank" rel="noopener" data-testid="watch-open-chatgpt">ChatGPT<span aria-hidden="true"> ↗</span></a>
-          <Link href="/agents" data-testid="watch-listings-claude">Any agent <span aria-hidden="true">→</span></Link>
+          <a href={assistantUrl("claude", prompt)} target="_blank" rel="noopener" data-control="area.watch-assistant" data-control-value="claude" data-testid="watch-open-claude">Open in Claude<span aria-hidden="true"> ↗</span></a>
+          <a href={assistantUrl("chatgpt", prompt)} target="_blank" rel="noopener" data-control="area.watch-assistant" data-control-value="chatgpt" data-testid="watch-open-chatgpt">ChatGPT<span aria-hidden="true"> ↗</span></a>
+          <Link href="/agents" data-control="area.watch-assistant" data-control-value="any" data-testid="watch-listings-claude">Any agent <span aria-hidden="true">→</span></Link>
         </p>
         <CopyField value={prompt} label="the watch prompt" testId="watch-listings-prompt" />
         <p className="watch-agent__note">Nothing is stored or sent by Close Knit.</p>
@@ -129,7 +130,7 @@ function WatchBody({ place }: { place: string }) {
 }
 
 /** The portals' own alerts for the place's district, with the search's market, price and beds. */
-function PortalAlerts({ place, filter, onFilter }: { place: string; filter: WatchFilter; onFilter: (filter: WatchFilter) => void }) {
+export function PortalAlerts({ place, filter, onFilter }: { place: string; filter: WatchFilter; onFilter: (filter: WatchFilter) => void }) {
   const outcode = watchDistrict(place);
   const priceId = useId();
   const bedsId = useId();
@@ -143,7 +144,7 @@ function PortalAlerts({ place, filter, onFilter }: { place: string; filter: Watc
         <div className="watch-alert__market" role="group" aria-label="For">
           {(["buy", "rent"] as const).map((market) => (
             <button key={market} type="button" className="chip-button" aria-pressed={filter.market === market}
-              data-testid={`watch-market-${market}`} onClick={() => set({ market })}>
+              data-control="area.watch-market" data-control-value={market} data-testid={`watch-market-${market}`} onClick={() => set({ market })}>
               {market === "buy" ? "Buy" : "Rent"}
             </button>
           ))}
@@ -153,10 +154,14 @@ function PortalAlerts({ place, filter, onFilter }: { place: string; filter: Watc
             onValue={(maxPrice) => set({ maxPrice })} data-testid="watch-max-price" />
         </label>
         <label htmlFor={bedsId}>Beds
-          <select id={bedsId} className="knit-field" value={filter.minBedrooms ?? ""} data-testid="watch-beds"
-            onChange={(event) => set({ minBedrooms: event.target.value === "" ? null : Number(event.target.value) })}>
-            {BEDS.map((option) => <option key={option.label} value={option.value ?? ""}>{option.label}</option>)}
-          </select>
+          {/* The knit select (DESIGN.md §7 fields): a surface field with a yarn chevron, never the browser's own. */}
+          <span className="knit-select">
+            <select id={bedsId} value={filter.minBedrooms ?? ""} data-testid="watch-beds"
+              onChange={(event) => set({ minBedrooms: event.target.value === "" ? null : Number(event.target.value) })}>
+              {BEDS.map((option) => <option key={option.label} value={option.value ?? ""}>{option.label}</option>)}
+            </select>
+            <KnitIcon name="chevron-down" className="knit-select__chevron" />
+          </span>
         </label>
       </div>
       <p className="watch-alert__links">
@@ -164,7 +169,7 @@ function PortalAlerts({ place, filter, onFilter }: { place: string; filter: Watc
         {links.map(({ portal, href }, index) => (
           <span key={portal}>
             {index > 0 && <span aria-hidden="true"> · </span>}
-            <a href={href} target="_blank" rel="noopener" data-testid={`watch-portal-${portal}`}
+            <a href={href} target="_blank" rel="noopener" data-control="area.watch-portal" data-control-value={portal} data-testid={`watch-portal-${portal}`}
               onClick={() => track("portal_click", { portal, kind: "listings", from: "watch", market: filter.market, outcode })}>
               {ZONE_PORTAL_LABELS[portal]}<span aria-hidden="true"> ↗</span>
             </a>

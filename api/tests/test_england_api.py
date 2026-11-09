@@ -208,15 +208,16 @@ class CommuteOutsideLondonTests(FlagCase):
 
         return EvidenceReader(connect=lambda: connection).get_commute("uk:lsoa:E01000004", [OFFICE])
 
-    def test_an_area_outside_london_gets_no_minutes_and_says_why(self):
+    def test_an_area_outside_london_gets_estimates_and_says_why(self):
+        # M5 (persona run 2026-10-30): estimates in every mode instead of nulls, marked as such.
         self.england()
         payload = self.commute(self.connection(53.48, -2.24))
         [entry] = payload["places"]
-        self.assertEqual(entry["reason"], "outside-coverage")
-        self.assertEqual(entry["modes"]["transit"]["minutes"], None)
+        self.assertEqual((entry["reason"], entry["estimate"]), ("outside-routing", True))
+        self.assertGreater(entry["modes"]["transit"]["minutes"], 120)  # Manchester to King's Cross
         self.assertEqual(payload["outsideLondon"], "all")
-        self.assertIn("Door-to-door times cover London only (TfL timetables): no minutes from this area.",
-                      payload["caveats"])
+        self.assertTrue(any(caveat.startswith("Door-to-door times cover London only (TfL timetables): minutes from "
+                                              "this area are straight-line estimates") for caveat in payload["caveats"]))
 
     def test_a_london_area_is_routed_as_before_with_the_flag(self):
         self.england()

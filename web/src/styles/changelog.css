@@ -54,6 +54,7 @@
 .changelog-number__legend b { color: var(--ink); }
 .changelog-number__source { margin: 0; color: var(--muted); font-size: var(--fs-2xs); }
 
+.changelog-fixes { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .changelog-next { display: flex; gap: 6px; margin: 0; padding: 12px 14px; border-radius: var(--radius-md); background: var(--chip); }
 
 /* One entry: the article, then Share beside it (below it on a phone). */

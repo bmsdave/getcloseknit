@@ -44,7 +44,7 @@ export function RankingTileCard({ id, label, typeLabels, pair, types, yarn, vari
     <li className="rankings-tile" data-testid={`ranking-tile-${id}`}>
       <div className="rankings-tile__row">
         {/* The short name (board CUJ04 step 1: "Grade 5+ English & maths"); the full title for screen readers. */}
-        <Link href={href} className="rankings-tile__name" title={shown.title} data-testid="ranking-tile-link">
+        <Link href={href} className="rankings-tile__name" title={shown.title} data-control="rankings.tile" data-control-value={shown.slug} data-testid="ranking-tile-link">
           <span className="rankings-tile__short" aria-hidden="true">{typeLabels?.[at.type] ?? label}</span>
           <span className="sr-only">{shown.title}</span>
         </Link>
@@ -86,7 +86,7 @@ function Switch({ label, options, current, enabled, onPick }: {
   return (
     <div className="rankings-seg" role="group" aria-label={label}>
       {options.map((option, index) => (
-        <button key={option} type="button" aria-pressed={current === index} disabled={!enabled(index)} onClick={() => onPick(index)}>{option}</button>
+        <button key={option} type="button" data-control="rankings.tile-option" aria-pressed={current === index} disabled={!enabled(index)} onClick={() => onPick(index)}>{option}</button>
       ))}
     </div>
   );

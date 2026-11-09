@@ -27,9 +27,11 @@
 .property-actions .save-heart { background: var(--chip); }
 .property-actions .save-heart:hover { background: color-mix(in srgb, var(--chip) 80%, var(--ink)); }
 .property-more__menu {
-  position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; display: grid; min-width: 200px; padding: 6px;
+  position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; display: grid; min-width: 200px; max-width: calc(100vw - 32px); padding: 6px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 }
+/* Closed, the menu takes no box at all: a hidden one laid out past the ⋯ widened a phone's page to 425px. */
+.property-more:not([open]) > .property-more__menu { display: none; }
 .property-more__menu :is(a, .property-more__item) {
   display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px;
   background: none; color: var(--ink); font: inherit; font-weight: 700; text-align: left; text-decoration: none; cursor: pointer;

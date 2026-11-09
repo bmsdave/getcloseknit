@@ -50,6 +50,10 @@ export const METRIC_GUIDE: Record<string, GuideSlug> = {
   "supermarket-walk": "getting-around",
   "gp-walk": "getting-around",
   "broadband-gigabit": "people-and-homes",
+  "build-age": "people-and-homes",
+  "planning-home-works": "people-and-homes",
+  "planning-refusal-rate": "people-and-homes",
+  "planning-renovation": "people-and-homes",
 };
 
 /** Where a metric's "Read more" link goes; the guide index when unknown. */

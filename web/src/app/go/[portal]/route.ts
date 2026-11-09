@@ -17,6 +17,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const base = evidenceServiceUrl();
   if (base) {
     const upstream = await fetch(`${base}/go/${encodeURIComponent(portal)}${request.nextUrl.search}`, {
+      method: request.method === "HEAD" ? "HEAD" : "GET",
       redirect: "manual",
       headers: { "user-agent": request.headers.get("user-agent") ?? "", ...clientHeaders(request.headers) },
       signal: request.signal,
@@ -31,3 +32,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   return target ? NextResponse.redirect(target, { status: 302, headers: HEADERS })
     : NextResponse.json({ error: "unknown-link" }, { status: 404, headers: HEADERS });
 }
+
+/** HEAD (link checkers, previews): the same answer, which the API never counts. */
+export const HEAD = GET;

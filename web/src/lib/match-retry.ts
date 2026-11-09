@@ -7,9 +7,10 @@ export const MATCH_RETRIES = 3;
 const FIRST_WAIT_MS = 2_000;
 const MAX_WAIT_MS = 30_000;
 
-export type MatchBusy = "retrying" | "failed" | null;
+export type MatchBusy = "computing" | "retrying" | "failed" | null;
 
 export const MATCH_BUSY_WORDS: Record<Exclude<MatchBusy, null>, string> = {
+  computing: "Finding your matches…",
   retrying: "Busy, retrying… Counts are from your last search.",
   failed: "Busy right now. Counts are from your last search.",
 };

@@ -18,7 +18,7 @@ from typing import Any, Callable, Literal, Mapping
 
 from pydantic import BaseModel, Field
 
-from . import card_cache, evidence, listing_costs, share_links
+from . import card_cache, evidence, home, listing_costs, share_links
 from .home_search import (AssessListingInput, POSTCODE_PATTERN, _getting_around, _places, _price_check,
                           postcode_area)
 from .matching import describe_unmet_limits, limit_id
@@ -727,7 +727,8 @@ def offer_rows(request: ListingCardRequest, position: Mapping[str, Any] | None, 
     if extend.get("article4Data") == "not-published":
         rows.append({"label": "Article 4", "value": "Not published by the council: ask"})
     elif extend.get("article4Share") is not None:
-        rows.append({"label": "Article 4", "value": f"{_pct(extend['article4Share'])} of the area" if extend["article4Share"] else "None"})
+        rows.append({"label": "Article 4", "value": _article4_text(extend["article4Share"], extend.get("otherArticle4"),
+                                                                   row=True)})
     planning = (extras.get("location") or {}).get("planning") or {}
     if planning.get("applications") is not None:
         median = f" (London {planning['regionMedian']})" if planning.get("regionMedian") is not None else ""
@@ -874,9 +875,24 @@ def _offer_facts(extras: Mapping[str, Any]) -> dict:
                          if conservation.get("presence") in ("inside", "partly") else None),
         "listed": (extend.get("listed") or {}).get("total"),
         "article4": "ask" if extend.get("article4Data") == "not-published" else extend.get("article4Share"),
+        "otherArticle4": extend.get("otherArticle4"),
         "planning": ((planning["applications"], planning.get("regionMedian"))
                      if planning.get("applications") is not None else None),
     }
+
+
+def _article4_text(share: float, other: Mapping[str, Any] | None, row: bool = False) -> str:
+    """Householder Article 4 on the area, then the other directions (change of use) where they cover it: never "None"
+    where only the householder kind is missing (r5 listing-check, E17 4PP). `row`: the card's own Article 4 row."""
+    count = (other or {}).get("count") or 0
+    tail = f" · {count} other on {home.other_article4_pct(other)}" if count else ""
+    if share:
+        return (f"{_pct(share)} of the area" if row else f"Article 4 on {_pct(share)}") + tail
+    if count:
+        return f"No householder Article 4{tail}"
+    if other is None:  # the other directions are not known: say only what was checked
+        return "None for householder works" if row else "No householder Article 4"
+    return "None" if row else "No Article 4"
 
 
 def before_offer_rows(extras: Mapping[str, Any]) -> list[dict]:
@@ -895,7 +911,7 @@ def before_offer_rows(extras: Mapping[str, Any]) -> list[dict]:
     if facts["article4"] == "ask":
         parts.append("Article 4: ask")
     elif facts["article4"] is not None:
-        parts.append(f"Article 4 on {_pct(facts['article4'])}" if facts["article4"] else "No Article 4")
+        parts.append(_article4_text(facts["article4"], facts["otherArticle4"]))
     if parts:
         rows.append({"label": "Listed · Art. 4", "value": " · ".join(parts), "tone": "neutral"})
     if facts["planning"]:
@@ -919,8 +935,9 @@ def offer_items(extras: Mapping[str, Any]) -> list[dict]:
         items.append({"label": "Listed", "value": str(facts["listed"]), "band": None})
     if facts["article4"] == "ask":
         items.append({"label": "Article 4", "value": "ask", "band": None})
-    elif facts["article4"]:
-        items.append({"label": "Article 4", "value": _pct(facts["article4"]), "band": None})
+    elif facts["article4"] or (facts["otherArticle4"] or {}).get("count"):
+        value = _pct(facts["article4"]) if facts["article4"] else f"{home.other_article4_pct(facts['otherArticle4'])} other"
+        items.append({"label": "Article 4", "value": value, "band": None})
     if facts["planning"]:
         applications, median = facts["planning"]
         items.append({"label": "Planning", "value": f"{applications}" + (f" · London {median}" if median is not None else ""),

@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 
+import { shareLink } from "@/components/match/share-link";
+import { track } from "@/lib/usage";
+
 /** Share this page: the system share sheet where there is one, otherwise copy the link. */
 export function PropertyShare({ title, className = "property-button" }: {
   title: string;
@@ -11,18 +14,10 @@ export function PropertyShare({ title, className = "property-button" }: {
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
 
   async function share() {
-    const url = window.location.href;
-    try {
-      if (typeof navigator.share === "function") {
-        await navigator.share({ title, url });
-        return;
-      }
-      await navigator.clipboard.writeText(url);
-      setCopied("copied");
-    } catch (error) {
-      if ((error as { name?: string }).name === "AbortError") return;
-      setCopied("failed");
-    }
+    const result = await shareLink(window.location.href, title);
+    // Journey 3's "acted" (docs/critical-user-journeys.md): the page shared, never its address.
+    track("brief_share", { audience: "property", outcome: result.kind });
+    if (result.kind === "copied" || result.kind === "failed") setCopied(result.kind);
   }
 
   return (

@@ -135,3 +135,8 @@
 /* Overview is the card's head: its chip names it, so its heading is for screen readers and it sits unframed. */
 .area-section[data-section="overview"] { padding: 0; border: 0; background: none; }
 .area-section[data-section="overview"] > .area-section__title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+#recent-sales { scroll-margin-top: 64px; }
+.sales-type-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.sales-type-filter button { padding: 6px 2px; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sales-type-filter button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

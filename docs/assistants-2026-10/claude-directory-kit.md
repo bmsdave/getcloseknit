@@ -57,8 +57,8 @@
 |---|---|---|
 | Имя сервера | `close-knit` (registry `com.getcloseknit/close-knit`) | `api/area_api/mcp_server.py`, `server.json` |
 | Title | `Close Knit` | там же |
-| Описание сервера | Neighbourhoods and homes in England, London in depth: crime, schools, prices, rents, sourced. | там же |
-| Версия | 2.0.6 | там же |
+| Описание сервера | Neighbourhood and home evidence for England, London in depth: prices, rents, schools, crime, commutes. | там же |
+| Версия | 2.0.8 | там же |
 | Иконка | `https://getcloseknit.com/icon.png` (PNG 512×512, скруглённая плитка, `web/public/icon.png`) + `https://getcloseknit.com/icon.svg` (128×128 viewBox) | `ICONS` |
 | Сайт | `https://getcloseknit.com` (публичный, `CLOSE_KNIT_ACCESS=public`) | `WEBSITE_URL` |
 | Репо для пользователей | `https://github.com/bmsdave/close-knit-mcp` (публичный, MIT; `.mcp.json`, `skills/find-a-home/SKILL.md`, README, Gemini-расширение) | `REPOSITORY` |
@@ -170,7 +170,7 @@ We ran every tool through a scripted MCP client against the live server and as a
 {
   "name": "close-knit",
   "displayName": "Close Knit",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Find where to live in London, and across England, by talking to Claude: an area shortlist with evidence, a check of any listing against local sales, portal searches and a watch for new homes.",
   "author": { "name": "Close Knit", "url": "https://getcloseknit.com" },
   "homepage": "https://getcloseknit.com",

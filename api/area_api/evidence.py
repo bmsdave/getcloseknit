@@ -26,6 +26,8 @@ DEFAULT_SEARCH_LIMIT = 10
 # The site search's schools, stations and parks: a few of each after the areas and homes.
 SITE_KIND_LIMIT = 3
 PRICE_METRIC_ID = "price-per-square-metre"
+# The crime breakdown's anti-social behaviour category (#163): an incident log, outside the crime rate.
+ASB_CATEGORY = "anti-social-behaviour"
 # Mirrors PROFILE_METRIC_IDS in web/src/lib/contracts.ts: every metric but stock value.
 PROFILE_METRIC_IDS = ("price-per-square-metre", "crime", "deprivation", "income", "social-renting")
 # Census 2021 map layers (deploy/tools/etl_census_layers.py, web lib/census-layers.ts) describe who
@@ -96,6 +98,10 @@ class SchoolNotFound(EvidenceError):
 
 class MalformedQuery(EvidenceError):
     pass
+
+
+class DestinationNotFound(EvidenceError):
+    """No direct route from England to this airport in the served flight routes."""
 
 
 class ReleaseUnavailable(EvidenceError):
@@ -473,12 +479,13 @@ FROM active_product_release active
 JOIN product_release_member member ON member.release_id = active.release_id
 JOIN address a ON a.source_release_id = member.source_release_id
 JOIN area_geography g ON g.id = a.geography_id
-WHERE (a.display_address ILIKE %s ESCAPE '\\' OR replace(a.postcode, ' ', '') ILIKE %s ESCAPE '\\'
+WHERE (a.display_address ILIKE %s ESCAPE '\\' OR a.display_address ILIKE %s ESCAPE '\\'
+       OR a.display_address ILIKE %s ESCAPE '\\' OR replace(a.postcode, ' ', '') ILIKE %s ESCAPE '\\'
        OR a.display_address ILIKE %s ESCAPE '\\')
   AND a.postcode LIKE %s
   AND """ + NOT_SUPPRESSED_ADDRESS + """
-ORDER BY CASE WHEN a.display_address ILIKE %s ESCAPE '\\' OR a.display_address ILIKE %s ESCAPE '\\'
-              THEN 0 ELSE 1 END,
+ORDER BY CASE WHEN a.display_address ILIKE %s ESCAPE '\\' OR a.display_address ILIKE %s ESCAPE '\\' THEN 0
+              WHEN a.display_address ~* %s THEN 1 ELSE 2 END,
   a.display_address
 LIMIT %s"""
 # Homes fetched per address search before the natural-order sort in _homes_and_streets, so a
@@ -531,8 +538,24 @@ SELECT * FROM (
     AND (%s::text IS NULL OR s.locality ILIKE %s OR b.name ILIKE %s OR s.postcode_district = upper(%s))
   ORDER BY lower(s.name), s.borough_id, s.postcode_district, s.id
 ) streets
-ORDER BY lower(name) = lower(%s) DESC, name, borough_name
+ORDER BY lower(name) = lower(%s) DESC,
+  coalesce(regexp_replace(postcode_district, '[0-9].*$', '') = ANY(%s::text[]), false) DESC,
+  ST_Distance(ST_SetSRID(ST_MakePoint(center_lon, center_lat), 4326)::geography,
+              ST_SetSRID(ST_MakePoint(%s::float8, %s::float8), 4326)::geography),
+  name, borough_name
 LIMIT %s"""
+
+# The point of a place typed after a street that no street of the name is in (round 2 m4: "Broadview Close,
+# Eastbourne"): a council of that name, else the middle of the Open Names roads in that place.
+STREET_PLACE_LAD_SQL = """-- evidence:street-place-lad
+SELECT ST_X(ST_PointOnSurface(g.geometry)) AS lon, ST_Y(ST_PointOnSurface(g.geometry)) AS lat
+FROM area_geography g WHERE g.kind = 'lad' AND g.name ILIKE %s
+ORDER BY g.id LIMIT 1"""
+STREET_PLACE_LOCALITY_SQL = """-- evidence:street-place-locality
+SELECT ST_X(ST_Transform(ST_SetSRID(ST_MakePoint(avg(s.easting), avg(s.northing)), 27700), 4326)) AS lon,
+  ST_Y(ST_Transform(ST_SetSRID(ST_MakePoint(avg(s.easting), avg(s.northing)), 27700), 4326)) AS lat
+FROM street s WHERE s.locality ILIKE %s
+HAVING count(*) > 0"""
 
 # The street's recorded homes through the sale street key (migration 013: md5 of the upper-cased
 # Price Paid street and the borough id), an index lookup rather than a text scan of every address.
@@ -700,7 +723,10 @@ WHERE p.uprn = %s AND """ + NOT_SUPPRESSED_PROPERTY
 # a recorded sale. Never ORDER BY … LIMIT 1 here: several rows mean ambiguity,
 # not a first match (B2).
 _PROPERTY_SEARCH_LIMIT = 11
-PROPERTY_SEARCH_SQL = """-- evidence:property-search
+# The text condition is an OR over two tables, which no index can serve (~10 s over every London home without a
+# postcode). PROPERTY_SEARCH_SQL's closing `a.id IN` narrows the rows to candidates the indexes find; the conditions
+# still decide each. A common word has over a million candidates, so PROPERTY_SEARCH_FIRST_SQL tries first.
+_PROPERTY_SEARCH_COLUMNS = """-- evidence:property-search
 SELECT p.uprn, a.id AS address_id,
   coalesce(p.address, a.display_address) AS display_address,
   coalesce(p.geography_id, a.geography_id) AS geography_id,
@@ -725,8 +751,43 @@ WHERE (a.display_address ILIKE %s ESCAPE '\\' OR p.address ILIKE %s ESCAPE '\\' 
   AND (p.uprn IS NOT NULL
        OR EXISTS (SELECT 1 FROM address_transaction t
                   WHERE t.address_id = a.id AND t.source_release_id = member.source_release_id))
+"""
+PROPERTY_SEARCH_SQL = _PROPERTY_SEARCH_COLUMNS + """  AND a.id IN (
+    SELECT hit.id FROM address hit WHERE hit.display_address ILIKE %s ESCAPE '\\' AND hit.postcode LIKE %s
+    UNION ALL
+    SELECT hit.address_id FROM property hit WHERE hit.address ILIKE %s ESCAPE '\\'
+    UNION ALL
+    SELECT hit.id FROM address hit WHERE %s AND hit.id ILIKE %s ESCAPE '\\')
 ORDER BY a.display_address
 LIMIT %s"""
+# Only the first addresses in the order the answer is shown. Every other address sorts after them, so if these give a
+# full answer it is the answer, read in milliseconds; a rarer word gets too few and goes to PROPERTY_SEARCH_SQL.
+PROPERTY_SEARCH_FIRST_SQL = _PROPERTY_SEARCH_COLUMNS + """  AND a.id IN (
+    SELECT first.id FROM address first ORDER BY first.display_address LIMIT %s)
+ORDER BY a.display_address
+LIMIT %s"""
+_PROPERTY_SEARCH_FIRST_ADDRESSES = 2000
+# Everything an address id can hold. Other text cannot match one, so it skips reading every id.
+ADDRESS_ID_TEXT = re.compile(r"[uk:adr0-9a-f]*", re.IGNORECASE)
+
+
+def property_search_params(head: str, postcode: str, limit: int) -> tuple:
+    """PROPERTY_SEARCH_SQL's arguments: `postcode` a LIKE pattern, `head` the words to find."""
+    words = f"%{like_escape(head)}%"
+    return (words, words, words, postcode, words, postcode, words, bool(ADDRESS_ID_TEXT.fullmatch(head)), words, limit)
+
+
+def search_homes(connection: Any, head: str, postcode: str, limit: int) -> list:
+    """The first `limit` homes matching `head`, in address order. A postcode already narrows the rows, and it could leave
+    the first addresses with no match at all, so only a search without one tries them."""
+    if postcode == "%":
+        words = f"%{like_escape(head)}%"
+        rows = list(connection.execute(PROPERTY_SEARCH_FIRST_SQL,
+                                       (words, words, words, postcode, _PROPERTY_SEARCH_FIRST_ADDRESSES, limit)))
+        if len(rows) == limit:
+            return rows
+    return list(connection.execute(PROPERTY_SEARCH_SQL, property_search_params(head, postcode, limit)))
+
 
 # One linked home by its address id (B2: the addressId search_places returned).
 PROPERTY_BY_ADDRESS_SQL = """-- evidence:property-by-address
@@ -879,6 +940,12 @@ class EvidenceReader:
             connection, release_id, ("map-chunks",), lambda: map_chunks.ChunkIndex(
                 list(connection.execute(map_chunks.CHUNKS_SQL)), list(connection.execute(map_chunks.CHUNK_BOXES_SQL)))))
 
+    def area_index(self, cancel: Callable[[], bool] | None = None) -> map_chunks.ChunkIndex:
+        """Each area's MSOA, LAD and region (the map's chunk index, cached per release): what group rankings read."""
+        _check_cancelled(cancel)
+        with self._connect() as connection:
+            return self._chunk_index(connection, _active_release(connection, cancel))
+
     def _chunk_ids(self, connection: Any, release_id: str, kind: str, chunk: str | None) -> list[str] | None:
         """The areas of `kind` in a map chunk (a region or LAD code). Without one, every area (None) with
         CLOSE_KNIT_ENGLAND on; off, London's (when the release knows regions): the map, packs and shapes
@@ -975,17 +1042,23 @@ class EvidenceReader:
                         ADDRESS_SEARCH_SQL, _address_search_params(needle, max(remainder, ADDRESS_FETCH))))
             if not results and not addresses:
                 if key and not district_rows:
-                    results = _postcode_area(connection, needle) or _street_results(connection, needle, bound)
+                    results = (_postcode_area(connection, needle)
+                               or (street_query(needle)[0] is None and street_place(needle) is None
+                                   and _exact_streets(connection, needle, street_query(needle)[1], bound))
+                               or _street_results(connection, needle, bound))
             else:
-                results = (results + _homes_and_streets(connection, needle, addresses, bound))[:bound]
+                results = (results + _homes_and_streets(connection, needle, addresses, bound, results))[:bound]
             # Hits come from several queries (names, districts, postcodes, homes, streets): each hit's area is
             # checked once here rather than in every query.
             served, region_map = current_scope(), regions.area_regions_on(connection)
+            results = [{**row, "kind": _result_kind(row)} for row in results
+                       if not row.get("geographyId") or served.admits(region_map, row["geographyId"])]
             return {
                 "schemaVersion": "area-search.v1",
                 "productReleaseId": release_id,
-                "results": [{**row, "kind": _result_kind(row)} for row in results
-                            if not row.get("geographyId") or served.admits(region_map, row["geographyId"])],
+                "results": results,
+                # Judged on the served hits only, so a candidate is never an area outside the scope.
+                **_street_match(needle, results),
             }
 
     def search_site(
@@ -1165,6 +1238,10 @@ class EvidenceReader:
             # #238: the offence mix of the latest month, so a busy centre is not read as a dangerous street.
             crime_mix = (_breakdown_map(connection, area_id, "crime", cancel).get(crime_rows[-1]["period"])
                          if crime_rows else None)
+            # Anti-social behaviour is an incident log the rate leaves out (asbOffences below), so the mix does too
+            # (round 4: topTypes led with it beside asbNote).
+            crime_mix = {category: count for category, count in (crime_mix or {}).items()
+                         if category != ASB_CATEGORY} or None
             crime = market_depth.crime_section(crime_rows, crime_mix)
             if crime:
                 # Anti-social behaviour is stored as its own breakdown category (#163); surface it
@@ -1229,10 +1306,36 @@ class EvidenceReader:
             return {"schemaVersion": "station-search.v1", "productReleaseId": release_id,
                     "results": zones.station_results(rows)}
 
+    def search_flight_destinations(self, query: str, cancel: Callable[[], bool] | None = None) -> dict:
+        """Destinations with a direct flight from an English airport, by town, airport or IATA code
+        (flight-destinations.v1, My match's "Flights to")."""
+        from . import flights
+
+        if len((query or "").strip()) < 2:
+            raise MalformedQuery("flight destination search needs at least 2 characters")
+        _check_cancelled(cancel)
+        with self._connect() as connection:
+            return {"schemaVersion": "flight-destinations.v1", **flights.search(connection, query)}
+
+    def get_flight_destination(self, iata: str, cancel: Callable[[], bool] | None = None) -> dict:
+        """One destination and every English airport flying direct to it: months, flags and flight minutes
+        (flight-destination.v1)."""
+        from . import flights, matching
+
+        if not matching.IATA_RE.match(iata or ""):
+            raise MalformedQuery("a destination is an airport's IATA code, e.g. PMI")
+        _check_cancelled(cancel)
+        with self._connect() as connection:
+            found = flights.destination(connection, iata)
+        if found is None:
+            raise DestinationNotFound(f"no direct flights from England to {iata} in the loaded routes")
+        return {"schemaVersion": "flight-destination.v1", **found}
+
     def get_similar_areas(self, area_id: str, cheaper: bool = False, outside_zones: str | None = None,
-                          social_renting: bool = False, cancel: Callable[[], bool] | None = None) -> dict:
-        """Up to ten LSOAs with the closest crime, deprivation, income, price-level and
-        station-access percentiles (similar-areas.v1); never demographic composition."""
+                          social_renting: bool = False, cancel: Callable[[], bool] | None = None,
+                          limit: int | None = None) -> dict:
+        """Up to ten LSOAs (or `limit`, for a caller that filters further) with the closest crime, deprivation,
+        income, price-level and station-access percentiles (similar-areas.v1); never demographic composition."""
         from . import repository, similarity, zones
 
         _check_cancelled(cancel)
@@ -1256,7 +1359,7 @@ class EvidenceReader:
                 vectors = {key: value for key, value in vectors.items() if region_map.get(key) == region}
             candidates: dict = {}
             values = similarity.similar_areas(area_id, vectors, factors, cheaper=cheaper, exclude=inside,
-                                              candidates=candidates)
+                                              limit=limit or similarity.MAX_RESULTS, candidates=candidates)
             return similarity.similar_payload(release_id, geography, factors, values, cheaper=cheaper,
                                               outside_zones=zone_list is not None, candidates=candidates)
 
@@ -1419,7 +1522,7 @@ class EvidenceReader:
 
     def get_commute(self, area_id: str, places: list[dict], cancel: Callable[[], bool] | None = None) -> dict:
         """Transit, walking and cycling minutes from an LSOA to pinned places via the commute hubs."""
-        from . import commute
+        from . import commute, reach
 
         _check_cancelled(cancel)
         _validate_geography_id(area_id)
@@ -1427,28 +1530,44 @@ class EvidenceReader:
             release_id = _active_release(connection, cancel)
             _load_geography(connection, area_id)
             network = commute.active_network(connection)
+            reach_notes = reach.caveats(connection, network, places, area_id) if reach.may_matter(places) else []
             routed = commute.area_commute(connection, network, area_id, places, release_id) if network else []
             nr_stations = commute.national_rail_only(connection, {area_id}, network["id"]).get(area_id) if network else None
-            for entry in routed:
-                if nr_stations is not None:
+            # Round 2: a station that also runs National Rail (Peckham Rye, Thameslink) is missing its trains too.
+            nr_mixed = None if nr_stations is not None or not network else \
+                commute.national_rail_mixed(connection, {area_id}, network["id"]).get(area_id)
+            # The all-transport matrix carries National Rail itself (docs/reach-map.md section 11).
+            rail_missing = [entry for entry in routed if not reach.covers_rail(entry.get("reach"))]
+            for entry in rail_missing:
+                if nr_stations is not None or nr_mixed is not None:
                     # National Rail is not in the timetables: these minutes are bus/TfL only.
                     entry["nationalRailNotModelled"] = True
+            if not rail_missing:
+                nr_stations = nr_mixed = None
             routed += commute.local_places(connection, release_id, area_id, places)
+        for entry in routed:
+            # Google's own route is a link out (and a click-to-load frame behind a flag): never stored or ranked by.
+            entry.setdefault("googleMapsUrl", None)
+            entry.setdefault("googleEmbedUrl", None)
+            for mode, value in (entry.get("modes") or {}).items():
+                value["confidence"] = commute.mode_confidence(entry, mode)
         mode_of = {place["id"]: place.get("mode", "transit") for place in places}
         capped = [(entry, mode) for entry in routed for mode, value in entry["modes"].items() if value.get("capped")]
-        outside = [entry for entry in routed if entry.get("reason") in ("outside-london", "outside-coverage")]
+        outside = [entry for entry in routed if entry.get("reason") in ("outside-routing", "outside-london", "outside-coverage")]
         area_outside = commute.area_outside_routing(connection, release_id, area_id) if network else False
         nothing_near = [entry for entry in routed if entry.get("searchedRadiusM") and entry.get("nearest") is None]
         caveats = ["Weekday departures 08:00-09:00, median door-to-door minutes with the 10th-90th percentile range; "
                    "from the hub to the place is walked after public transport, ridden or driven otherwise.",
                    "The example route starts from the wider neighbourhood's centre; the minutes are from "
                    "this area itself.",
-                   "Overground and Elizabeth line run on a frequency approximation; National Rail is not included yet, "
-                   "so areas that rely on it can look slower than they are.",
+                   *(["Overground and Elizabeth line run on a frequency approximation; National Rail is not included "
+                      "yet, so areas that rely on it can look slower than they are."] if not routed or rail_missing else []),
                    "Cycling is at the speed Santander Cycles riders reach on weekday mornings (about 16 km/h); the "
                    "range spans two routing engines (OSRM and R5).",
                    "Driving: the route without traffic up to typical weekday-morning traffic (DfT average speeds on "
                    "local 'A' roads, 2025); parking, the congestion charge and ULEZ are not included."]
+        if routed and all("reach" in entry for entry in routed):
+            caveats = caveats[1:]  # the first line is about the morning hub minutes, none of them here
         if nr_stations is not None:
             if len(nr_stations) == 1:
                 station_clause = f"{nr_stations[0]} is National Rail only"
@@ -1456,6 +1575,10 @@ class EvidenceReader:
                 station_clause = f"{', '.join(nr_stations)} are National Rail only"
             caveats.append(f"{station_clause}, and National Rail is not in the timetable data yet: transit "
                            "minutes from here are bus and TfL services only and read slower than the railway.")
+        elif nr_mixed is not None:
+            caveats.append(f"{', '.join(nr_mixed)} also {'runs' if len(nr_mixed) == 1 else 'run'} National Rail, "
+                           "which is not in the timetable data yet: transit minutes from here use TfL services only "
+                           "and can read slower than the train; check the train door to door.")
         if capped:
             cap = commute.MATRIX_CAP_MINUTES
             untimed = ", ".join(f"{entry['label']} {self._MODE_WORDS[mode]}" for entry, mode in capped)
@@ -1464,22 +1587,78 @@ class EvidenceReader:
         if any(entry.get("estimate") for entry in routed):
             caveats.append("Minutes marked estimate are straight-line (no commute hub within 1.5 km of the place), "
                            "not a route: good for screening, not a journey plan.")
+            caveats.append("An estimate's transit range runs from a fast train (the walk to the nearest National Rail "
+                           "station, a 5 min wait, the line at 80 km/h) up to the estimate, and its breakdown shows "
+                           "the walk, wait, time on board and change: check the real journey door to door.")
         if area_outside:
-            caveats.append("Door-to-door times cover London only (TfL timetables): no minutes from this area.")
+            caveats.append("Door-to-door times cover London only (TfL timetables): minutes from this area are "
+                           "straight-line estimates (long trips at a main-line speed), not routes.")
         else:
             for entry in outside:
-                caveats.append(f"{entry['label']} is outside Greater London, which the routing covers: no minutes.")
+                caveats.append(f"{entry['label']} is outside Greater London, which the routing covers: its minutes are "
+                               "straight-line estimates, not routes.")
+        if any("rail" in entry["modes"] for entry in routed):
+            caveats.append("Minutes under rail are an estimate (the walk to the station, a wait and the line at "
+                           "40 km/h): National Rail is not in the timetable data; check the train.")
+        if any(route.get("representative") is False for entry in routed for route in entry.get("routes") or ()):
+            caveats.append("An example route that differs from the headline minutes by over 8 minutes (or a quarter) "
+                           "starts somewhere else in the neighbourhood: only its lines are shown.")
         for entry in nothing_near:
             caveats.append(f"No {entry['label']} within {entry['searchedRadiusM'] // 1000} km of this area.")
+        caveats += reach_notes
+        for entry in routed:
+            if entry.get("facilitiesVerified") is False:
+                caveats.append(f"{entry['label']} ({entry['nearest']['name']}): {commute.VENUE_CAVEAT}.")
+            elif entry.get("facilitiesVerified"):
+                caveats.append(f"{entry['label']} ({entry['nearest']['name']}): OpenStreetMap gives a "
+                               f"{entry['poolLengthM']} m pool; status unknown, check with the operator.")
+        flight = next((entry["flight"] for entry in routed if entry.get("flight")), None)
+        if flight:
+            # Minutes to the airport are routed; the door-to-destination line adds the airport's fixed time and a
+            # flight time from distance (area_api.flights).
+            caveats += [c for c in flight["caveats"] if c not in caveats]
         if not network:
             caveats = ["No routing release is loaded: door-to-door times are unavailable."]
         points = [entry for entry in routed if entry["placeId"] in mode_of and "nearest" not in entry]
         return {"schemaVersion": "area-commute.v1", "productReleaseId": release_id, "geographyId": area_id,
                 "network": network, "places": routed, "caveats": caveats,
-                "nationalRailNotModelled": nr_stations is not None,
+                "nationalRailNotModelled": nr_stations is not None or nr_mixed is not None,
                 # The place's own mode (transit unless chosen) is untimed: the answer is weaker than it looks.
                 "capped": any(mode == mode_of.get(entry["placeId"]) for entry, mode in capped),
                 "outsideLondon": None if not outside else ("all" if len(outside) == len(points) else "some")}
+
+    def reach_caveats(self, places: list[Mapping[str, Any]], cancel: Callable[[], bool] | None = None) -> list[str]:
+        """What find_areas must say about these places (reach.caveats)."""
+        from . import commute, reach
+
+        _check_cancelled(cancel)
+        if not feature_flags.reach_map():
+            return reach.caveats(None, None, places)
+        with self._connect() as connection:
+            return reach.caveats(connection, commute.active_network(connection), places)
+
+    def reach_meta(self, cancel: Callable[[], bool] | None = None, coverage: str = "london") -> dict:
+        """The reach map's order and bands (reach-meta.v1) for London or England; no database read with its flag
+        off."""
+        from . import reach
+
+        _check_cancelled(cancel)
+        if not feature_flags.reach_map() or (coverage == reach.ENGLAND and not feature_flags.reach_england()):
+            return reach.meta_withheld(coverage)
+        with self._connect() as connection:
+            return reach.meta(connection, _active_release(connection, cancel), coverage)
+
+    def reach_row(self, lsoa_id: str, band: str, mode: str = "transit",
+                  cancel: Callable[[], bool] | None = None, coverage: str = "london") -> dict | None:
+        """One destination's row of the reach matrix (reach-row.v1); None when reach does not hold the area."""
+        from . import reach
+
+        _check_cancelled(cancel)
+        withheld = reach.row_withheld(lsoa_id, band, mode, coverage)
+        if withheld is not None:
+            return withheld
+        with self._connect() as connection:
+            return reach.row(connection, lsoa_id, band, mode, coverage)
 
     def get_property(self, uprn: str, cancel: Callable[[], bool] | None = None) -> dict:
         _check_cancelled(cancel)
@@ -1504,8 +1683,7 @@ class EvidenceReader:
             # A portal-style ref ("10 Borwick Avenue E17 6RA") skips the stored ", London, ":
             # the words match on their own, the tail scopes the postcode (#149).
             head, district, postcode = split_address_tail(needle)
-            rows = list(connection.execute(PROPERTY_SEARCH_SQL, (f"%{like_escape(head)}%",) * 3
-                                           + (postcode_like(district, postcode), _PROPERTY_SEARCH_LIMIT)))
+            rows = search_homes(connection, head, postcode_like(district, postcode), _PROPERTY_SEARCH_LIMIT)
             if not rows:
                 raise PropertyNotFound(f"no dwelling matches: {needle}")
             if len(rows) == 1:
@@ -1546,8 +1724,9 @@ class EvidenceReader:
             return bytes(rows[0]["tile"] or b"") if rows else b""
 
     def area_schools(self, area_id: str, cancel: Callable[[], bool] | None = None) -> dict:
-        """State-funded primary and secondary schools within 1.5 km of the area, each with its topBadge."""
-        from . import school_card, schools
+        """State-funded primary and secondary schools within 1.5 km of the area, each with its topBadge, standing
+        inspection and the Ofsted and DfE pages to check them on."""
+        from . import school_card, schools, verify_links
 
         _check_cancelled(cancel)
         if not schools.AREA_PATTERN.match(area_id or ""):
@@ -1559,9 +1738,13 @@ class EvidenceReader:
             rows = list(connection.execute(
                 schools.scoped(schools.AREA_SCHOOLS_SQL), (area_id, schools.NEAR_RADIUS_METRES, schools.NEAR_LIMIT)))
             badges = school_card.top_badges(connection, release_id, rows)
+            # r5 listing-check: each grade with its dates (the newer ungraded visit too) and the pages to check it.
+            standing = schools.standing_inspections(connection, [row["urn"] for row in rows])
             return {"schemaVersion": "area-schools.v1", "productReleaseId": release_id,
                     "geographyId": area_id, "radiusMetres": schools.NEAR_RADIUS_METRES,
-                    "schools": [schools.school_summary(row, badges.get(row["urn"])) for row in rows]}
+                    "schools": [{**schools.school_summary(row, badges.get(row["urn"])),
+                                 "standingInspection": standing.get(row["urn"]),
+                                 **verify_links.school_urls(row["urn"])} for row in rows]}
 
     def area_noise(self, area_id: str, uprn: str | None = None,
                    cancel: Callable[[], bool] | None = None) -> dict:
@@ -1613,6 +1796,18 @@ class EvidenceReader:
             rows = list(connection.execute(schools.scoped(schools.SCHOOL_RANKING_SQL), (phase,)))
             return {"schemaVersion": "school-ranking.v1", "productReleaseId": release_id,
                     "axis": axis, "phase": phase, **schools.school_ranking(axis, rows, limit)}
+
+    def rank_schools(self, request: Mapping[str, Any], cancel: Callable[[], bool] | None = None) -> dict:
+        """school-rank.v1: schools scored against the user's weighted criteria (issue #197). The web
+        (POST /api/v1/schools/rank) and the MCP rank_schools tool both call this, so their orders are one."""
+        from . import personal_places, school_rank
+
+        _check_cancelled(cancel)
+        validated = school_rank.validate_rank_request(request)
+        with self._connect() as connection:
+            release_id = _active_release(connection, cancel)
+            return school_rank.rank(connection, validated, release_id,
+                                    lambda: personal_places.school_points(connection, release_id))
 
     def get_school(self, urn: str, cancel: Callable[[], bool] | None = None) -> dict:
         from . import schools
@@ -2417,6 +2612,8 @@ POSTCODE_NEEDLE = re.compile(r"^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$")
 # "120 Valley Road", "Flat 2, 120a Valley Road, Kenley" -> (120, "Valley Road"); "Valley Road" -> (None, ...).
 STREET_NEEDLE = re.compile(r"^(?:(?:flat|apartment|unit)\s+\w+\s*,?\s*)?(?:(\d{1,5})[a-z]?\s*,?\s+)?([^,]+)", re.I)
 STREET_SEARCH_LIMIT = 5
+# Hits listed when none is on the street typed (search_areas match "none").
+STREET_CANDIDATES = 5
 # A typed place Open Names does not name (Kenley's roads say "London") is looked for in the
 # recorded addresses of this many streets instead.
 STREET_PLACE_FALLBACK = 12
@@ -2516,39 +2713,122 @@ def likely_postcode(number: int, numbered: list[tuple[int, str]]) -> tuple[str |
 
 def _address_search_params(needle: str, limit: int) -> tuple:
     """ADDRESS_SEARCH_SQL's parameters: the normalised words (apostrophes and dots dropped, the
-    flat's comma kept), the postcode without its space, the words with straight apostrophes for
-    a stored "St Mary's Road", the postcode pattern of a trailing district or postcode (#149),
-    then the two prefix forms that rank the exact home first (#236)."""
+    flat's comma kept) at the start of the address or of a word (round 3 m4: "Chester Road" is never
+    Chichester Road), the words with straight apostrophes for a stored "St Mary's Road" at the start,
+    the postcode without its space, the same words at a word's start, the postcode pattern of a
+    trailing district or postcode (#149),
+    the two prefix forms that rank the exact home first (#236), then the homes on the street named."""
     head, district, postcode = split_address_tail(needle)
     plain = like_escape(normalise_query(head, keep=","))
     quoted = like_escape(normalise_query(head, keep=",'"))
     nospace = like_escape(head.replace(" ", ""))
-    return (f"%{plain}%", f"%{nospace}%", f"%{quoted}%", postcode_like(district, postcode),
-            f"{plain}%", f"{quoted}%", limit)
+    # A typed house number keeps its near misses ("166" for "66"); the number already bounds the street after it.
+    word = "%" if plain[:1].isdigit() else "% "
+    return (f"{plain}%", f"{word}{plain}%", f"{quoted}%", f"%{nospace}%", f"{word}{quoted}%",
+            postcode_like(district, postcode), f"{plain}%", f"{quoted}%",
+            _street_regex(needle) or "^$", limit)  # "^$": no street typed, no address is on it
+
+
+def _street_regex(needle: str) -> str | None:
+    """A regex (Python and Postgres alike) for an address on exactly the typed street: a house number, then the
+    street's words, then a comma or the end ("5 Chester Road, London", never "3 West Chester Road"); None
+    without a street. The normalised words are letters, digits and single spaces, so need no escaping."""
+    number, street = street_query(needle)
+    words = normalise_query(street) if street else ""
+    return f"(^|[ ,]){number if number is not None else '[0-9]+'}[a-z]? {words}(,|$)" if words else None
+
+
+def _on_street(pattern: str | None, address: str) -> bool:
+    return pattern is not None and re.search(pattern, normalise_query(address, keep=",")) is not None
+
+
+def _named_street(needle: str) -> str | None:
+    """The typed street's normalised words when they can name a whole street (two words or more: "Chester Road",
+    not "Fixture", which is as likely a place); None otherwise."""
+    street = street_query(needle)[1]
+    words = normalise_query(street) if street else ""
+    return words if len(words.split()) >= 2 else None
 
 
 def _address_order(needle: str, rows: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """Homes starting with what was typed first, then natural number order (flat 2 before flat 10),
-    so the exact flat and a postcode's low numbers are reachable within the cap (#236)."""
+    """Homes starting with what was typed first, then homes on exactly the street typed, then natural number
+    order (flat 2 before flat 10), so the exact flat and a postcode's low numbers are reachable within the cap
+    (#236)."""
     from .property_profile import natural_key
 
     head = split_address_tail(needle)[0]
     prefixes = tuple(p for p in (normalise_query(head, keep=","), normalise_query(head, keep=",'")) if p)
+    pattern = _street_regex(needle)
     return sorted(rows, key=lambda row: (not row["display_address"].lower().startswith(prefixes),
+                                         not _on_street(pattern, row["display_address"]),
                                          natural_key(row["display_address"])))
 
 
-def _homes_and_streets(connection: Any, needle: str, addresses: list[Mapping[str, Any]], bound: int) -> list[dict]:
+def _street_match(needle: str, results: list[Mapping[str, Any]]) -> dict:
+    """When a street is typed (_named_street) and the best hit is a home or a street: match "street" if it is on
+    exactly that street, else match "none" with the hits as candidates (round 3 m4: "Chester Road E11" never
+    resolves to another street); {} otherwise."""
+    best = results[0] if results else None
+    street = _named_street(needle)
+    if best is None or street is None or not (best.get("addressId") or best.get("street")):
+        return {}
+    exact = normalise_query((best.get("street") or {}).get("name")) == street \
+        if best.get("street") else _on_street(_street_regex(needle), best["label"])
+    if exact:
+        return {"match": "street"}
+    return {"match": "none", "candidates": [
+        {key: row.get(key) for key in ("label", "geographyId", "addressId", "postcode")} for row in results
+        if row.get("addressId") or row.get("street")][:STREET_CANDIDATES]}
+
+
+def _homes_and_streets(connection: Any, needle: str, addresses: list[Mapping[str, Any]], bound: int,
+                       areas: list[Mapping[str, Any]] = ()) -> list[dict]:
     """Address results; with a typed house number, the homes with exactly that number come first,
-    then streets where that number has no recorded sale, then near misses ("166" for "66")."""
+    then streets where that number has no recorded sale, then near misses ("166" for "66"). With no
+    number and no home on exactly the street typed, an Open Names street of that name comes first
+    (round 3 m4: an unsold Chester Road beats homes on West Chester Road)."""
     number, street = street_query(needle)
     addresses = _address_order(needle, addresses)
     found = [_address_result(row) for row in addresses]
+    # A name that is already an area ("Parsons Green", "Notting Hill") keeps the area first.
+    key = normalise_query(needle)
+    named_area = any(normalise_query(area["label"]) == key for area in areas)
+    if number is None and not named_area and (exact := _exact_streets(connection, needle, street, bound)):
+        return exact + found
     if number is None:
-        return found
+        pattern, key = _street_regex(needle), _named_street(needle)
+        if key is None or not addresses or any(_on_street(pattern, row["display_address"]) for row in addresses):
+            return found
+        named = [row for row in _street_results(connection, needle, bound)
+                 if normalise_query(row["street"]["name"]) == key]
+        return named + found
     exact = [any(n == number for n, _ in street_numbers(street, [row])) for row in addresses]
     unsold = [row for row in _street_results(connection, needle, bound) if row["street"]["neighbours"] != [number]]
     return ([r for r, hit in zip(found, exact) if hit] + unsold + [r for r, hit in zip(found, exact) if not hit])
+
+
+def _exact_streets(connection: Any, needle: str, street: str | None, bound: int) -> list[dict]:
+    """Open Names streets named exactly what was typed ("Clifton Street", "clifton st"), London's first, then the
+    one with the most recorded homes; each names its postcode district. Empty unless the typed words end in a street
+    word, so "clifton" still finds areas first."""
+    typed = search_text.street_key(street)
+    if typed is None:
+        return []
+    named = [row for row in _street_results(connection, needle, bound, with_homes=True)
+             if search_text.street_key(row["street"]["name"]) == typed]
+
+    def rank(row: dict) -> tuple[bool, int]:
+        district = row["street"]["postcodeDistrict"]
+        london = bool(district) and re.sub(r"\d.*", "", district.upper()) in search_text.LONDON_POSTCODE_AREAS
+        return (not london, -row["street"]["recordedHomes"])
+
+    named.sort(key=rank)
+    for row in named:
+        del row["street"]["recordedHomes"]
+        district = row["street"]["postcodeDistrict"]
+        if district and district not in row["secondaryLabel"]:
+            row["secondaryLabel"] = " · ".join(part for part in (district, row["secondaryLabel"]) if part)
+    return named
 
 
 def street_candidates(connection: Any, number: int | None, street: str, borough_id: str | None,
@@ -2591,23 +2871,28 @@ def street_candidates(connection: Any, number: int | None, street: str, borough_
             "numberPostcodes": number_postcodes, "numberGeographyId": number_lsoa}
 
 
-def _street_results(connection: Any, needle: str, limit: int) -> list[dict]:
+def _street_results(connection: Any, needle: str, limit: int, with_homes: bool = False) -> list[dict]:
     """Streets matching a typed address that has no recorded sale (empty before migration 042 loads)."""
     number, street = street_query(needle)
     if street is None or not list(connection.execute(STREET_TABLE_SQL))[0]["t"]:
         return []
     place = street_place(needle)
+    # An exact-street search puts London's streets of the name first, inside the cap (else NULL: no effect).
+    london = sorted(search_text.LONDON_POSTCODE_AREAS) if with_homes else None
 
-    def streets(where: str | None, count: int) -> list[Mapping[str, Any]]:
+    def streets(where: str | None, count: int, near: tuple[float, float] | None = None) -> list[Mapping[str, Any]]:
         wide = f"%{like_escape(where)}%" if where else None
+        lon, lat = near or (None, None)
         return list(connection.execute(
-            STREET_SEARCH_SQL, (f"%{like_escape(street)}%", where, wide, wide, where, street, count)))
+            STREET_SEARCH_SQL, (f"%{like_escape(street)}%", where, wide, wide, where, street, london, lon, lat, count)))
 
     rows = streets(place, min(limit, STREET_SEARCH_LIMIT))
     # A district is a hard fact: "Kings Grove, SE15" never falls through to Romford (#149).
     by_homes = place is not None and not rows and postcode_district(place) is None
+    near = None
     if by_homes:
-        rows = streets(None, STREET_PLACE_FALLBACK)
+        near = _place_point(connection, place)
+        rows = streets(None, STREET_PLACE_FALLBACK, near)
     results, named = [], []
     for row in rows:
         found = street_candidates(connection, number, row["name"], row["borough_id"],
@@ -2641,14 +2926,40 @@ def _street_results(connection: Any, needle: str, limit: int) -> list[dict]:
             "center": center,
             "street": {
                 "name": row["name"], "number": number, "locality": town,
+                "town": row["locality"] or row["borough_name"],
                 "borough": row["borough_name"], "postcodeDistrict": row["postcode_district"],
                 "likelyPostcode": likely, "neighbours": neighbours, "postcodes": postcodes,
                 "numberPostcodes": number_postcodes,
+                **({"recordedHomes": len(found["homes"])} if with_homes else {}),
+                # The typed place: null when none was typed, false when no street of the name is in it.
+                "placeMatched": None if place is None else not by_homes,
             },
         })
     if any(named):
         results = [result for result, hit in zip(results, named) if hit]
+        for result in results:
+            result["street"]["placeMatched"] = True
+    elif by_homes:
+        # No street of the name is in the typed place (round 2 m4): the nearest to it first, never the first by name.
+        from . import personal_places
+
+        for result in results:
+            center = result["center"]
+            result["street"]["placeDistanceKm"] = None if near is None or center[0] is None else round(
+                personal_places.haversine_km(near[1], near[0], center[1], center[0]), 1)
+        results.sort(key=lambda result: (result["street"]["placeDistanceKm"] is None,
+                                         result["street"]["placeDistanceKm"] or 0))
     return results[:min(limit, STREET_SEARCH_LIMIT)]
+
+
+def _place_point(connection: Any, place: str) -> tuple[float, float] | None:
+    """(lon, lat) of a typed place: a council of that name, else the middle of Open Names' roads in it; None when
+    neither knows it."""
+    for sql in (STREET_PLACE_LAD_SQL, STREET_PLACE_LOCALITY_SQL):
+        row = next(iter(connection.execute(sql, (like_escape(place),))), None)
+        if row and row["lon"] is not None:
+            return row["lon"], row["lat"]
+    return None
 
 
 def _load_address(connection: Any, address_id: str) -> Mapping[str, Any]:
@@ -2812,6 +3123,9 @@ def _summary(
     return summary
 
 
+METRIC_EXTRA_KEYS = ("storedLevels", "references", "categories", "measures", "not")
+
+
 def _metric_definition(row: Mapping[str, Any]) -> dict:
     definition = row["definition"]
     static = definition if isinstance(definition, dict) else json.loads(definition)
@@ -2832,6 +3146,9 @@ def _metric_definition(row: Mapping[str, Any]) -> dict:
         "freshness": static.get("freshness", row["source_release_id"]),
         "methodologyPath": static["methodologyPath"],
         "caveats": static.get("caveats", []),
+        # Optional keys a loader may write (migration 148): the kinds holding their own rows, England and region
+        # figures to quote beside a ranking, a categorical metric's classes, and the one-line defs.
+        **{key: static[key] for key in METRIC_EXTRA_KEYS if static.get(key) is not None},
         # The catalogue's flag: shown on the map and the area page, never ranked, filtered, weighted or matched.
         **({"descriptiveOnly": True} if is_descriptive_only(row["id"]) else {}),
         **({"coverage": _coverage(row["coverage"])} if row.get("coverage") is not None else {}),

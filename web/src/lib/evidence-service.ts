@@ -7,7 +7,8 @@
  * Server-only in effect (reads process.env) but imports nothing
  * Next-specific so the proxy logic stays unit-testable under plain node.
  */
-import { trustedRenderHeaders } from "./server-render";
+import { previewCookie, previewHeaders } from "./preview";
+import { agentHeaders, teamHeaders, trustedRenderHeaders } from "./server-render";
 
 export function evidenceServiceUrl(): string | null {
   const base = process.env.CLOSE_KNIT_API_URL?.trim();
@@ -45,11 +46,14 @@ export interface Caller {
  * (CLOSE_KNIT_TRUST_PROXY=1), so every proxied call carries the first hop
  * the reverse proxy reported. Without a proxy (local dev) there is no header
  * and the API sees the BFF itself — one bucket, fine for one person.
- * A server render's own reads carry its render headers too (lib/server-render.ts).
+ * A server render's own reads carry its render headers too, a bot's user agent and a team run's name (lib/server-render.ts).
  */
 export function clientHeaders(headers: Caller["headers"]): Record<string, string> {
   const first = headers.get("x-forwarded-for")?.split(",")[0]?.trim() || headers.get("x-real-ip")?.trim();
-  return { ...(first ? { "x-forwarded-for": first } : {}), ...trustedRenderHeaders(headers) };
+  return {
+    ...(first ? { "x-forwarded-for": first } : {}), ...agentHeaders(headers), ...trustedRenderHeaders(headers), ...teamHeaders(headers),
+    ...previewHeaders(headers),
+  };
 }
 
 /** How long this process keeps a release-wide answer (fetchSharedEvidence): browsers keep them longer still. */
@@ -64,6 +68,8 @@ const sharedEvidence = new Map<string, { at: number; answer: Promise<EvidenceUps
  * Only a 200 is kept; the first caller's address is forwarded, and its cancelling does not cancel the others'.
  */
 export function fetchSharedEvidence<T>(path: string, caller: Caller, now: () => number = Date.now): Promise<EvidenceUpstream<T>> {
+  // The owner's preview may see what others do not (lib/preview.ts): asked fresh, never shared or kept.
+  if (previewCookie(caller.headers)) return fetchEvidence<T>(path, caller);
   const held = sharedEvidence.get(path);
   if (held && now() - held.at < SHARED_EVIDENCE_TTL_MS) return held.answer as Promise<EvidenceUpstream<T>>;
   const answer = fetchEvidence<T>(path, { signal: AbortSignal.timeout(20_000), headers: caller.headers }).then((upstream) => {

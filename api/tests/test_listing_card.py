@@ -467,6 +467,21 @@ class SummaryTests(unittest.TestCase):
             {"label": "Listed · Art. 4", "value": "3 listed · Article 4 on 20%", "tone": "neutral"},
             {"label": "Planning", "value": "40 in 2 years · London 25", "tone": "neutral"}])
 
+    def test_other_article4_directions_are_never_read_as_none(self):
+        """r5 listing-check: no householder Article 4 read as "No Article 4" where three other directions apply."""
+        extend = {"listed": {"total": 2}, "article4Share": 0.0, "otherArticle4": {"share": 1.0, "count": 3}}
+        extras = {**EXTRAS, "home": {**HOME, "extend": extend}}
+        rows = {g["title"]: g["rows"] for g in self.summary(extras=extras)["groups"]}["Before you offer"]
+        art4 = next(row["value"] for row in rows if row["label"] == "Listed · Art. 4")
+        self.assertEqual(art4, "2 listed · No householder Article 4 · 3 other on 100%")
+        self.assertNotIn("No Article 4", json.dumps(self.summary(extras=extras)))
+        # Several directions on part of the area: the largest one's share is a floor, said as such.
+        extend = {**extend, "otherArticle4": {"share": 0.4, "count": 2}}
+        rows = {g["title"]: g["rows"] for g in self.summary(extras={**EXTRAS, "home": {**HOME, "extend": extend}})[
+            "groups"]}["Before you offer"]
+        art4 = next(row["value"] for row in rows if row["label"] == "Listed · Art. 4")
+        self.assertEqual(art4, "2 listed · No householder Article 4 · 2 other on at least 40%")
+
     def test_pills_rate_shared_basics_with_bands(self):
         pack = {**PACK_MARKET, "schools": {"count": 9, "nearest": [{"latestInspection": "Outstanding"},
                                                                    {"latestInspection": "Good"}]}}

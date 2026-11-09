@@ -6,7 +6,8 @@ every other member of the active release, then activates it — all in one
 transaction, so a failure leaves the active release untouched.
 
   AE_WORK=~/data/aework/crime python3 etl_crime_release.py 2026-08 \
-      postgresql://close_knit@127.0.0.1:5434/close_knit [--dry-run | --bundle out.sql.gz]
+      postgresql://close_knit@127.0.0.1:5434/close_knit [--dry-run | --bundle out.sql.gz] \
+      [--last-known greater-manchester:2019-06]
 
 --bundle reads the database (geography, regions, police force areas) but writes
 nothing there: it writes a production bundle instead, one transaction that
@@ -18,7 +19,12 @@ Coverage follows CLOSE_KNIT_ETL_COVERAGE (area_coverage.from_env): England
 area's region (area_region, migration 103). A police force that did not
 publish every month of a window (missing, or under half its usual rows), or a
 force area with no published data at all, gets no figure for that window: its
-areas are written as "suppressed" (the missing-force-month quarantine).
+areas are written as "suppressed" (the missing-force-month quarantine). Each of those areas also gets a
+crime_gap row (migration 151): the reason, the force and its missing months, an estimate where the force
+missed at most 2 of the 12 (the months present x 12 / months) and, in the latest window, the last full
+12-month window when there is no estimate: the newest loaded, else the --last-known force's window (its
+months extracted with `ziprange.py WINDOW <YYYY-MM> 12` from an archive that still holds them). The API
+serves those only behind CLOSE_KNIT_CRIME_PARTIAL_YEAR and CLOSE_KNIT_CRIME_LAST_KNOWN (FLAGS.md).
 
 Inputs: $AE_WORK/crime-YYYY-MM.json for the 23 months the 12 published
 periods need; $AE_DATA/population/sapelsoabroadage20222024.xlsx (ONS mid-2024
@@ -45,7 +51,7 @@ WORK = os.environ.get("AE_WORK", "/tmp/aedata")
 DATA = os.environ.get("AE_DATA", os.path.expanduser("~/data"))
 POP_FILE = os.path.join(DATA, "population", "sapelsoabroadage20222024.xlsx")
 POP_SHEET = "Mid-2024 LSOA 2021"
-ETL_VERSION = "close-knit-crime-12m-1"
+ETL_VERSION = "close-knit-crime-12m-2"
 ARCHIVE_URL = "https://data.police.uk/data/archive/{m}.zip"
 # A force-month with fewer rows than this share of the force's median month is a partial publication.
 PARTIAL_SHARE = 0.5
@@ -176,12 +182,70 @@ def blocked_boroughs(window: list[str], forces_of: dict[str, str | None],
     return out
 
 
+def window_months(window: list[str], reason: str, force: str | None, gaps: dict[str, list[str]]) -> list[str]:
+    """The months of `window` a blocked borough's force did not publish in full (every month without a force)."""
+    if reason == "no-force-data":
+        return list(window)
+    missing = set(gaps.get(force, ())) if force else set().union(*gaps.values())
+    return sorted(set(window) & missing)
+
+
+def _pg_months(months: list[str]) -> str:
+    """Months as a Postgres date[] literal, as COPY reads it."""
+    return "{" + ",".join(f"{m}-01" for m in months) + "}"
+
+
+def _force_name(pfa: str | None, force: str | None, names: dict[str, str]) -> str | None:
+    """The police force area's name (civic_name), else the police.uk force id in words."""
+    if pfa and names.get(pfa):
+        return names[pfa]
+    return force.replace("-", " ").title().replace(" And ", " and ") if force else pfa
+
+
+def extract_last_known(last_known: dict, areas: dict[str, tuple[str, list[str]]], population: dict[str, int],
+                       leaves: dict[str, list[str]], lad_pfa: dict[str, str]) -> dict[str, dict]:
+    """{area id: its last full 12-month window} from an older police.uk archive (`last_known`: force, end and the
+    window's months), for the areas (`areas`: id -> LAD code and LSOA codes) of the force's police force area.
+    Only that force's offences count.
+
+    An older archive is on 2011 LSOA codes. A 2021 code it never has (any force, any month) is new in 2021, a split
+    or a merge whose offences sit under a retired 2011 code: any area holding one gets no figure, never 0 or a rate
+    over residents whose offences were left out."""
+    force, monthly = last_known["force"], last_known["monthly"]
+    window = cr.month_list(last_known["end"], cr.WINDOW_MONTHS)
+    missing = [m for m in window if not any(force in cell.get("f", {}) for cell in monthly.get(m, {}).values())]
+    if missing:
+        raise SystemExit(f"--last-known {force}:{last_known['end']}: no rows for {', '.join(missing)}")
+    home = force_areas(monthly, leaves, lad_pfa).get(force)
+    if home is None:
+        return {}
+    older = {code for m in window for code in monthly[m]}
+    out = {}
+    for gid, (lad, codes) in areas.items():
+        if lad_pfa.get(lad) != home[0] or not older.issuperset(codes):
+            continue
+        count = sum(own["n"] for m in window for code in codes
+                    if (own := (monthly[m].get(code) or {}).get("f", {}).get(force)))
+        rate = cr.annual_rate(count, sum(population.get(c, 0) for c in codes) or None)
+        if rate is not None:
+            out[gid] = {"force": force, "rate": rate, "count": count, "from": window[0], "to": window[-1]}
+    return out
+
+
 def build(end: str, geography: list[dict], regions: dict[str, str] | None = None,
-          lad_pfa: dict[str, str] | None = None):
-    """Rows for metric_value, metric_value_breakdown and factor_utility.
+          lad_pfa: dict[str, str] | None = None, last_known: dict | None = None,
+          pfa_names: dict[str, str] | None = None):
+    """Rows for metric_value, metric_value_breakdown, factor_utility and crime_gap.
 
     `regions` maps area id -> region code (ranks within each region; None ranks everything together).
-    `lad_pfa` maps LAD code -> police force area code; without it no area is quarantined."""
+    `lad_pfa` maps LAD code -> police force area code; without it no area is quarantined.
+    `last_known` (force, end, monthly) is an older 12-month window for a force with no recent months;
+    `pfa_names` names the police force areas in the gap rows.
+
+    A borough without a figure stays suppressed in metric_value (the API reads crime_gap behind its flags):
+    each of its areas gets a crime_gap row with the reason and the months, an estimate when its force missed
+    at most MAX_MISSING_MONTHS months (the rate over the months present x 12 / months), and in the latest
+    window the last full 12-month window when there is no estimate."""
     lsoa_rows = [g for g in geography if g["kind"] == "lsoa"]
     lsoas = {g["official_code"] for g in lsoa_rows}
     children: dict[str, list[str]] = {}
@@ -224,12 +288,19 @@ def build(end: str, geography: list[dict], regions: dict[str, str] | None = None
         monthly, other_region_offences = keep_region_forces(
             monthly, {code: regions.get(f"uk:lsoa:{code}") for code in lsoas}, force_region)
 
-    values, breakdown, utility = [], [], []
+    codes_of = {g["id"]: leaf_codes(g["id"]) if g["kind"] != "lsoa" else [g["official_code"]] for g in geography}
+    extracted = extract_last_known(
+        last_known, {gid: (root_of[gid].rsplit(":", 1)[1], codes) for gid, codes in codes_of.items()},
+        population, leaves, lad_pfa or {}) if last_known else {}
+    names = pfa_names or {}
+
+    values, breakdown, utility, gap_rows = [], [], [], []
     latest_lsoa_rates = []
     totals = {}
     blocked_latest: dict[str, str] = {}
     fallbacks = 0
     fallback_details = []
+    last_seen: dict[str, dict] = {}  # each area's newest full window so far (periods run oldest first)
     for period in periods:
         window = cr.month_list(period, cr.WINDOW_MONTHS)
         if forces_of:
@@ -239,6 +310,8 @@ def build(end: str, geography: list[dict], regions: dict[str, str] | None = None
             blocked = {bid: "missing-force-month" for bid in boroughs} if gap else {}
         if period == end:
             blocked_latest = blocked
+        missing_of = {bid: window_months(window, reason, forces_of.get(bid), gaps) for bid, reason in blocked.items()}
+        estimates: dict[str, float | None] = {}
         period_rates: dict[str, float | None] = {}
         period_cells: dict[str, dict] = {}  # every kind's cell, so LSOAs can borrow their carrier's
         for kind in ("lad", "msoa", "lsoa"):  # parents first: LSOAs may fall back
@@ -253,6 +326,12 @@ def build(end: str, geography: list[dict], regions: dict[str, str] | None = None
                 rates[g["id"]] = None if root_of[g["id"]] in blocked else cr.annual_rate(cell["count"], pop)
                 carrier[g["id"]] = g["id"]
                 parent = parent_of.get(g["id"])
+                if root_of[g["id"]] in blocked:
+                    gap_rows.append(gap_row(g["id"], period, end, window, blocked[root_of[g["id"]]],
+                                            forces_of.get(root_of[g["id"]]), missing_of[root_of[g["id"]]],
+                                            monthly, codes, pop, estimates, parent if kind == "lsoa" else None,
+                                            last_seen.get(g["id"]) or extracted.get(g["id"]),
+                                            (lad_pfa or {}).get(root_of[g["id"]].rsplit(":", 1)[1]), names))
                 parent_rate = period_rates.get(parent)
                 if kind == "lsoa" and cr.snap_gap(cell["count"], pop, parent_rate):
                     rates[g["id"]], carrier[g["id"]] = period_rates[parent], parent
@@ -283,6 +362,8 @@ def build(end: str, geography: list[dict], regions: dict[str, str] | None = None
                     values.append([gid, "crime", day, "", "", "", "suppressed"])
                     continue
                 quality = "observed" if carrier[gid] == gid else "fallback"
+                last_seen[gid] = {"force": forces_of.get(root_of[gid]), "rate": rate, "count": cell["count"],
+                                  "from": window[0], "to": window[-1]}
                 values.append([gid, "crime", day, rate, pct[gid], cell["count"], quality])
                 utility.append([gid, "crime", day, pct[gid], rate, "per 1,000", carrier[gid], quality])
                 for category, n in sorted(cell["cats"].items()):
@@ -319,7 +400,40 @@ def build(end: str, geography: list[dict], regions: dict[str, str] | None = None
         "force_of_borough": forces_of,
         "suppressed_boroughs_latest": blocked_latest,
     }
-    return values, breakdown, utility, latest_lsoa_rates, record, months
+    latest_gaps = [row for row in gap_rows if row[1] == f"{end}-01"]
+    record["crime_estimates_latest"] = sum(1 for row in latest_gaps if row[7] is not None)
+    record["crime_last_known_latest"] = sum(1 for row in latest_gaps if row[10] is not None)
+    return values, breakdown, utility, latest_lsoa_rates, record, months, gap_rows
+
+
+MAX_MISSING_MONTHS = 2
+GAP_COLUMNS = ("geography_id", "period", "reason", "police_area_code", "force", "force_name", "missing_months",
+               "estimate", "estimate_offences", "months_present", "last_known", "last_known_offences",
+               "last_known_from", "last_known_to", "source_release_id")
+
+
+def gap_row(gid: str, period: str, end: str, window: list[str], reason: str, force: str | None,
+            missing: list[str], monthly, codes: list[str], pop: int | None, estimates: dict[str, float | None],
+            parent: str | None, last: dict | None, pfa: str | None, names: dict[str, str]) -> list:
+    """One crime_gap row (GAP_COLUMNS without the source): why the area has no figure for `period`, its estimate
+    from the months present when at most MAX_MISSING_MONTHS are missing, and in the latest window (`end`) its
+    last full 12-month window when there is no estimate. An LSOA whose estimate is a snap gap takes its
+    MSOA's (`parent`), as its observed rate would. Records the area's estimate in `estimates`."""
+    present = [m for m in window if m not in missing]
+    estimate = offences = None
+    if force and present and len(missing) <= MAX_MISSING_MONTHS:
+        offences = cr.window_cell(monthly, present, codes)["count"]
+        scaled = offences * cr.WINDOW_MONTHS / len(present)
+        estimate = cr.annual_rate(scaled, pop)
+        if parent and cr.snap_gap(scaled, pop, estimates.get(parent)):
+            estimate = estimates[parent]
+    estimates[gid] = estimate
+    last = last if period == end and estimate is None else None
+    return [gid, f"{period}-01", reason, pfa, force or (last or {}).get("force"),
+            _force_name(pfa, force or (last or {}).get("force"), names), _pg_months(missing),
+            estimate, offences, len(present),
+            last and last["rate"], last and last["count"],
+            last and f"{last['from']}-01", last and f"{last['to']}-01"]
 
 
 def region_totals(cells: dict[str, dict], rates: dict, regions: dict[str, str] | None) -> dict:
@@ -362,14 +476,15 @@ def crime_definition(cov_name: str, latest: list[float], end: str, caveat: str |
         "label": "Recorded crime", "shortLabel": "Crime",
         "description": ("Police-recorded offences in the 12 months to the selected month, per "
                         f"1,000 residents ({FORCES_TEXT[cov_name]}). Excludes "
-                        "anti-social behaviour and British Transport Police."),
+                        "anti-social behaviour and British Transport Police; per type: crime-<category>."),
         "legend": cr.legend_stops(latest),
         "sourceId": "police-uk", "sourceName": "Police.uk open data",
         "methodologyPath": "/guide/crime", "freshness": end,
         "caveats": [
             "Rolling 12 months: each month shows offences recorded in the year to that month.",
             "Published crime coordinates are deliberately anonymised and never identify a building.",
-            "British Transport Police records are excluded.",
+            "British Transport Police publishes on police.uk as its own force; its offences (on the railway) are "
+            "not in these rates.",
             "Anti-social behaviour is excluded from the rate (police.uk lists it separately).",
             "Population denominator: ONS mid-2024 LSOA estimates; borough/MSOA rates use summed counts and populations.",
             "City of London and West End rates use resident population; daytime footfall is far higher.",
@@ -398,10 +513,26 @@ BREAKDOWN_COLUMNS = ("geography_id", "metric_id", "period", "category", "offence
 UTILITY_COLUMNS = ("geography_id", "factor_id", "period", "utility", "raw_value", "unit", "carrier_geography_id",
                    "quality", "source_release_id")
 ENGLAND_LSOAS = 33755
+# crime-<category> per 1,000 at every level, and crime's own region and England rows (migration 148), rebuilt
+# from the rows just written; a database without the migration skips it.
+# A DO block: Postgres resolves a function a plain SELECT names before any CASE runs, so only PL/pgSQL can skip it.
+CRIME_TYPES_SQL = ("DO $$ BEGIN IF to_regproc('public.rebuild_crime_types') IS NOT NULL "
+                   "THEN PERFORM rebuild_crime_types(); END IF; END $$")
 
 
-def write_bundle(path: str, source: dict, definition: dict, values, breakdown, utility) -> None:
-    """The production bundle: one transaction, idempotent (crime rows are replaced whole)."""
+GAP_TABLE_GUARD = ("DO $$ BEGIN IF to_regclass('public.crime_gap') IS NULL THEN\n"
+                   "  RAISE EXCEPTION 'apply deploy/migrations/151-crime-gaps.sql first'; END IF; END $$")
+
+
+def bundle_source_id(source_id: str) -> str:
+    """The bundle's source release: the ETL version's revision (-rN from version 2), so a bundle of a new version
+    inserts a new source release and stages a new release instead of meeting an older one's id."""
+    revision = int(ETL_VERSION.rsplit("-", 1)[1])
+    return source_id if revision == 1 else f"{source_id}-r{revision}"
+
+
+def write_bundle(path: str, source: dict, definition: dict, values, breakdown, utility, gap_rows=()) -> None:
+    """The production bundle: one transaction, idempotent (crime and crime_gap rows are replaced whole)."""
     src = source["id"]
     with_source = lambda rows: (row + [src] for row in rows)  # noqa: E731
     rb.write(path, [
@@ -410,6 +541,7 @@ def write_bundle(path: str, source: dict, definition: dict, values, breakdown, u
         "  RAISE EXCEPTION 'apply deploy/migrations/103-england-geography.sql first'; END IF;\n"
         f"  IF (SELECT count(*) FROM area_geography WHERE kind = 'lsoa') < {ENGLAND_LSOAS} THEN\n"
         "  RAISE EXCEPTION 'load the England geography (bundles/core) first'; END IF; END $$;",
+        GAP_TABLE_GUARD + ";",
         rb.source_release_sql(source),
         "INSERT INTO metric_definition (id, carrier, unit, direction, definition, source_release_id)\n"
         f"VALUES ('crime', 'lsoa', 'per 1,000', 'higher-is-more', {rb.literal(json.dumps(definition))}::jsonb, "
@@ -418,9 +550,12 @@ def write_bundle(path: str, source: dict, definition: dict, values, breakdown, u
         "DELETE FROM metric_value_breakdown WHERE metric_id = 'crime';",
         "DELETE FROM metric_value WHERE metric_id = 'crime';",
         "DELETE FROM factor_utility WHERE factor_id IN ('crime', 'disorder');",
+        "DELETE FROM crime_gap;",
         rb.copy_sql("metric_value", VALUE_COLUMNS, with_source(values)),
         rb.copy_sql("metric_value_breakdown", BREAKDOWN_COLUMNS, with_source(breakdown)),
         rb.copy_sql("factor_utility", UTILITY_COLUMNS, with_source(utility)),
+        rb.copy_sql("crime_gap", GAP_COLUMNS, with_source(gap_rows)),
+        CRIME_TYPES_SQL + ";",
         rb.stage_sql("crime-england", [src], ["src-police-uk-crime"]),
         "COMMIT;",
     ])
@@ -432,6 +567,20 @@ def copy_rows(cur, table: str, columns: str, rows: list[list]):
     buffer.seek(0)
     with cur.copy(f"COPY {table} ({columns}) FROM STDIN WITH (FORMAT csv)") as copy:
         copy.write(buffer.read())
+
+
+def police_area_names(cur) -> dict[str, str]:
+    """{police force area (E23) code: its name} (civic_name)."""
+    return {row["code"]: row["name"] for row in cur.execute(
+        "SELECT DISTINCT ON (code) code, name FROM civic_name WHERE code LIKE 'E23%%' ORDER BY code, name")}
+
+
+def last_known_window(spec: str, lsoas: set[str]) -> dict:
+    """--last-known <force>:<YYYY-MM>: that force's 12 months to YYYY-MM, read from $AE_WORK/crime-<month>.json
+    (`ziprange.py WINDOW <YYYY-MM> 12` from the newest archive still holding them)."""
+    force, end = spec.split(":", 1)
+    monthly, _, _ = load_months(cr.month_list(end, cr.WINDOW_MONTHS), lsoas)
+    return {"force": force, "end": end, "monthly": monthly}
 
 
 def main(argv: list[str]) -> None:
@@ -452,14 +601,20 @@ def main(argv: list[str]) -> None:
         with conn.cursor(row_factory=tuple_row) as plain:
             regions = coverage.load_area_regions(plain)
         lad_pfa = lad_police_areas(cur)
-        values, breakdown, utility, latest, record, months = build(end, geography, regions, lad_pfa)
+        last_known = None
+        if "--last-known" in argv:
+            lsoas = {g["official_code"] for g in geography if g["kind"] == "lsoa"}
+            last_known = last_known_window(argv[argv.index("--last-known") + 1], lsoas)
+        values, breakdown, utility, latest, record, months, gap_rows = build(
+            end, geography, regions, lad_pfa, last_known=last_known, pfa_names=police_area_names(cur))
         record["lad_pfa"] = lad_pfa
         print(json.dumps({k: record[k] for k in ("window", "periods", "london_latest",
                                                   "london_rate_latest", "region_rates_latest",
                                                   "quarantined_offences", "other_region_force_offences",
                                                   "missing_force_months",
                                                   "suppressed_boroughs_latest",
-                                                  "lsoa_snap_gap_fallbacks_latest")}))
+                                                  "lsoa_snap_gap_fallbacks_latest",
+                                                  "crime_estimates_latest", "crime_last_known_latest")}))
         print(f"{len(geography)} areas, {len(values)} values "
               f"({sum(1 for v in values if v[6] == 'suppressed')} suppressed), {len(breakdown)} breakdown rows, "
               f"{len(utility)} utilities")
@@ -470,8 +625,9 @@ def main(argv: list[str]) -> None:
         definition = crime_definition(cov.name, latest, end, suppressed_caveat(cur, record))
         if "--bundle" in argv:
             path = argv[argv.index("--bundle") + 1]
+            source_id = bundle_source_id(source_id)
             write_bundle(path, source_release_row(source_id, end, checksum, cov.name), definition,
-                         values, breakdown, utility)
+                         values, breakdown, utility, gap_rows)
             print(f"wrote {path} with {source_id}")
             return
 
@@ -495,9 +651,11 @@ def main(argv: list[str]) -> None:
                VALUES (%s, %s, now(), %s, %s, %s, %s, %s, '2021', 'passed', %s)""",
             (source_id, source["source_url"], source["release_date"], checksum, source["licence"],
              source["attribution"], ETL_VERSION, source["caveats"]))
+        cur.execute(GAP_TABLE_GUARD)
         cur.execute("DELETE FROM metric_value_breakdown WHERE metric_id = 'crime'")
         cur.execute("DELETE FROM metric_value WHERE metric_id = 'crime'")
         cur.execute("DELETE FROM factor_utility WHERE factor_id IN ('crime', 'disorder')")
+        cur.execute("DELETE FROM crime_gap")
         with_source = lambda rows: [row + [source_id] for row in rows]  # noqa: E731
         copy_rows(cur, "metric_value",
                   "geography_id, metric_id, period, value, region_percentile, sample_count, quality,"
@@ -508,12 +666,14 @@ def main(argv: list[str]) -> None:
         copy_rows(cur, "factor_utility",
                   "geography_id, factor_id, period, utility, raw_value, unit, carrier_geography_id,"
                   " quality, source_release_id", with_source(utility))
+        copy_rows(cur, "crime_gap", ", ".join(GAP_COLUMNS), with_source(gap_rows))
 
         cur.execute("""INSERT INTO metric_definition (id, carrier, unit, direction, definition, source_release_id)
                        VALUES ('crime', 'lsoa', 'per 1,000', 'higher-is-more', %s, %s)
                        ON CONFLICT (id) DO UPDATE SET definition = EXCLUDED.definition,
                          source_release_id = EXCLUDED.source_release_id""",
                     (json.dumps(definition), source_id))
+        cur.execute(CRIME_TYPES_SQL)
         cur.execute(
             """INSERT INTO product_release (id, geography_vintage, transformation_versions, assets,
                  validation_status, validation_record)

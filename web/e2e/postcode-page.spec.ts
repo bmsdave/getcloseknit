@@ -13,7 +13,7 @@ test("the header carries the data-mode badge and a friendly summary line", async
   await page.goto("/postcode/sw1a-1ab");
   await expect(page.getByText("Demo data · not for decisions")).toBeVisible();
   await expect(page.getByTestId("postcode-summary")).toHaveText(/^The last recorded sale here was £570k, in November 2022\./);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SW1A 1AB");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SW1A 1AB house prices");
 });
 
 test("one area link, Find my area from this area, and links with real hit areas", async ({ page }) => {
@@ -23,6 +23,7 @@ test("one area link, Find my area from this area, and links with real hit areas"
   await expect(page.getByTestId("postcode-area-link")).toHaveCount(1);
   await expect(page.getByTestId("postcode-area-link")).toHaveAttribute("href", "/area/lsoa/E01000001");
   await expect(page.getByTestId("postcode-find-like")).toHaveAttribute("href", "/?find=like&area=lsoa%3AE01000001");
+  await expect(page.getByTestId("postcode-area").getByTestId("next-agents")).toHaveAttribute("href", "/agents?area=SW1A%201AB");
   for (const link of await page.locator(".panel-links a, .panel-links button, .whats-next a, .whats-next button").all()) {
     const box = await link.boundingBox();
     expect(box?.height ?? 0, await link.innerText()).toBeGreaterThanOrEqual(24);
@@ -71,6 +72,22 @@ test("the title carries On map, Watch and ♡, and Homes here is in the first sc
   // One Watch on the page (v3 Fix 22).
   await expect(page.getByTestId("watch-listings-open")).toHaveCount(1);
 });
+
+for (const width of [412, 1280]) {
+  test(`the ⋯ menu opens right-aligned to the actions row at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/postcode/sw1a-1ab");
+    const more = page.getByTestId("postcode-more-menu");
+    await more.locator("summary").click();
+    await expect(more.getByTestId("save-image-portrait")).toBeVisible();
+    const row = (await page.getByTestId("postcode-actions").boundingBox())!;
+    const button = (await more.locator("summary").boundingBox())!;
+    const menu = (await more.locator(".area-full__menu").boundingBox())!;
+    expect(Math.abs(menu.x + menu.width - (button.x + button.width)), "menu ends under the ⋯").toBeLessThan(1);
+    expect(menu.x + menu.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
+    expect(menu.x).toBeGreaterThanOrEqual(0);
+  });
+}
 
 test("Watch opens a prompt for this postcode, with no e-mail field", async ({ page }) => {
   await page.goto("/postcode/sw1a-1ab");
@@ -156,6 +173,6 @@ for (const scheme of ["light", "dark"] as const) {
 
 test("an address that is not plain text is ignored", async ({ page }) => {
   await page.goto("/postcode/sw1a-1ab?address=%3Cscript%3Ex%3C%2Fscript%3E+Road");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SW1A 1AB");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SW1A 1AB house prices");
   await expect(page.getByTestId("postcode-searched-home")).toHaveCount(0);
 });

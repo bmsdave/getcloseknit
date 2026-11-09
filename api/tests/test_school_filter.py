@@ -83,6 +83,8 @@ class FakeConnection:
         self.statements = []
 
     def execute(self, sql, params=()):
+        if sql.startswith("SET LOCAL statement_timeout"):  # personal_places._cold_load
+            return []
         marker = sql.split("\n", 1)[0]
         self.statements.append((marker, params))
         if marker == "-- evidence:school-points":

@@ -26,6 +26,7 @@ import { LONDON_ONLY_LABEL, loadedMapCoverage, subscribeMapCoverage, subscribeVi
 import { subscribeViewScale, viewScaleMetricId } from "@/lib/view-scale";
 import { legendScaleFor, servedScope, subscribeLegendScale, type ScaleScope } from "@/lib/legend-range";
 import { paintedStore } from "@/lib/layer-explainer";
+import { GuidedHint, GuidedSearch, useGuidedHint } from "@/components/guided-search";
 import { exampleProfile, isUnsetProfile } from "@/lib/profile-state";
 import { rankParam } from "@/lib/ranking-top";
 
@@ -62,6 +63,7 @@ import { PriceTimelineControl } from "./price-timeline-control";
 import { SalesAbout, SalesLegendCompact, SalesPanel } from "./sales-panel";
 import { PlacesPanel } from "./places-panel";
 import { MapCardView, type MyPlaceActions } from "./map-cards";
+import { useReachEntry } from "./use-reach-entry";
 import { useTapToPlace } from "./use-tap-to-place";
 import { SavedPanel } from "./saved-panel";
 import { CompareTray } from "./compare-tray";
@@ -71,6 +73,7 @@ import { paddingOffset, visiblePadding } from "@/lib/map-padding";
 import { SCHOOL_PARAM, schoolParam, schoolUrnFromHref } from "@/lib/school-card";
 import { PanelSchool } from "./school/school-panel";
 import { track } from "@/lib/usage";
+import { usePanelUsage } from "@/lib/usage-panels";
 import { valueStore } from "@/lib/value-store";
 import { useEscapeLadder } from "./use-escape-ladder";
 import { useExplorerController } from "./use-explorer-controller";
@@ -90,6 +93,8 @@ const AreaMap = dynamic(() => import("./area-map").then((loaded) => loaded.AreaM
 const MatchOverlays = dynamic(() => import("./match/match-overlays").then((loaded) => loaded.MatchOverlays), { ssr: false });
 const ZoneDraw = dynamic(() => import("./match/zone-draw").then((loaded) => loaded.ZoneDraw), { ssr: false });
 const MyPlacesOverlay = dynamic(() => import("./my-places-overlay").then((loaded) => loaded.MyPlacesOverlay), { ssr: false });
+// Reach (docs/reach-map.md): its code loads when it is opened.
+const ReachPanel = dynamic(() => import("./reach-panel").then((loaded) => loaded.ReachPanel), { ssr: false });
 const SavedOverlay = dynamic(() => import("./saved-overlay").then((loaded) => loaded.SavedOverlay), { ssr: false });
 // A ranking's top 10 (the ranking page's "On map ↗"): loaded when a link asks for one.
 const RankingTop = dynamic(() => import("./ranking-top").then((loaded) => loaded.RankingTop), { ssr: false });
@@ -204,6 +209,16 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
   // The first-visit card steps aside once the visitor gets going: a search, the layers, an area.
   const [started, setStarted] = useState(false);
   const onStarted = useCallback(() => setStarted(true), []);
+  const reach = useReachEntry(map, explorer.mode, explorer.reachAddress, explorer.setReachAddress);
+  const askReach = reach.ask;
+  // One scenario at a time: opening My match folds the reach panel to its line (a phone's match is a sheet: unchanged).
+  const [reachCollapsed, setReachCollapsed] = useState(false);
+  // Reach's panel rises from the legend: the first-visit card steps aside for it.
+  useEffect(() => { if (reach.on) setStarted(true); }, [reach.on]);
+  const onCardOpen = useCallback((card: "layers" | "show") => {
+    setStarted(true);
+    if (card === "show") askReach();
+  }, [askReach]);
   // Places are on by default now, so they no longer count as getting going.
   // A ranking's "On map ↗" (/?layer=…&rank=<slug>): its top 10 numbered on the map until ✕. The address keeps rank= until
   // then (a reload or a shared address shows the same ten). A ranking opened keeps the first-visit card away for the visit
@@ -217,14 +232,42 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
   }, [search]);
   const intro = useIntroCard(started || !!explorer.selected);
   const introShown = intro.visible && !explorer.selected && !matchPanel && !ranked;
+  // How My match was opened, for match_open below: set by each way in, "load" for the page's own (a saved or
+  // shared search), "layers" for any other (the Layers menu, a criterion's lens).
+  const matchOpenFrom = useRef("load");
+  const reachFoldedByMatch = useRef(false);
+  useEffect(() => {
+    // Also when reach is switched on while My match is already open: never both at full size.
+    if (matchPanel && reach.on && window.innerWidth >= 768) {
+      reachFoldedByMatch.current = true;
+      setReachCollapsed(true);
+    } else if (!matchPanel && reachFoldedByMatch.current) {
+      // My match closed: reach comes back open, unless the user folded it by hand before.
+      reachFoldedByMatch.current = false;
+      setReachCollapsed(false);
+    }
+  }, [matchPanel, reach.on]);
   // My match from its round button or the first-visit card (no wizard): the list opens, Budget focused.
   // On a phone it is the one MapSheet "match", opened again if another sheet took its place.
+  const working = explorer.matchWorking;
   const findMyArea = useCallback(() => {
+    matchOpenFrom.current = "button";
     intro.dismiss();
     setMatchSnap(null);
     explorer.showMatches();
     if (isPhone()) openMapSheet("match");
-  }, [explorer, intro]);
+    // A tap while a match is being found only brings the panel back into focus: nothing new is asked.
+    if (working) window.requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid='match-list']")?.focus());
+  }, [explorer, intro, working]);
+  // The wand: the same questions agents ask, ending in this person's My match list.
+  const [guidedOpen, setGuidedOpen] = useState(false);
+  const guidedHint = useGuidedHint(introShown || matchPanel || guidedOpen);
+  const openGuided = useCallback(() => {
+    guidedHint.dismiss();
+    intro.dismiss();
+    track("guided_open", { from: guidedHint.show ? "hint" : "button" });
+    setGuidedOpen(true);
+  }, [guidedHint, intro]);
   // Show › Schools › Use in My match (Schools filter v2): the same filter as a place, "near a school like this",
   // a 15-minute walk; then My match opens with it.
   const useSchoolsInMatch = useCallback((filter: MapSchoolFilter) => {
@@ -233,12 +276,14 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
       mode: "walk", targetMinutes: 15, weight: 4, must: false,
     }));
     findMyArea();
+    matchOpenFrom.current = "schools";
   }, [explorer, findMyArea]);
   // The card's ×: focus moves to the top bar's "Find my area".
   const focusFindAfterClose = useCallback(() => window.requestAnimationFrame(() => findButton.current?.focus()), []);
   // Intro › Try an example: the ready-made search (#23), shown as an example and never saved. A phone opens the
   // sheet lowered, so the coloured map of London is what shows first (never zoom 9 south of London).
   const tryExample = useCallback(() => {
+    matchOpenFrom.current = "example";
     explorer.setProfile(exampleProfile());
     if (isPhone()) setMatchStart("collapsed");
     explorer.showMatches();
@@ -263,7 +308,9 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
   const like = useFindLike(explorer.profile, explorer.mode);
   const showMatches = explorer.showMatches;
   useEffect(() => {
-    if (like.open) showMatches();
+    if (!like.open) return;
+    matchOpenFrom.current = "like";
+    showMatches();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [like.open]);
   // A tool's price (Stamp duty, Buy-to-let: "Areas this buys in →") is the budget, applied once the saved search is read:
@@ -395,6 +442,23 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
     const matchOpened = matchPanel && !before.matchPanel && !bootHold.current;
     if ((explorer.selected && explorer.selected !== before.selected) || matchOpened) setSavedOpen(false);
   }, [explorer.selected, matchPanel]);
+  // Journey 1 starts here (docs/critical-user-journeys.md): My match opens, once per opening, saying how and whether
+  // anything was asked before. Sent once the saved search is read, so `first` is the household's, not the default.
+  usePanelUsage("layers", openSheet === "layers");
+  usePanelUsage("show", openSheet === "show");
+  usePanelUsage("match", matchPanel);
+  const matchOpenSent = useRef(false);
+  const { profileReady, profile: matchProfile } = explorer;
+  useEffect(() => {
+    if (!matchPanel) {
+      matchOpenSent.current = false;
+      return;
+    }
+    if (matchOpenSent.current || !profileReady) return;
+    matchOpenSent.current = true;
+    track("match_open", { from: matchOpenFrom.current, first: isUnsetProfile(matchProfile) });
+    matchOpenFrom.current = "layers";
+  }, [matchPanel, profileReady, matchProfile]);
   // The address says Saved is open (?saved=1), so a reload or a copied link opens it again; the map's own
   // writes keep the flag (preserveDiagnosticsQuery) and never save it with the setup.
   useEffect(() => {
@@ -504,6 +568,14 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
   useEffect(() => {
     if (matchSheet && !savedOpen) setSnap("collapsed");
   }, [matchSheet, savedOpen]);
+  // The area view's Watch opens its own sheet in My match's place; My match's stays mounted under it (hidden), so the
+  // Watch button that owns that sheet is not unmounted with it, until My match's sheet is open again (unmounting it in
+  // between would make it forget the reopened sheet). In render, not an effect, so it never unmounts for a frame.
+  const watchUp = matchArea && !!openSheet?.startsWith("watch:");
+  const [watchHeld, setWatchHeld] = useState(false);
+  if (watchUp && !watchHeld) setWatchHeld(true);
+  if (watchHeld && !watchUp && (openSheet !== null || !matchSheet)) setWatchHeld(false);
+  const watchOverMatch = watchHeld && openSheet !== "match";
   const sheetWas = useRef(openSheet);
   useEffect(() => {
     const was = sheetWas.current;
@@ -581,7 +653,7 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
   // "My match ✕" over "← My match" (the view below leaves its own back out: inHeader, criterionBackInHeader).
   const lensShown = isCustomLayerId(explorer.panelLayer) && !!explorer.customCriterion;
   const matchSheetLead = matchArea ? (
-    <button type="button" className="map-sheet__back" data-testid="area-view-back" onClick={backToList}>
+    <button type="button" className="map-sheet__back" data-control="area.back" data-testid="area-view-back" onClick={backToList}>
       <span aria-hidden="true">← </span>My match
     </button>
   ) : lensShown ? (
@@ -597,6 +669,7 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
       data-active-metric={explorer.layer}
       data-active-period={explorer.period}
       data-map-pitch={explorer.pitch}
+      onFocus={(event) => revealCoveredFocus(event.target)}
     >
       <a className="skip-link" href="#area-evidence">Skip to area evidence</a>
       <ExplorerHeader
@@ -618,6 +691,15 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
         }}
       />
       {/* A returning visitor gets no card: ♡ N is the reminder. */}
+      {guidedOpen && (
+        <GuidedSearch profile={explorer.profile} coverage={england ? "england" : "london"} onClose={() => setGuidedOpen(false)}
+          onDone={(next) => {
+            explorer.setProfile(next);
+            setGuidedOpen(false);
+            findMyArea();
+            matchOpenFrom.current = "guided";
+          }} />
+      )}
       {introShown && <FirstVisitIntro england={england} onFind={findMyArea} onExample={tryExample} onDismiss={intro.dismiss} onClose={focusFindAfterClose} />}
       {/* Desktop, nothing chosen: no side panel, one hint under the search (phones: the sheet's peek says it). */}
       {area === "empty" && !introShown && (
@@ -695,7 +777,9 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
       <MapLayers
         map={map}
         onNorth={() => explorer.choosePitch(0)}
-        match={{ active: matchLayer, onOpen: findMyArea, buttonRef: findButton }}
+        match={{ active: matchLayer, working: explorer.matchWorking, onOpen: findMyArea, buttonRef: findButton }}
+        guided={{ onOpen: openGuided, hinting: guidedHint.show,
+          hint: guidedHint.show ? <GuidedHint onStart={openGuided} onLater={guidedHint.dismiss} /> : null }}
         shownCount={explorer.showDefault ? 0 : shownCount(explorer.shows, [explorer.placeView.on, salesOn, explorer.cycleLanes, explorer.collisions !== null])}
         plain={explorer.plain}
         title={explorer.plain ? "None" : topicTitle(topicState, customCriteria, explorer.metric.shortLabel)}
@@ -763,6 +847,7 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
                 onChange: (on) => explorer.setShows({ ...explorer.shows, trees: on }),
                 panel: <StreetTreesPanel zoom={explorer.camera.zoom} cover={explorer.detailLayer === "canopy"} onCover={() => explorer.selectLayer("canopy")} />,
               },
+              reach: reach.meta ? { on: reach.on, onChange: reach.setOn } : undefined,
             }}
           />
         )}
@@ -805,11 +890,16 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
           />
         )}
         notice={explorer.notice}
-        onOpen={onStarted}
+        onOpen={onCardOpen}
         defaults={{
           show: { isDefault: explorer.showDefault, reset: explorer.resetShow },
           layers: { isDefault: explorer.layersDefault, reset: explorer.resetLayers },
         }}
+        reach={map && reach.on && reach.meta ? (
+          <ReachPanel key={reach.meta.orderHash} map={map} meta={reach.meta} start={reach.start(explorer.reachAddress)} selected={explorer.selected}
+            zoom={explorer.camera.zoom} collapsed={reachCollapsed} onToggle={() => setReachCollapsed((held) => !held)}
+            onAddress={explorer.setReachAddress} onReloadMeta={reach.reload} onOutside={reach.toEngland} />
+        ) : undefined}
         range={salesOn || (explorer.shows.schools && explorer.schoolFilter.measure) || matchLayer || explorer.detailLayer || !ownKey
           ? undefined : <LegendRange legend={legendProps} region={regionScope} />}
         legend={salesOn ? <SalesLegendCompact view={explorer.saleView} />
@@ -826,9 +916,9 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
       <MapToast />
       <CoverageNotice map={map} layerName={legendProps.layerName} coverageTag={legendProps.coverageTag} />
       {/* A phone's My match: the one MapSheet, lowered to its summary, at half, or full for the ten. */}
-      {matchSheet && openSheet === "match" && (
+      {matchSheet && (openSheet === "match" || watchOverMatch) && (
         <MapSheet id="match" title="My match" snaps={MATCH_SNAPS} initial={matchStart} onClose={leaveMatch} snapTo={matchSnap}
-          className="match-sheet" testId="match-sheet" closeTestId="match-sheet-close" lead={matchSheetLead}>
+          className="match-sheet" testId="match-sheet" closeTestId="match-sheet-close" lead={matchSheetLead} hidden={watchOverMatch}>
           {matchArea ? areaView(true) : matchPanelNode}
         </MapSheet>
       )}
@@ -836,6 +926,7 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
         snap={snap}
         onSnap={moveDock}
         area={area}
+        brief={area === "area" && !school && !pick}
         summary={school && !savedOpen ? school.name ?? "School" : pick ? mapCardTitle(pick) : area === "area" ? reopenLabel ?? summary : null}
         onExample={tryExample}
         onClickCapture={panelSchoolLinks}
@@ -884,6 +975,17 @@ export function CloseKnit({ initialState, link, fitSelected = false, fitZoom = n
       </MapDock>
     </main>
   );
+}
+
+/**
+ * Browse areas scrolls over the fixed map, its round buttons and the sheet. Focus that lands on one of them while it
+ * is covered (Shift+Tab back up from the links) scrolls the page back to the map, so the focused control is seen.
+ */
+function revealCoveredFocus(target: EventTarget) {
+  if (!(target instanceof HTMLElement) || window.scrollY === 0) return;
+  const box = target.getBoundingClientRect();
+  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  if (hit && !target.contains(hit)) window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 /** A ranking's card closed: its ?rank= leaves the address too (the map's writes keep it until then; lib/map-state.ts). */

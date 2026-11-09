@@ -4,7 +4,7 @@ import test from "node:test";
 
 import {
   academicYears, followUpShare, formatKm, formatMeasure, hasEvidence, inspectionDot, lowestArea, missingLine, offeredGroups, ofstedStanding, polygonCentre, resultsSlots, retryOnce, schoolPath, shownPlaces,
-  schoolSchemaType, schoolTitle, shortSchoolName, straightLineKm, type LastOffered, type SchoolCard, type SchoolInspection,
+  latestInspectionDate, schoolDescription, schoolLead, schoolPlace, schoolSchemaType, schoolTitle, shortSchoolName, straightLineKm, type LastOffered, type SchoolCard, type SchoolInspection,
 } from "../src/lib/school-card";
 import type { GeographyId } from "../src/lib/contracts";
 import { getAreaSummary } from "../src/lib/fixtures";
@@ -320,4 +320,31 @@ test("a school card read that failed or timed out is tried once more; a refusal 
     assert.equal(result.status, status);
     assert.equal(made, calls);
   }
+});
+
+test("the lead sentence: where, the Ofsted standing with the newest inspection's date, the headline result with its year", () => {
+  const secondary = demoSchoolCard("100002")!;
+  assert.equal(schoolLead(secondary), "Secondary school in Islington, London. Ofsted Good, inspected May 2023. Attainment 8 61.5 in 2024/25.");
+  // An ungraded visit after the grade: the grade keeps its own month, the date is the visit's.
+  const visited = { ...secondary, history: { ...secondary.history, inspections: [
+    inspection({ startDate: "2025-03-04", inspectionType: "S8 Inspection", overall: null }),
+    inspection({ startDate: "2023-05-16", overall: 2 }),
+  ] } };
+  assert.equal(latestInspectionDate(visited.history.inspections), "2025-03-04");
+  assert.match(schoolLead(visited), /Ofsted Good \(May 2023\), inspected Mar 2025\./);
+  const never = { ...secondary, kpis: [], history: { ...secondary.history, inspections: [] } };
+  assert.equal(schoolLead(never), "Secondary school in Islington, London. Not inspected by Ofsted yet.");
+});
+
+test("a school outside London names its own region in the place, lead and description, never London", () => {
+  const leeds = { ...demoSchoolCard("100001")!, rankScope: { code: "E12000003", name: "Yorkshire and The Humber" },
+    details: { ...demoSchoolCard("100001")!.details, localAuthority: "Leeds", postcode: "LS1 1AA" } };
+  assert.equal(schoolPlace(leeds), "Leeds, Yorkshire and The Humber");
+  assert.match(schoolLead(leeds), /^Primary school in Leeds, Yorkshire and The Humber\./);
+  const description = schoolDescription(leeds);
+  assert.match(description, /^Primary school in Leeds, Yorkshire and The Humber \(LS1 1AA\)/);
+  assert.doesNotMatch(description, /London/);
+  assert.ok(description.length <= 155, description);
+  // The council alone is never repeated as the region; no council: the region alone.
+  assert.equal(schoolPlace({ rankScope: null, details: { ...leeds.details, localAuthority: null } }), "London");
 });

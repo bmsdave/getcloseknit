@@ -158,7 +158,7 @@ test("the property page links out to the portals' listing photos, like the map c
   await expect(listings.getByRole("heading", { level: 2 })).toHaveText("View listing photos");
   const portals = listings.getByRole("link");
   await expect(portals).toHaveText([/Rightmove/, /Zoopla/, /OnTheMarket/]);
-  await expect(portals.first()).toHaveAttribute("href", "https://www.rightmove.co.uk/house-prices/sw1a-1ab.html");
+  await expect(portals.first()).toHaveAttribute("href", "/go/rightmove?kind=home&postcode=SW1A+1AB&from=home");
   for (const link of await portals.all()) {
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", "noopener noreferrer");

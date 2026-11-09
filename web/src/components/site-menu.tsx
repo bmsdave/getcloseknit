@@ -46,7 +46,7 @@ export function SiteMenu({ onMap = false, mapSettings, theme, onCredits }: {
         const expanded = open === group.id;
         return (
           <div key={group.id} className="site-menu__group">
-            <button type="button" className="top-menu-row site-menu__fold" data-fold aria-expanded={expanded} aria-controls={`${id}-${group.id}`}
+            <button type="button" className="top-menu-row site-menu__fold" data-control="site.menu-fold" data-control-value={group.id} data-fold aria-expanded={expanded} aria-controls={`${id}-${group.id}`}
               onClick={() => setOpen(expanded ? null : group.id)}>
               {group.label}
               <KnitIcon name="chevron-down" colour="var(--icon-yarn, currentColor)" className="top-menu-caret" style={{ width: 14, height: 14 }} />
@@ -63,9 +63,9 @@ export function SiteMenu({ onMap = false, mapSettings, theme, onCredits }: {
         {onMap && mapSettings && <div className="site-menu__map" data-testid="map-settings">{mapSettings}</div>}
         <div className="menu-row">
           <span className="menu-row__label" id={`${id}-theme`}>Theme</span>
-          <div className="menu-seg site-menu__theme" role="group" aria-labelledby={`${id}-theme`}>
+          <div className="menu-seg site-menu__theme" data-control="site.theme" role="group" aria-labelledby={`${id}-theme`}>
             {THEMES.map(([value, label]) => (
-              <button key={value} type="button" aria-pressed={themeId === value} onClick={() => chooseTheme(value)}>{label}</button>
+              <button key={value} type="button" data-control-value={value} aria-pressed={themeId === value} onClick={() => chooseTheme(value)}>{label}</button>
             ))}
           </div>
         </div>
@@ -74,14 +74,14 @@ export function SiteMenu({ onMap = false, mapSettings, theme, onCredits }: {
             {SITE_NAV_FOOTER.map((link, index) => (
               <Fragment key={link.href}>
                 {index > 0 && <span aria-hidden="true">·</span>}
-                <Link href={link.href} data-testid={link.testId}>{link.label}</Link>
+                <Link href={link.href} data-control="site.menu-link" data-control-value={link.testId} data-testid={link.testId}>{link.label}</Link>
               </Fragment>
             ))}
             {/* A phone on its side has no ⓘ on the map: its credits are here (layout.css shows it then). */}
             {onCredits && (
               <span className="site-menu__credits">
                 <span aria-hidden="true">·</span>
-                <button type="button" className="link-button" data-testid="menu-map-credits" onClick={onCredits}>Map credits</button>
+                <button type="button" className="link-button" data-control="site.menu-link" data-control-value="map-credits" data-testid="menu-map-credits" onClick={onCredits}>Map credits</button>
               </span>
             )}
           </p>
@@ -95,9 +95,9 @@ function MenuLink({ link, current, top = false }: { link: SiteNavLink; current: 
   // A top-level link sits at fold weight (Menu v5); a fold's links are indented under it.
   const className = top ? "site-menu__link site-menu__top" : "site-menu__link";
   // The map reads its query on boot (My match): a full load.
-  if (link.href.startsWith("/?")) return <a href={link.href} className={className}>{link.label}</a>;
+  if (link.href.startsWith("/?")) return <a href={link.href} className={className} data-control="site.menu-link">{link.label}</a>;
   return (
-    <Link href={link.href} className={className} data-testid={link.testId} aria-current={current ? "page" : undefined}>
+    <Link href={link.href} className={className} data-control="site.menu-link" data-control-value={link.testId} data-testid={link.testId} aria-current={current ? "page" : undefined}>
       {link.label}
     </Link>
   );
@@ -112,7 +112,7 @@ export function SiteMenuButton() {
   useEffect(() => setOpen(false), [pathname, setOpen]);
   return (
     <div className="site-header__menu" ref={menu.wrap}>
-      <button {...menu.buttonProps} className="site-header__menu-toggle" data-testid="top-menu-toggle" aria-label="Menu">
+      <button {...menu.buttonProps} className="site-header__menu-toggle" data-control="site.menu" data-testid="top-menu-toggle" aria-label="Menu">
         <KnitIcon name="menu" colour="var(--icon-yarn, currentColor)" className="top-menu-knit" style={{ width: 20, height: 20 }} />
       </button>
       {menu.open && (

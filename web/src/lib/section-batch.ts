@@ -23,8 +23,8 @@ const MAX_URL_LENGTH = 512;
 
 /** /api/v1/areas/{id}/{part} parts the server reads in process ("" is the area's own evidence). */
 export const BATCH_PARTS = [
-  "", "civic", "council-tax", "flood", "future-transport", "health", "hmo", "home", "hpi", "kids", "layers", "location",
-  "market", "market-by-type", "mobile", "nature", "noise", "ownership", "people", "pipeline", "places", "profile",
+  "", "build-age", "civic", "council-tax", "flood", "future-transport", "health", "hmo", "home", "hpi", "kids", "layers", "location",
+  "market", "market-by-type", "mobile", "nature", "noise", "ownership", "people", "pipeline", "planning-trends", "places", "profile",
   "recent-sales", "rent-trend", "rents", "safety", "schools", "short-lets", "standouts",
 ] as const;
 export type BatchPart = (typeof BATCH_PARTS)[number];

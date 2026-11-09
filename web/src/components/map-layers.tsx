@@ -11,8 +11,21 @@ import { hideMapToast, showMapToast } from "@/lib/map-toast";
 import { MY_LOCATION_LAYERS, MY_LOCATION_SOURCE, myLocationData } from "@/lib/my-location";
 
 import { KnitIcon } from "./knit/knit-icon";
+import { GuidedIcon } from "@/components/guided-search";
 import { isPhone, MapSheet, SheetDefaultButton, useOpenMapSheet } from "./map-sheet";
 import { useDisclosure } from "./top-bar-menu";
+
+const LABEL_SEEN_KEY = "close-knit.rail-label-seen.v1";
+
+/** Which labelled rail buttons were used before (a phone then shows only their icon). Storage may be blocked: then none are. */
+function readLabelsSeen(): string[] {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(LABEL_SEEN_KEY) ?? "[]");
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 interface MapLayersProps {
   /** What colours the map, as the selector names it ("Price per m² · Rank in London"), for screen readers on the chip. */
@@ -28,6 +41,8 @@ interface MapLayersProps {
    * opens it (its layer pill opens Layers). Absent where the layer's scale cannot be set.
    */
   range?: ReactNode;
+  /** Reach's panel (reach-panel.tsx), above the colour range; on None too: it masks the plain map as well. */
+  reach?: ReactNode;
   /** None (the plain map): no colours, so no legend chip. */
   plain: boolean;
   /** The legend's "?": what the layer measures and how (layer-explainer.tsx); `close` puts it away. */
@@ -41,7 +56,9 @@ interface MapLayersProps {
   /** How many of Show's overlays are on, on the Show button. */
   shownCount: number;
   /** My match, the first round button: it opens the match wizard (preference-panel.tsx). */
-  match: { active: boolean; onOpen: () => void; buttonRef: Ref<HTMLButtonElement> };
+  match: { active: boolean; working?: boolean; onOpen: () => void; buttonRef: Ref<HTMLButtonElement> };
+  /** The wand beside My match: the guided search, with its first-time hint under `hint`. */
+  guided?: { onOpen: () => void; hinting: boolean; hint: ReactNode };
   /** The map, for my location, zoom and the compass; null until it has loaded. */
   map: MapLibreMap | null;
   /** The compass put the map flat and north: the 2D/3D setting follows (Map settings shows 2D). */
@@ -51,8 +68,8 @@ interface MapLayersProps {
    * (it must stay on screen with them) and the node MapLibre mounts its attribution in.
    */
   attribution: { status: ReactNode; licence?: ReactNode; onHost: (node: HTMLElement | null) => void };
-  /** A card opened (the first-visit card steps aside). */
-  onOpen?: () => void;
+  /** A card opened (the first-visit card steps aside; Show asks whether Reach is available). */
+  onOpen?: (card: Card) => void;
   /**
    * The "Default" buttons in the Show and Layers headers: whether each already holds its
    * defaults, and the reset, which returns its undo (the toast's "Undo").
@@ -98,7 +115,7 @@ export function MapLayers(props: MapLayersProps) {
   const ranged = !plain && !!props.range;
 
   useEffect(() => {
-    if (card) onOpen?.();
+    if (card) onOpen?.(card);
   }, [card, onOpen]);
 
   // None hides the chip, and with it its explainer.
@@ -145,12 +162,23 @@ export function MapLayers(props: MapLayersProps) {
     if (undo) showMapToast("Reset to default", { kind: "reset", action: { label: "Undo", onClick: undo } });
   };
   const title = card === "layers" ? "Layers" : "Show";
+  // The first tap on My match or Help me choose teaches its name; a phone then shrinks it to the icon.
+  const [labelsSeen, setLabelsSeen] = useState<string[]>([]);
+  useEffect(() => setLabelsSeen(readLabelsSeen()), []);
+  const markUsed = (id: string) => {
+    setLabelsSeen((now) => {
+      if (now.includes(id)) return now;
+      const next = [...now, id];
+      try { window.localStorage.setItem(LABEL_SEEN_KEY, JSON.stringify(next)); } catch { /* storage blocked: the label stays */ }
+      return next;
+    });
+  };
   return (
     <div className="map-controls" data-block="map-controls" ref={wrap}>
       {/* A phone names the layer in full under the search, "▤ Wildlife seen · Hedgehog ▾"
           (two lines at most, never cut); a tap opens Layers at that item. Its legend keeps the scale and "?". */}
       {!props.plain && (
-        <button ref={pill} type="button" className="layer-pill" data-testid="layer-pill" aria-haspopup="dialog"
+        <button ref={pill} type="button" className="layer-pill" data-control="map.layer-pill" data-testid="layer-pill" aria-haspopup="dialog"
           aria-expanded={card === "layers"} aria-controls={card ? "map-controls-sheet" : undefined}
           onClick={() => toggle("layers", pill.current)}>
           <KnitIcon name="layers" colour="var(--icon-yarn, currentColor)" className="layer-pill__icon" style={{ width: 16, height: 16 }} />
@@ -160,11 +188,19 @@ export function MapLayers(props: MapLayersProps) {
       )}
       <div className="map-rail" data-testid="map-rail">
         {/* The match dialog returns focus here when it closes. */}
-        <button ref={props.match.buttonRef} type="button" className="map-round find-my-area" data-testid="find-my-area"
-          aria-haspopup="dialog" data-active={props.match.active} title="My match" onClick={props.match.onOpen}>
+        <button ref={props.match.buttonRef} type="button" className="map-round find-my-area" data-control="map.my-match" data-testid="find-my-area"
+          aria-haspopup="dialog" data-active={props.match.active} aria-busy={props.match.working || undefined} title="My match" onClick={() => { markUsed("match"); props.match.onOpen(); }}>
           <KnitIcon name="sparkle" colour="var(--icon-yarn, currentColor)" className="map-round__icon" style={{ width: 22, height: 22 }} />
-          <span className="sr-only">My match</span>
+          <span className="map-round__label" data-seen={labelsSeen.includes("match") || undefined}>My match</span>
         </button>
+        {props.guided && (
+          <button type="button" className="map-round guided-wand" data-control="map.help-me-choose" data-testid="guided-wand" aria-haspopup="dialog"
+            data-hint={props.guided.hinting} title="Help me choose" onClick={() => { markUsed("wand"); props.guided?.onOpen(); }}>
+            <GuidedIcon />
+            <span className="map-round__label" data-seen={labelsSeen.includes("wand") || undefined}>Help me choose</span>
+          </button>
+        )}
+        {props.guided?.hint}
         <button
           ref={layersButton}
           type="button"
@@ -172,7 +208,7 @@ export function MapLayers(props: MapLayersProps) {
           aria-controls={card ? "map-controls-sheet" : undefined}
           onClick={() => toggle("layers", layersButton.current)}
           className="map-round map-layers-button"
-          data-testid="layers-toggle"
+          data-control="map.layers" data-testid="layers-toggle"
           aria-haspopup="dialog"
           title={`Layers · ${props.title}`}
         >
@@ -186,7 +222,7 @@ export function MapLayers(props: MapLayersProps) {
           aria-controls={card ? "map-controls-sheet" : undefined}
           onClick={() => toggle("show", showButton.current)}
           className="map-round map-show-button"
-          data-testid="show-toggle"
+          data-control="map.show" data-testid="show-toggle"
           aria-haspopup="dialog"
           title="Show"
         >
@@ -211,7 +247,7 @@ export function MapLayers(props: MapLayersProps) {
               ref={chip}
               type="button"
               className="legend-chip"
-              data-testid="legend-chip"
+              data-control="map.legend" data-testid="legend-chip"
               aria-haspopup="dialog"
               aria-expanded={card === "layers" || (ranged && rangeOpen)}
               aria-controls={card ? "map-controls-sheet" : ranged && rangeOpen ? "legend-range" : undefined}
@@ -221,7 +257,7 @@ export function MapLayers(props: MapLayersProps) {
               {props.legend}
             </button>
             <span className="legend-about" data-testid="legend-about">
-              <button ref={about} type="button" className="legend-about__button" aria-expanded={explaining} aria-haspopup="dialog"
+              <button ref={about} type="button" data-control="map.legend-about" className="legend-about__button" aria-expanded={explaining} aria-haspopup="dialog"
                 aria-label={`About ${props.label}`} data-testid="legend-explain"
                 onClick={() => toggle("explainer", about.current)}>
                 <span aria-hidden="true">?</span>
@@ -229,6 +265,7 @@ export function MapLayers(props: MapLayersProps) {
             </span>
           </div>
         )}
+        {props.reach && <div className="map-key__reach">{props.reach}</div>}
         {ranged && (
           <div id="legend-range" className="map-key__range" data-open={rangeOpen || undefined} data-testid="legend-range-wrap">
             {props.range}
@@ -247,10 +284,10 @@ export function MapLayers(props: MapLayersProps) {
           data={{ card }}
           onClose={() => close(card)}
           headerExtra={props.defaults && (
-            <SheetDefaultButton isDefault={props.defaults[card].isDefault} onReset={() => reset(card)} testId={`${card}-default`} />
+            <SheetDefaultButton isDefault={props.defaults[card].isDefault} onReset={() => reset(card)} testId={`${card}-default`} control={card === "layers" ? "layers.default" : "show.default"} />
           )}
         >
-          <div id="map-controls-sheet" className="layers-card__content">
+          <div id="map-controls-sheet" className="layers-card__content" data-control={card === "layers" ? "layers.option" : "show.option"}>
             {card === "layers" ? props.selector(() => close("layers")) : props.show(() => close("show"))}
           </div>
         </MapSheet>
@@ -393,7 +430,7 @@ function MapPosition({ map, onNorth }: { map: MapLibreMap | null; onNorth?: () =
   return (
     <div className="map-position" data-testid="map-position">
       {map && <MapCompass map={map} onNorth={onNorth} />}
-      <button ref={button} type="button" className="map-round map-locate" data-testid="locate-me" title="My location" onClick={locate} disabled={!map}
+      <button ref={button} type="button" className="map-round map-locate" data-control="map.location" data-testid="locate-me" title="My location" onClick={locate} disabled={!map}
         data-state={state} aria-busy={state === "locating"}>
         <KnitIcon name="locate" colour="var(--icon-yarn, var(--yarn-cobalt))" className="map-round__icon" style={{ width: 22, height: 22 }} />
         <span className="sr-only">My location</span>
@@ -434,7 +471,7 @@ function LocationSteps({ onRetry }: { onRetry: () => void }) {
         </ol>
       </section>
       <p className="location-steps__note">Still off? Settings › Privacy › Location Services › Safari Websites.</p>
-      <button type="button" className="location-steps__retry" data-testid="location-retry" onClick={onRetry}>Try again</button>
+      <button type="button" className="location-steps__retry" data-control="map.location-retry" data-testid="location-retry" onClick={onRetry}>Try again</button>
     </div>
   );
 }

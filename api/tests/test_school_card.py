@@ -545,6 +545,18 @@ class InspectionCountTests(unittest.TestCase):
         self.assertIsNone(out["improvePoints"])
         self.assertIsNone(school_card.inspection_counts(URN, [legacy(None)]))
 
+    def test_counts_read_safeguarding_under_every_published_heading(self):
+        out = school_card.inspection_counts(URN, [legacy(1, framework="cif-2015", judgements={
+            "Outcomes for pupils": 1, "Is safeguarding effective?": "Yes"})])
+        self.assertEqual(out["safeguarding"], "Yes")
+        self.assertIsNone(out["safeguardingNote"])
+
+    def test_counts_label_a_missing_safeguarding_outcome_as_not_in_our_data(self):
+        out = school_card.inspection_counts(URN, [legacy(1, judgements={"Quality of education": 1})])
+        self.assertIsNone(out["safeguarding"])
+        self.assertIn("Not in our data", out["safeguardingNote"])
+        self.assertIn("not a concern", out["safeguardingNote"])
+
 
 class OversubscriptionTests(unittest.TestCase):
     def test_every_entry_year_with_first_choices_not_offered(self):
@@ -657,6 +669,10 @@ class ParentViewTests(unittest.TestCase):
         reasons = {m["measure"]: m["reason"]
                    for m in school_card.card(SCHOOL_ROW, HISTORY, london(), "r", extras={"loaded": loaded})["missing"]}
         self.assertIn("10 or more responses", reasons["parent-view"])
+
+    def test_progress8_is_unpublished_for_both_years_without_a_key_stage_2_baseline(self):
+        self.assertEqual(school_card.UNPUBLISHED["ks4-progress8"],
+                         "Not published for 2024/25 or 2025/26: Progress 8 returns with 2026/27 results")
 
     def test_not_loaded_never_claims_the_publisher_left_the_school_out(self):
         # Before migration 056's loads run (or for a source the active release lacks), every empty row

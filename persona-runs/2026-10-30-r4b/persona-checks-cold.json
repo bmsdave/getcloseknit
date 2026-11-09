@@ -1,0 +1,605 @@
+{
+  "plan": "persona-runs/2026-10-30-r4/PLAN.md",
+  "base": "https://getcloseknit.com",
+  "client": "ck-persona-checks",
+  "cold": true,
+  "finishedAt": "2026-10-31T00:31:32Z",
+  "passed": 58,
+  "failed": [
+    "M2-one-commute",
+    "M3-budget-fit-typed",
+    "m16-ofsted-dated",
+    "m11-puregym-seven-sisters",
+    "B3-house-intent",
+    "L-live-musts",
+    "V-verify-urls"
+  ],
+  "skipped": [],
+  "results": [
+    {
+      "id": "B2-brand-waitrose-or-ms",
+      "ws": "WS1",
+      "line": "cold find_areas buy 650000 2-bed, supermarket 'Waitrose or M&S' walk 15: >=1 area < 15 s",
+      "status": "PASS",
+      "seconds": 7.17,
+      "limitSeconds": 15,
+      "detail": "8 areas, first Middlesbrough 001A"
+    },
+    {
+      "id": "B2-sport-swimming",
+      "ws": "WS1",
+      "line": "cold find_areas, sports_club sport swimming car 20: >=1 area < 15 s",
+      "status": "PASS",
+      "seconds": 4.99,
+      "limitSeconds": 15,
+      "detail": "8 areas, first Redcar and Cleveland 001A"
+    },
+    {
+      "id": "B2-pool-no-boroughs",
+      "ws": "WS1",
+      "line": "cold find_areas, nearest pool, no boroughs: >=1 area < 15 s",
+      "status": "PASS",
+      "seconds": 3.95,
+      "limitSeconds": 15,
+      "detail": "8 areas, first Redcar and Cleveland 001A"
+    },
+    {
+      "id": "A4-top-school-cold",
+      "ws": "WS1",
+      "line": "cold find_areas, top_school 100 primary walk 15: < 10 s",
+      "status": "PASS",
+      "seconds": 4.11,
+      "limitSeconds": 10,
+      "detail": "8 areas, first North East Lincolnshire 003E"
+    },
+    {
+      "id": "B1-priya-canary-wharf",
+      "ws": "WS1",
+      "line": "find_areas rent 2300 1-bed, Canary Wharf transit 35 must, crime 4: no place factor out or over 35, no Bexley area verified",
+      "status": "PASS",
+      "seconds": 11.12,
+      "limitSeconds": null,
+      "detail": "8 areas in ['Greenwich', 'Newham', 'Southwark', 'Tower Hamlets']"
+    },
+    {
+      "id": "B1-aisha-dan-liverpool-st",
+      "ws": "WS1",
+      "line": "find_areas buy 750000 3-bed, Liverpool St transit 40 must: no Coulsdon",
+      "status": "PASS",
+      "seconds": 7.56,
+      "limitSeconds": null,
+      "detail": "8 areas, none in Coulsdon"
+    },
+    {
+      "id": "B1-marco-kings-cross",
+      "ws": "WS1",
+      "line": "find_areas rent 2800 1-bed, KX transit 25 must: no Crayford, Sutton, Orpington",
+      "status": "PASS",
+      "seconds": 8.63,
+      "limitSeconds": null,
+      "detail": "3 areas, none in Crayford, Sutton, Orpington"
+    },
+    {
+      "id": "M5-eastbourne-estimate",
+      "ws": "R2-WS2",
+      "line": "get_commute(Eastbourne LSOA, Clapham Jn): car and transit minutes, estimate true, transit range reaches the real 85-105 min, breakdown {walkToStation, wait, onBoard, change}; R3: every estimate breakdown (also Lea Bridge's rail to the Aquatics Centre) says changes null",
+      "status": "PASS",
+      "seconds": 2.39,
+      "limitSeconds": null,
+      "detail": "car 115, transit 116 min, range 96-116 (estimate, outside-routing)"
+    },
+    {
+      "id": "M2-route-adds-up",
+      "ws": "WS1",
+      "line": "get_commute(E01004394, Liverpool St): each route representative false or legs + waitMinutes == totalMinutes; every route has origin.kind; R3: a representative route's totalMinutes plus the hub's last leg is within 8 min of the transit minutes shown",
+      "status": "PASS",
+      "seconds": 1.05,
+      "limitSeconds": null,
+      "detail": "1 routes, 0 not representative"
+    },
+    {
+      "id": "m6-park-beckenham",
+      "ws": "WS1",
+      "line": "get_area_overview(Beckenham LSOA): nearestPark in PARK_KINDS, 2 ha or more, not a cricket club: Beckenham Place Park",
+      "status": "PASS",
+      "seconds": 1.26,
+      "limitSeconds": null,
+      "detail": "Beckenham Place Park"
+    },
+    {
+      "id": "m6-park-peckham",
+      "ws": "WS1",
+      "line": "get_area_overview(Peckham LSOA): nearestPark Peckham Rye Park",
+      "status": "PASS",
+      "seconds": 1.09,
+      "limitSeconds": null,
+      "detail": "Peckham Rye Common"
+    },
+    {
+      "id": "M1-shortlist-ranks",
+      "ws": "WS2",
+      "line": "find_areas buy 450000 2-bed, crime 5, station-access 4: no LAD > 2, criteria[0] not budget, standing (>=4 distinct) and aheadBecause on every area",
+      "status": "PASS",
+      "seconds": 6.48,
+      "limitSeconds": null,
+      "detail": "8 areas over 8 LADs, criteria[0] range"
+    },
+    {
+      "id": "M8-regions-london",
+      "ws": "WS2",
+      "line": "find_areas buy 350000 2-bed, regions [london]: every area in London",
+      "status": "PASS",
+      "seconds": 8.99,
+      "limitSeconds": null,
+      "detail": "6 areas, all in E12000007"
+    },
+    {
+      "id": "M8-regions-south-east",
+      "ws": "WS2",
+      "line": "find_areas, regions [E12000008]: every area in the South East (rankScope)",
+      "status": "PASS",
+      "seconds": 8.48,
+      "limitSeconds": null,
+      "detail": "6 areas, all in E12000008"
+    },
+    {
+      "id": "A3-schools-range",
+      "ws": "WS2",
+      "line": "find_areas ranges [{schools, min 70}]: invalid-query error naming top_school",
+      "status": "PASS",
+      "seconds": 0.19,
+      "limitSeconds": null,
+      "detail": "Error executing tool find_areas: invalid-query: the schools range layer has no data in this release: for schools use pla"
+    },
+    {
+      "id": "M9-any-of-pool",
+      "ws": "WS2",
+      "line": "find_areas places [{Pool, any_of [Aquatics Centre, Crystal Palace NSC], transit 25, must}]: every area rawValue <= 25 or verified false",
+      "status": "PASS",
+      "seconds": 4.8,
+      "limitSeconds": null,
+      "detail": "8 areas"
+    },
+    {
+      "id": "M11-venues-and-stations",
+      "ws": "WS2",
+      "line": "search_places: Aquatics Centre and Crystal Palace NSC best with lat/lng; 'Liverpool St' best is a station; R4 WS1 1d: get_commute(E01031453, category gp) nearest is a GP, never a podiatry, dental, physio, osteopath, optician or aesthetics clinic",
+      "status": "PASS",
+      "seconds": 8.62,
+      "limitSeconds": null,
+      "detail": "Liverpool St -> Liverpool Street; Bognor Regis Central GP Maywood Surgery"
+    },
+    {
+      "id": "m4-street-name",
+      "ws": "R3-WS-C",
+      "line": "search_places('Broadview Close, Eastbourne'): never a TN25 street with confidence other than low; search_places('Chester Road E11'): best is a Chester Road (whole words, so never Chichester Road), or match none with candidates",
+      "status": "PASS",
+      "seconds": 4.75,
+      "limitSeconds": null,
+      "detail": "Chester Road E11 -> 3 Chester Road, London, E11 2JR; Broadview Close confidence low"
+    },
+    {
+      "id": "m11-brand-angel",
+      "ws": "R3-WS-D",
+      "line": "find_areas near Angel, place M&S (supermarket, walk 15): the shortlisted area nearest Angel station reaches M&S in <= 10 min, within 1 min of the unified place table's nearest M&S (evaluate_custom_criterion nearest)",
+      "status": "PASS",
+      "seconds": 13.84,
+      "limitSeconds": null,
+      "detail": "Islington 020F: M&S 3.8 min (place table 3.8), nearest Angel of 3"
+    },
+    {
+      "id": "venue-unverified",
+      "ws": "R2-WS2",
+      "line": "search_places('Crystal Palace National Sports Centre'): the venue carries facilitiesVerified false, or is dropped",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "1 venue(s), facilitiesVerified false"
+    },
+    {
+      "id": "M4-like-for-like-listing",
+      "ws": "WS2",
+      "line": "assess_listing(SE15 4QY, 525000, flat, 2-bed, 64 m2): compared with flats, not below-local, |difference| <= 10%",
+      "status": "PASS",
+      "seconds": 0.94,
+      "limitSeconds": null,
+      "detail": "in-line, -2.0% vs same-type-ppm"
+    },
+    {
+      "id": "M3-one-typical-price",
+      "ws": "WS2",
+      "line": "E17 LSOA: get_area_overview, assess_listing and get_home_prices give the same typicalPrice.value",
+      "status": "PASS",
+      "seconds": 20.54,
+      "limitSeconds": null,
+      "detail": "uk:lsoa:E01004394: 510000; flat 432500"
+    },
+    {
+      "id": "M4-no-floor-area",
+      "ws": "R2-WS1",
+      "line": "assess_listing(E18 2NS, 740000, 3-bed terraced, no floor area): |differencePercent| <= 5 (about +2% vs the terraced median, not +21.7%), verdictBasis set",
+      "status": "PASS",
+      "seconds": 1.07,
+      "limitSeconds": null,
+      "detail": "in-line, 2.1% (same-type-median-price)"
+    },
+    {
+      "id": "M3-house-over-flat",
+      "ws": "WS2",
+      "line": "find_areas buy 1000000 3-bed Lambeth: house estimatedPrice >= flat estimate",
+      "status": "PASS",
+      "seconds": 12.61,
+      "limitSeconds": null,
+      "detail": "3 areas compared"
+    },
+    {
+      "id": "M7-similar-cheaper",
+      "ws": "WS2",
+      "line": "find_similar_areas(E01004462, cheaper, 2-bed, max 450000): every estimate <= 450000, every title set, crime no more than 10 percentile points worse",
+      "status": "PASS",
+      "seconds": 7.28,
+      "limitSeconds": null,
+      "detail": "1 areas, origin crime percentile 18"
+    },
+    {
+      "id": "M10-flood-mapped-band",
+      "ws": "WS2",
+      "line": "get_flood_risk(E01035295): riversSea.highestMappedBand high, no schemaVersion in value, a sourceName",
+      "status": "PASS",
+      "seconds": 0.13,
+      "limitSeconds": null,
+      "detail": "highestMappedBand high, atRiskShare 0.0145"
+    },
+    {
+      "id": "m2-rent-honesty",
+      "ws": "WS2",
+      "line": "get_rent_levels(1-bed, LSOA): averageMonthlyRent, confidence medium, titled source",
+      "status": "PASS",
+      "seconds": 0.23,
+      "limitSeconds": null,
+      "detail": "averageMonthlyRent 1407"
+    },
+    {
+      "id": "M2-commute-no-coordinates",
+      "ws": "WS2",
+      "line": "get_commute(E01004394, Liverpool St): no coordinates key",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "no coordinates"
+    },
+    {
+      "id": "m1-watch-slug-and-wording",
+      "ws": "WS2",
+      "line": "build_watch_spec('Greenwich - Deptford', 1 bedroom): slug without --, text says 1 bedroom",
+      "status": "PASS",
+      "seconds": 0.11,
+      "limitSeconds": null,
+      "detail": "slug greenwich-deptford"
+    },
+    {
+      "id": "#4-portal-house-filter",
+      "ws": "WS2",
+      "line": "get_listing_search_links(property_type house): Rightmove propertyTypes=detached,semi-detached,terraced",
+      "status": "PASS",
+      "seconds": 0.11,
+      "limitSeconds": null,
+      "detail": "1 Rightmove links"
+    },
+    {
+      "id": "m13-street-area-prices",
+      "ws": "WS2",
+      "line": "get_home_prices('Bellenden Road SE15 4QY'): areaPrices not null",
+      "status": "PASS",
+      "seconds": 0.12,
+      "limitSeconds": null,
+      "detail": "areaPrices set"
+    },
+    {
+      "id": "m5-commute-center",
+      "ws": "WS2",
+      "line": "get_commute(places [{label, center [lng, lat]}]) succeeds",
+      "status": "PASS",
+      "seconds": 0.16,
+      "limitSeconds": null,
+      "detail": "1 place(s)"
+    },
+    {
+      "id": "P1-13-overview-size",
+      "ws": "WS2",
+      "line": "get_area_overview answer < 20 KB",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "19410 bytes"
+    },
+    {
+      "id": "B1-nr-mixed",
+      "ws": "R3-WS-A+B",
+      "line": "find_areas rent 2800 1-bed, KX transit 25 must: no met area (first 6) whose factor has nationalRailMixed or whose get_commute says nationalRailNotModelled, unless its quality is measured",
+      "status": "PASS",
+      "seconds": 10.95,
+      "limitSeconds": null,
+      "detail": "5 met areas checked"
+    },
+    {
+      "id": "M2-one-commute",
+      "ws": "R3-WS-B",
+      "line": "find_areas \u00a31m 3-bed house, Aquatics Centre transit 30: each area's minutes (Lea Bridge and the first 6) within 1 of get_commute's headline; R4 WS3 3d: Lea Bridge's get_commute shows one headline (a transit mode that differs says 'National Rail not modelled')",
+      "status": "FAIL",
+      "seconds": 7.41,
+      "limitSeconds": null,
+      "detail": "two answers to one question: ['Newham 004B: find_areas 33.0, get_commute 36', 'Bexley 005A: find_areas 40.9, get_commute 62', 'Newham 010E: find_areas 33.0, get_commute 39', 'Newham 017A: find_areas 32.0, get_commute 28']"
+    },
+    {
+      "id": "M3-budget-must",
+      "ws": "R3-WS-A",
+      "line": "find_areas \u00a31m 3-bed house, budget_must, Aquatics Centre transit 30: every area within on its same-type typicalPrice; an unknown budget is never met (replaces M3-budget-truth)",
+      "status": "PASS",
+      "seconds": 7.07,
+      "limitSeconds": null,
+      "detail": "20 areas, all within or unverified"
+    },
+    {
+      "id": "M3-stretch-not-top",
+      "ws": "R3-WS-A",
+      "line": "find_areas \u00a3750k 3-bed house, Liverpool St transit 40 must: within before stretch before unknown in each tier, and no within area whose same-type typicalPrice is over the budget",
+      "status": "PASS",
+      "seconds": 12.74,
+      "limitSeconds": null,
+      "detail": "20 within, 0 stretch"
+    },
+    {
+      "id": "M6-indie-find-areas",
+      "ws": "R3-WS-C",
+      "line": "find_areas rent 2300 1-bed London, custom indie-cafes: each area's share equals evaluate_custom_criterion's (null where too few caf\u00e9s), never 1.0 from none (replaces M6-indie-cafes)",
+      "status": "PASS",
+      "seconds": 6.78,
+      "limitSeconds": null,
+      "detail": "10 areas agree"
+    },
+    {
+      "id": "M1-rank-monotonic",
+      "ws": "R3-WS-A",
+      "line": "find_areas rent 2800 1-bed, KX transit 25 must: rankBasis standing, an orderedBy sentence, and the order never breaks (tier, budget band, -standing)",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "13 areas in order"
+    },
+    {
+      "id": "M1-no-zeroing",
+      "ws": "R3-WS-A",
+      "line": "find_areas \u00a3900k 3-bed house in St Albans, nearest pool walk 20: an area a zero fit zeroes (score or mapScore 0) keeps its standing place in the order",
+      "status": "PASS",
+      "seconds": 6.88,
+      "limitSeconds": null,
+      "detail": "19 areas in order, 13 zeroed"
+    },
+    {
+      "id": "B2-coverage-gap",
+      "ws": "R4-WS2",
+      "line": "find_areas St Albans, nearest pool walk 20: a walk over 45 min (Harpenden 125-147) is quality unknown with coverageGap, and never a met must; R4 WS2 2e (rewritten): with the pool a must, no listed area's must has coverageGap and a caveat names the areas left out",
+      "status": "PASS",
+      "seconds": 6.38,
+      "limitSeconds": null,
+      "detail": "10 gaps flagged; 51 areas left out: the nearest Public pool we know is over a 45-min walk; our place data can miss a "
+    },
+    {
+      "id": "M10-flood-postcode",
+      "ws": "R3-WS-A+C",
+      "line": "assess_listing(SE15 4QY flat; E17 4PP terraced): the flood answer leads with homes per band at level postcode",
+      "status": "PASS",
+      "seconds": 1.89,
+      "limitSeconds": null,
+      "detail": "SE15 4QY, E17 4PP at postcode level"
+    },
+    {
+      "id": "m2-rent-basis",
+      "ws": "R3-WS-A",
+      "line": "assess_listing(E17 7DE, rent 2000, 1-bed): verdict against the borough average (never above-local or below-local), verdictBasis borough-all-tenancies, confidence low",
+      "status": "PASS",
+      "seconds": 0.93,
+      "limitSeconds": null,
+      "detail": "above-borough-average (borough-all-tenancies, 42.1%)"
+    },
+    {
+      "id": "M3-implausible",
+      "ws": "R3-WS-C",
+      "line": "find_areas \u00a3450k 2-bed flat London: a typicalPrice under half the shortlist's median (or Barkingside West under \u00a3150,000) has plausibility low, and a low one is never within",
+      "status": "PASS",
+      "seconds": 1.83,
+      "limitSeconds": null,
+      "detail": "10 areas, 0 flagged"
+    },
+    {
+      "id": "B1-england-commute-caveat",
+      "ws": "R3-WS-A",
+      "line": "find_areas buy 750000 3-bed, Liverpool St transit 40 must, no regions: 'Searched all of England' comes with a caveat counting the areas with no routed minutes",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "7112 areas outside London had no routed minutes and were left out by the must 'Liverpool St': the search covered them, t"
+    },
+    {
+      "id": "M3-one-price",
+      "ws": "R4-WS2",
+      "line": "find_areas \u00a3450k 2-bed flat London: each row's budget factor rawValue = estimatedPrice = typicalPrice (unless ballpark-ppm) and its budgetLabel never says '2-bed'; get_area_overview(2-bed flat) for the top 3 gives the same typicalPrice",
+      "status": "PASS",
+      "seconds": 3.28,
+      "limitSeconds": null,
+      "detail": "10 areas, one price each"
+    },
+    {
+      "id": "M3-similar-one-price",
+      "ws": "R4-WS2",
+      "line": "find_similar_areas(Waltham Forest 016A, max 450000, 2-bed flat): every estimatedPrice = get_area_overview(2-bed flat) typicalPrice",
+      "status": "PASS",
+      "seconds": 6.56,
+      "limitSeconds": null,
+      "detail": "6 areas, one price each"
+    },
+    {
+      "id": "m2-rent-fresh",
+      "ws": "R4-WS1",
+      "line": "get_rent_levels(E17 LSOA, 1-bed): the ONS month is 2026-09 or later",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "month 2026-09"
+    },
+    {
+      "id": "M3-budget-fit-typed",
+      "ws": "R4b-F2",
+      "line": "find_areas B&D 3-bed house \u00a3400k: a within-budget row's budget factor never reads 'out' (its fit is on the same-type figure), and no caveat says the budget has no fit",
+      "status": "FAIL",
+      "seconds": 5.72,
+      "limitSeconds": null,
+      "detail": "within budget but the factor says out: ['Barking and Dagenham 018B out on 400000']"
+    },
+    {
+      "id": "M8-crime-level",
+      "ws": "R4b-F2",
+      "line": "get_area_overview(Walthamstow Central MSOA): crime.level msoa and a verifyNote for the MSOA (an LSOA's says LSOA); topTypes never list anti-social behaviour, which the rate leaves out",
+      "status": "PASS",
+      "seconds": 0.97,
+      "limitSeconds": null,
+      "detail": "msoa 77.51, lsoa 39.9"
+    },
+    {
+      "id": "m2-rent-stale-said",
+      "ws": "R4b-F2",
+      "line": "while the ONS rent month is before 2026-09, get_rent_levels, get_area_overview(rent) and find_areas(rent) each say a newer month may be out (find_areas on each row's priceFact too)",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "month 2026-09: fresh, nothing to say"
+    },
+    {
+      "id": "m16-ofsted-dated",
+      "ws": "R4-WS1",
+      "line": "rank_schools(Waltham Forest primaries): Greenleaf (URN 103054) has inspectionDate and an Ofsted verifyUrl, and either no overall grade or 'check the newest report'",
+      "status": "FAIL",
+      "seconds": 0.79,
+      "limitSeconds": null,
+      "detail": "Greenleaf has no inspectionDate"
+    },
+    {
+      "id": "m11-puregym-seven-sisters",
+      "ws": "R4-WS1",
+      "line": "find_areas near Seven Sisters, place PureGym (gym, walk 10): Tottenham Green West reaches a PureGym in <= 10 min (PureGym Seven Sisters, N15 5JT)",
+      "status": "FAIL",
+      "seconds": 6.65,
+      "limitSeconds": null,
+      "detail": "Tottenham Green West \u00b7 N15: PureGym 11.8 min"
+    },
+    {
+      "id": "B3-house-intent",
+      "ws": "R4-WS2",
+      "line": "family turn 1 (\u00a3750k 3-bed house, Liverpool St 40 must): no Homerton South, Hackney Wick or Lea Bridge, every houseMarketShare >= 1/3, one of Highams Park, Woodford, Chingford, Wanstead or South Woodford in the top 20; swim turn 1: no Carpenters or Hackney Wick",
+      "status": "FAIL",
+      "seconds": 9.14,
+      "limitSeconds": null,
+      "detail": "none of Highams Park, Woodford, Chingford, Wanstead, South Woodford in the top 20"
+    },
+    {
+      "id": "M3-within-first",
+      "ws": "R4-WS2",
+      "line": "family turn 1 (\u00a3750k 3-bed house, Liverpool St 40 must): no stretch row above a within row",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "20 within first"
+    },
+    {
+      "id": "B1-clear-fails-out",
+      "ws": "R4-WS2",
+      "line": "tech-dev (KX 25, PureGym walk 12), downsizer (GP and pharmacy walk 15) and swim (Aquatics Centre transit 25) musts: no top-10 area at >= 1.5x a must's target; no Blackhorse Road, Goudhurst or West Chiltington",
+      "status": "PASS",
+      "seconds": 21.1,
+      "limitSeconds": null,
+      "detail": "3 searches, no clear fail in the top 10"
+    },
+    {
+      "id": "L-live-musts",
+      "ws": "R4-WS2",
+      "line": "CLOSE_KNIT_LIVE_TFL on: find_areas KX 25 must lists only measured musts at or under 25 and the answer carries TfL's OS/Geomni line; the Aquatics Centre 30 must list has no Lea Bridge (TfL 32); skipped while no must is measured (--live fails instead)",
+      "status": "FAIL",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "KX 25 musts not measured or over: ['Islington 009C modelled 24.1', 'Islington 012D modelled 21.1', 'Islington 018D modelled 21.1', 'Islington 011J modelled 21.1']"
+    },
+    {
+      "id": "V-labels",
+      "ws": "R4-WS2",
+      "line": "find_areas \u00a3750k 3-bed house, Liverpool St 40 must: every place factor label gives a range and 'estimate' (or 'TfL Journey Planner' when measured), every budgetLabel says '(n sales, m months)' (a ballpark 'about \u00a3X-\u00a3Y, estimate'), and the crime factor carries a police.uk verifyUrl",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "20 areas labelled"
+    },
+    {
+      "id": "m8-borough-names",
+      "ws": "R4-WS2",
+      "line": "find_areas(boroughs ['Waltham Forest']): accepted, every area in Waltham Forest",
+      "status": "PASS",
+      "seconds": 4.9,
+      "limitSeconds": null,
+      "detail": "8 areas in Waltham Forest"
+    },
+    {
+      "id": "V-verify-urls",
+      "ws": "R4-WS3",
+      "line": "find_areas \u00a3750k 3-bed house, Liverpool St 40 must, top 3: the commute (TfL API), price (Land Registry PPD) and crime (police.uk) verifyUrls, plus the first area's overview crime and nearest school (Ofsted), each answer HTTP 200 and read as their source (one GET each, no team header)",
+      "status": "FAIL",
+      "seconds": 0.99,
+      "limitSeconds": null,
+      "detail": "verifyUrl not on its primary source: ['Redbridge 029C school 137418: None']"
+    },
+    {
+      "id": "M2-highams-park",
+      "ws": "R4-WS3",
+      "line": "get_commute(Highams Park East, Liverpool St): a modelled range reaches 38-45 on both sides (TfL at 08:30), or a measured minute inside it +- 2",
+      "status": "PASS",
+      "seconds": 1.02,
+      "limitSeconds": null,
+      "detail": "measured 40 min"
+    },
+    {
+      "id": "m9-rate-previous",
+      "ws": "WS3",
+      "line": "rate_previous with callId 'abc': ratePrevious not-stored",
+      "status": "PASS",
+      "seconds": 0.46,
+      "limitSeconds": null,
+      "detail": "ratePrevious not-stored"
+    },
+    {
+      "id": "m15-rank-schools-metres",
+      "ws": "WS3",
+      "line": "rank_schools(area_id=LSOA): every row has metres",
+      "status": "PASS",
+      "seconds": 0.37,
+      "limitSeconds": null,
+      "detail": "10 schools"
+    },
+    {
+      "id": "guidance-instructions",
+      "ws": "WS3",
+      "line": "MCP initialize instructions mention regions and rank",
+      "status": "PASS",
+      "seconds": 0.0,
+      "limitSeconds": null,
+      "detail": "9419 chars"
+    },
+    {
+      "id": "guidance-skill-stale-phrases",
+      "ws": "WS3",
+      "line": "find-a-home skill has neither stale phrase, and carries round 4's division of labour and house-with-a-garden line",
+      "status": "PASS",
+      "seconds": 0.01,
+      "limitSeconds": null,
+      "detail": "4 files clean"
+    }
+  ]
+}

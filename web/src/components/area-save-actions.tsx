@@ -14,6 +14,7 @@ import { removeAreaFromShortlists, saveAreaToShortlist, type SaveAreaResult } fr
 import { THREAD_ICONS } from "@/lib/thread-icons";
 import { checkHomeHref, searchBudgetPrefill } from "@/lib/tools";
 import { KnitIcon } from "./knit/knit-icon";
+import { SaveImage } from "./save-image";
 import { WatchListings } from "./watch-listings";
 
 interface AreaSaveActionsProps {
@@ -64,14 +65,14 @@ function ActionsStatus({ notice, inCompare, compared }: { notice: string | null;
   return (
     <p className="area-save-actions__status" role="status">
       {notice}
-      {notice && inCompare && compared.length >= 2 && <> <Link href={compareHref("places", compared)} data-testid="open-compare">Open compare</Link></>}
+      {notice && inCompare && compared.length >= 2 && <> <Link href={compareHref("places", compared)} data-control="area.compare-link" data-testid="open-compare">Open compare</Link></>}
     </p>
   );
 }
 
 /**
- * The area page's one row: ♡ · Compare · On map · ⋯, with Watch, the evidence pack
- * and the chosen home's page in ⋯. Like this is What's next › Nearby, the page's one entry.
+ * The area page's one row: ♡ · Compare · On map · ⋯, with Watch, Save image and Save story,
+ * the evidence pack and the chosen home's page in ⋯. Like this is What's next › Nearby, the page's one entry.
  */
 export function AreaPageActions({ mapHref, packHref, homeHref, compareLink = null, similarHref = null, watchLabel = "Watch", ...props }:
   Omit<AreaSaveActionsProps, "compact"> & {
@@ -88,22 +89,23 @@ export function AreaPageActions({ mapHref, packHref, homeHref, compareLink = nul
       <div className="area-save-actions__row" role="group" aria-label={`Next steps for ${props.name}`}>
         <SaveAreaButton geographyId={geographyId} name={props.name} mode={props.mode} release={props.release} testId="save-area" />
         {comparable && (
-          <button type="button" className="area-save-actions__button" data-testid="add-to-compare" aria-pressed={inCompare} onClick={toggleCompare}
+          <button type="button" className="area-save-actions__button" data-control="area.compare" data-testid="add-to-compare" aria-pressed={inCompare} onClick={toggleCompare}
             aria-label={inCompare ? `In compare (${compared.length})` : "Add to compare"}>
             {mark(inCompare ? "check" : "swap")} Compare
           </button>
         )}
         {!comparable && compareLink && (
-          <Link className="area-save-actions__button" href={compareLink} data-testid="area-compare-link">{mark("swap")} Compare</Link>
+          <Link className="area-save-actions__button" href={compareLink} data-control="area.compare-link" data-testid="area-compare-link">{mark("swap")} Compare</Link>
         )}
-        <Link className="area-full__primary" href={mapHref} data-testid="open-on-map">On map</Link>
-        <details className="area-full__more-menu area-page-actions__more" data-testid="area-more-menu">
+        <Link className="area-full__primary" href={mapHref} data-control="area.on-map" data-testid="open-on-map">On map</Link>
+        <details className="area-full__more-menu area-page-actions__more" data-control="area.more-menu" data-testid="area-more-menu">
           <summary aria-label="More">⋯</summary>
           <div className="area-full__menu">
             <WatchListings place={props.name} className="area-full__menu-item" label={watchLabel} />
-            {similarHref && <a className="area-full__menu-item" href={similarHref} data-testid="area-find-similar">Find similar</a>}
-            {packHref && <Link className="area-full__menu-item" href={packHref} data-testid="area-pack-link">Evidence pack</Link>}
-            {homeHref && <Link className="area-full__menu-item" href={homeHref} data-testid="area-home-page">Home page</Link>}
+            <SaveImage pagePath={`/area/${props.carrier}/${props.code}`} name={props.name} className="area-full__menu-item" />
+            {similarHref && <a className="area-full__menu-item" href={similarHref} data-control="area.find-similar" data-testid="area-find-similar">Find similar</a>}
+            {packHref && <Link className="area-full__menu-item" href={packHref} data-control="area.pack" data-testid="area-pack-link">Evidence pack</Link>}
+            {homeHref && <Link className="area-full__menu-item" href={homeHref} data-control="area.home-page" data-testid="area-home-page">Home page</Link>}
           </div>
         </details>
       </div>
@@ -126,13 +128,13 @@ export function AreaPanelActions({ geographyId, name, uprn }: { geographyId: Geo
   return (
     <div className="area-save-actions area-save-actions--compact area-panel-actions" data-testid="area-save-actions">
       <div className="area-save-actions__row" role="group" aria-label={`Next steps for ${name}`}>
-        <button type="button" className="area-save-actions__button" data-testid="add-to-compare" aria-pressed={inCompare} onClick={toggleCompare}>
+        <button type="button" className="area-save-actions__button" data-control="area.compare" data-testid="add-to-compare" aria-pressed={inCompare} onClick={toggleCompare}>
           {mark(inCompare ? "check" : "swap")} {inCompare ? `In compare (${compared.length})` : "Compare"}
         </button>
-        <Link className="area-save-actions__button" href={findLikeHref(geographyId)} data-testid="find-like">
+        <Link className="area-save-actions__button" href={findLikeHref(geographyId)} data-control="area.find-like" data-testid="find-like">
           {mark("search")} Like this
         </Link>
-        <Link className="area-save-actions__button" href={checkHomeHref({ area: geographyId, uprn, ...budget })} data-testid="panel-check-home">
+        <Link className="area-save-actions__button" href={checkHomeHref({ area: geographyId, uprn, ...budget })} data-control="area.check-home" data-testid="panel-check-home">
           Check a home
         </Link>
       </div>
@@ -152,7 +154,7 @@ export function AreaSaveActions({ carrier, code, name, compact = false, heart = 
           <span className="area-save-actions__short">Watch</span>
         </>} />
         {comparable && (
-          <button type="button" className="area-save-actions__button" data-testid="add-to-compare" aria-pressed={inCompare} onClick={toggleCompare}>
+          <button type="button" className="area-save-actions__button" data-control="area.compare" data-testid="add-to-compare" aria-pressed={inCompare} onClick={toggleCompare}>
             {mark(inCompare ? "check" : "swap")} {inCompare ? `In compare (${compared.length})` : compact ? "Compare" : <>
               <span className="area-save-actions__long">Add to compare</span>
               <span className="area-save-actions__short">Compare</span>
@@ -160,7 +162,7 @@ export function AreaSaveActions({ carrier, code, name, compact = false, heart = 
           </button>
         )}
         {comparable && compact && (
-          <Link className="area-save-actions__button" href={findLikeHref(geographyId)} data-testid="find-like">
+          <Link className="area-save-actions__button" href={findLikeHref(geographyId)} data-control="area.find-like" data-testid="find-like">
             {mark("search")} Like this
           </Link>
         )}
@@ -206,7 +208,7 @@ export function SaveAreaButton({ geographyId, name, mode, release, profile, test
   }
   return (
     <>
-      <button type="button" className="save-heart" data-testid={testId} aria-pressed={saved} aria-label={`Save ${name}`}
+      <button type="button" data-control="area.save" className="save-heart" data-testid={testId} aria-pressed={saved} aria-label={`Save ${name}`}
         title={saved ? "Saved" : "Save"} onClick={toggle}>
         <SaveHeart filled={saved} />
       </button>

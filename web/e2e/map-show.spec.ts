@@ -7,11 +7,11 @@ import { continueToReview, findMyArea, matchItem, PROFILE_KEY } from "./wizard";
 // tick-boxes keyed by their yarn (drawing an area is My match › Where now). The round buttons: My match, Layers,
 // Show, then my location (with + and − on a desktop).
 
-test("the round buttons stack My match, Layers and Show; Show lists its overlays with Stations on", async ({ page }, testInfo) => {
+test("the round buttons stack My match, the wand, Layers and Show; Show lists its overlays with Stations on", async ({ page }, testInfo) => {
   await page.goto("/");
   const rail = page.getByTestId("map-rail");
-  await expect(rail.getByRole("button")).toHaveCount(3);
-  for (const [index, name] of ["My match", "Layers", "Show"].entries()) await expect(rail.getByRole("button").nth(index)).toHaveAccessibleName(name);
+  await expect(rail.getByRole("button")).toHaveCount(4);
+  for (const [index, name] of ["My match", "Help me choose", "Layers", "Show"].entries()) await expect(rail.getByRole("button").nth(index)).toHaveAccessibleName(name);
   await expect(page.getByTestId("locate-me")).toBeVisible();
   // A phone pinches to zoom: + and − are a desktop's.
   await expect(page.getByTestId("zoom-in")).toBeVisible({ visible: testInfo.project.name !== "mobile" });

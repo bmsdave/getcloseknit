@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
-from . import envelope
+from . import envelope, school_links
 
 SALES_WINDOW_MONTHS = 12
 PRICE_WINDOW_MONTHS = 36
@@ -106,7 +106,7 @@ def market_section(row: Mapping[str, Any] | None) -> dict:
         "newBuild": _median(row["new_build_median_ppm"], new_n),
         "resale": _median(row["resale_median_ppm"], resale_n),
         "newBuildPremiumPercent": _round(premium, 1) if both else None,
-        "growth": _growth(row),
+        "growth": _growth(row, int(row["sales_12m"])),
         "sourceVersion": row["source_release_id"],
     }
 
@@ -120,7 +120,7 @@ def market_payload(release_id: str, geography: Mapping[str, Any], row: Mapping[s
         **_area(geography),
         **section,
         "sources": sources,
-        "caveats": [*MARKET_CAVEATS, *growth_caveats(section.get("growth"))],
+        "caveats": [*MARKET_CAVEATS, *growth_caveats(section.get("growth"), section.get("salesCount"))],
     }
 
 
@@ -188,6 +188,9 @@ def schools_section(schools: list[Mapping[str, Any]], radius_metres: int,
                      "distanceMetres": school["distanceMetres"], "latestInspection": _latest_inspection(school),
                      "standingInspection": _standing_inspection(school),
                      "reportCard": _report_card(school),
+                     "selective": school.get("selectivity") == "Selective",
+                     # r5 V-verify-urls: every nearest school links its Ofsted page, a standing row or not.
+                     "verifyUrl": school_links.destination("ofsted", {"urn": school["urn"]}),
                      "sourceVersion": school["sourceVersion"]}
                     for school in schools[:PACK_SCHOOL_LIMIT]],
         "independent": None if independent is None else independent_section(independent),
@@ -218,7 +221,7 @@ def pack_payload(release_id: str, geography: Mapping[str, Any], *, market: dict,
         "schools": schools,
         "nearbySales": nearby,
         "sources": sources,
-        "caveats": [*PACK_CAVEATS, *MARKET_CAVEATS, *growth_caveats(market.get("growth"))],
+        "caveats": [*PACK_CAVEATS, *MARKET_CAVEATS, *growth_caveats(market.get("growth"), market.get("salesCount"))],
     }
 
 
@@ -344,22 +347,28 @@ def _median(value: Any, sample: int) -> dict:
     return {"medianPricePerSquareMetre": int(value) if gated else None, "sampleSize": sample}
 
 
-def _growth(row: Mapping[str, Any]) -> dict | None:
+def _growth(row: Mapping[str, Any], sales: int | None = None) -> dict | None:
+    """The area's £/m² growth; withheld (keys kept, values null) when the last 12 months have fewer than
+    MARKET_MEDIAN_MIN sales, the same gate as the medians: a handful of sales moves the index by chance."""
     if row["growth_period"] is None:
         return None
+    thin = sales is not None and sales < MARKET_MEDIAN_MIN
     growth = {"period": row["growth_period"]}
     for years in ("1y", "3y", "5y", "10y"):
-        growth[f"growth{years}"] = _round(row[f"growth_{years}"], 1)
+        growth[f"growth{years}"] = None if thin else _round(row[f"growth_{years}"], 1)
         # Which windows are comparable and how thin the sample is (#163).
         growth[f"growth{years}Quality"] = row.get(f"growth_{years}_quality")
         growth[f"growth{years}SampleCount"] = row.get(f"growth_{years}_n")
     return growth
 
 
-def growth_caveats(growth: dict | None) -> list[str]:
-    """Warn when a growth figure rests on a thin or mixed sample (#163)."""
+def growth_caveats(growth: dict | None, sales: int | None = None) -> list[str]:
+    """Warn when a growth figure rests on a thin or mixed sample (#163), or is withheld for too few sales."""
     if not growth:
         return []
+    if sales is not None and sales < MARKET_MEDIAN_MIN:
+        return [f"Growth is not shown: {sales} sales in the last {SALES_WINDOW_MONTHS} months, below the "
+                f"{MARKET_MEDIAN_MIN}-sale minimum; quote hpi (borough-wide) for how prices moved."]
     caveats = []
     for years in ("1y", "3y", "5y", "10y"):
         quality = growth.get(f"growth{years}Quality")
@@ -390,9 +399,8 @@ def _standing_inspection(school: Mapping[str, Any]) -> dict | None:
     from . import schools
     attached = school.get("standingInspection")
     if attached:
-        return {"grade": attached.get("grade"), "framework": attached.get("framework"),
-                "year": attached.get("year"),
-                "ungradedVisit": schools.newest_ungraded(school.get("observations", []))}
+        # The date, the Ofsted page and the note travel too (round 3 m16: a grade with no date read as current).
+        return {**attached, "ungradedVisit": schools.visit_after_standing(attached, school.get("observations", []))}
     standing = schools.standing_from_observations(school.get("observations", []))
     if standing is None:
         return None

@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import bisect
 import re
+import sys
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from . import coverage, custom_criteria, evidence, feature_flags, places, regions, release_store, school_card, schools
+from . import (coverage, custom_criteria, evidence, feature_flags, personal_places, places, regions, release_store,
+               school_card, schools)
 from .scope import of_region
 
 SCHEMA_VERSION = "area-standouts.v1"
@@ -268,11 +270,13 @@ def preset_criterion(preset_id: str, formula: str | None = None) -> dict | None:
     return custom_criteria.normalise({**found["criterion"], **({"formula": formula} if formula else {})})
 
 
-def _preset(connection: Any, release_id: str, preset_id: str, area_id: str, formula: str | None = None) -> dict | None:
-    """A ready-made places criterion for this area: its value and London percentile (more, or closer, = higher)."""
-    criterion = preset_criterion(preset_id, formula)
-    if criterion is None:
-        return None
+class _PresetUnread(Exception):
+    """No stored values to read: the tile reads "No data here", and the next read tries again."""
+
+
+def _preset_answers(connection: Any, release_id: str, preset_id: str, criterion: dict) -> dict[str, tuple]:
+    """(value, percentile) per area with a value. The stored values hold every area of England and take ~130 ms to
+    decode, and an area page reads 14 criteria for its one area: ~2 s a view, past the page's 2.5 s budget under load."""
     try:
         # A savepoint: a failed read (no places table) must not abort the caller's transaction.
         savepoint = getattr(connection, "transaction", None)
@@ -281,14 +285,28 @@ def _preset(connection: Any, release_id: str, preset_id: str, area_id: str, form
                 values, _, _ = custom_criteria.preset_values(connection, release_id, criterion)
         else:
             values, _, _ = custom_criteria.preset_values(connection, release_id, criterion)
-    except Exception:  # noqa: BLE001 - no places table loaded: the tile reads "No data here"
-        return None
+    except Exception as error:  # noqa: BLE001 - no places table loaded
+        raise _PresetUnread from error
     ranks = release_store.cached(connection, release_id, ("standouts", "preset", preset_id, criterion["formula"]), lambda: custom_criteria.percentiles(
         {key: value["value"] for key, value in values.items()}, criterion["formula"], regions.area_regions_on(connection)))
-    item = values.get(area_id)
-    if not item or item["value"] is None:
+    return {sys.intern(area): (item["value"], ranks.get(area)) for area, item in values.items()
+            if item and item["value"] is not None}
+
+
+def _preset(connection: Any, release_id: str, preset_id: str, area_id: str, formula: str | None = None) -> dict | None:
+    """A ready-made places criterion for this area: its value and London percentile (more, or closer, = higher)."""
+    criterion = preset_criterion(preset_id, formula)
+    if criterion is None:
         return None
-    return {"value": item["value"], "percentile": ranks.get(area_id), "radiusMetres": criterion["radiusMetres"]}
+    try:
+        answers = personal_places._cached((release_id, "preset-answers", preset_id, criterion["formula"]),
+                                          lambda: _preset_answers(connection, release_id, preset_id, criterion))
+    except _PresetUnread:
+        return None
+    if area_id not in answers:
+        return None
+    value, percentile = answers[area_id]
+    return {"value": value, "percentile": percentile, "radiusMetres": criterion["radiusMetres"]}
 
 
 def london_rank(sorted_values: list[float], value: float, higher_is_better: bool = True) -> tuple[int, int, int]:

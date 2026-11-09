@@ -8,10 +8,19 @@ change with CLOSE_KNIT_RECORD=1 (and say why in the commit).
 import json
 import os
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from area_api import regions
+from area_api import regions, schools
+
+
+class _RecordedToday(date):
+    """The day the answers were recorded: an Ofsted grade's age note (schools.OLD_GRADE_NOTE) reads from today."""
+
+    @classmethod
+    def today(cls):
+        return cls(2026, 10, 30)
 
 try:
     from fastapi.testclient import TestClient
@@ -111,6 +120,9 @@ class RecordedResponseTests(unittest.TestCase):
         connect = mock.patch.object(app_module, "_connect", self.connect)  # routes that read without the reader
         connect.start()
         self.addCleanup(connect.stop)
+        today = mock.patch.object(schools, "date", _RecordedToday)
+        today.start()
+        self.addCleanup(today.stop)
         self.client = TestClient(app_module.app)
 
     def responses(self):

@@ -248,6 +248,20 @@ class CommuteSources215Tests(unittest.TestCase):
         self.assertEqual(source["attribution"], "Powered by TfL Open Data")
         self.assertEqual(source["licence"], "OGL-UK-3.0")
 
+    def test_google_route_link_is_kept_and_the_site_frame_left_out(self):
+        reader = SourceReader()
+        reader.get_commute = lambda area_id, places, cancel=None: {
+            "productReleaseId": RELEASE, "network": {"timetable_source_release_id": "src-tfl-test"}, "caveats": [],
+            "places": [{"placeId": "work", "label": "Work", "modes": {}, "googleMapsUrl": "https://www.google.com/maps/dir/?api=1",
+                        "googleEmbedUrl": "https://www.google.com/maps/embed/v1/directions?key=k"}]}
+        reader.source_releases = lambda cancel=None: table(TABLE_ROWS)
+        context = ToolContext(reader=reader, load_match_rows=_match_rows)
+        out = tools.call_tool("get_commute", context, {
+            "area_id": "uk:lsoa:E01000001", "places": [{"label": "Work", "latitude": 51.5, "longitude": -0.12}]})
+        (place,) = out["value"]
+        self.assertEqual(place["googleMapsUrl"], "https://www.google.com/maps/dir/?api=1")
+        self.assertNotIn("googleEmbedUrl", place)
+
 
 @unittest.skipIf(home_search is None, "area_api is not importable")
 class PresetsSources215Tests(unittest.TestCase):

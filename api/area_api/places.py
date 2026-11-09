@@ -24,7 +24,7 @@ import math
 import re
 from typing import Any, Callable, Iterable, Mapping
 
-from . import coverage, regions
+from . import coverage, personal_places, regions
 
 SCHEMA_VERSION = "area-places.v1"
 AREA_PATTERN = re.compile(r"^uk:(lsoa|msoa|lad):E0[0-9]{7}$")
@@ -38,6 +38,8 @@ SAME_STATION_METRES = 500
 TFL_CAVEAT = "Fare zones and lines are TfL's"
 PARK_SEARCH_METRES = 2000
 PARK_LIMIT = 6
+# Parks read to find the nearest real park (nearestPark: personal_places.PARK_KINDS of 2 ha or more) among them.
+PARK_FETCH = 12
 AMENITY_SEARCH_METRES = 1500
 AMENITY_NEAREST = 5
 WALK_METRES = 800  # about a 10-minute walk
@@ -118,7 +120,7 @@ SELECT amenity_group, name, kind, distance_metres, bearing_degrees, walk_count F
   FROM place_amenity a
   CROSS JOIN LATERAL unnest({_GROUPS}) g(amenity_group)
   CROSS JOIN LATERAL (SELECT round(ST_Distance(a.location::geography, {_POINT}))::integer AS distance_metres) d
-  WHERE ST_DWithin(a.location::geography, {_POINT}, %(radius)s)
+  WHERE ST_DWithin(a.location::geography, {_POINT}, %(radius)s) AND NOT {personal_places.wrong_kind_sql("a")}
 ) ranked
 WHERE rank <= %(limit)s
 ORDER BY amenity_group, distance_metres"""
@@ -330,6 +332,19 @@ def connectivity(stations: Iterable[Mapping[str, Any]]) -> dict:
             "radiusMetres": SCORE_RADIUS_METRES}
 
 
+def _is_park(row: Mapping[str, Any]) -> bool:
+    from .personal_places import PARK_KINDS, PARK_MIN_HECTARES
+
+    return row["kind"] in PARK_KINDS and float(row["area_hectares"]) >= PARK_MIN_HECTARES
+
+
+def _park_entry(row: Mapping[str, Any] | None) -> dict | None:
+    if row is None:
+        return None
+    return {"name": row["name"], "kind": row["kind"], "areaHectares": round(float(row["area_hectares"]), 2),
+            "sizeClass": size_class(float(row["area_hectares"])), "distanceMetres": row["distance_metres"]}
+
+
 def places_payload(area_id: str, release_id: str, uprn: str | None, releases: list[Mapping[str, Any]],
                    stations: list[Mapping[str, Any]], parks: list[Mapping[str, Any]],
                    amenities: list[Mapping[str, Any]], fare_zones: bool = True) -> dict:
@@ -368,7 +383,11 @@ def places_payload(area_id: str, release_id: str, uprn: str | None, releases: li
                                 "areaHectares": round(float(row["area_hectares"]), 2),
                                 "sizeClass": size_class(float(row["area_hectares"])),
                                 "distanceMetres": row["distance_metres"]}, row)
-                  for row in parks],
+                  for row in parks[:PARK_LIMIT]],
+        # m6/m7: "the nearest park" is a park, common or nature reserve of 2 ha or more (not a 0.3 ha shrubbery or a
+        # cricket ground); the nearest green space of any kind stays beside it.
+        "nearestPark": _park_entry(next((row for row in parks if _is_park(row)), None)),
+        "nearestGreenSpace": _park_entry(parks[0] if parks else None),
         "walkRadiusMetres": WALK_METRES,
         "amenities": groups,
         "connectivity": connectivity(station_list) if available else None,
@@ -403,7 +422,7 @@ def area_places(connect: Callable[[], Any], area_id: str, uprn: str | None = Non
             return places_payload(area_id, release_id, uprn, [], [], [], [])
         evidence._check_cancelled(cancel)
         stations = list(connection.execute(STATIONS_SQL, {**point, "radius": STATION_SEARCH_METRES}))
-        parks = list(connection.execute(PARKS_SQL, {**point, "radius": PARK_SEARCH_METRES, "limit": PARK_LIMIT}))
+        parks = list(connection.execute(PARKS_SQL, {**point, "radius": PARK_SEARCH_METRES, "limit": PARK_FETCH}))
         evidence._check_cancelled(cancel)
         amenities = list(connection.execute(AMENITIES_SQL, {
             **point, "radius": AMENITY_SEARCH_METRES, "walk": WALK_METRES, "limit": AMENITY_NEAREST}))

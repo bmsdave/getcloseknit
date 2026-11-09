@@ -13,7 +13,7 @@ import { GuideUseIt } from "@/components/guide/guide-use-it";
 import { evidenceServiceUrl } from "@/lib/evidence-service";
 import { guideAction, guideMore, guideTile, nextGuideSlug } from "@/lib/guide-routes";
 import { GUIDE_SLUGS, guidePath, type GuideSlug } from "@/lib/guide-slugs";
-import { pageMetadata } from "@/lib/seo";
+import { articleJsonLd, pageMetadata, siteOrigin } from "@/lib/seo";
 import "@/styles/fine-print.css";
 
 // Only the fixed slugs exist; anything else is a 404.
@@ -41,8 +41,12 @@ export default async function GuideArticlePage({ params }: { params: Promise<{ s
   const related = GUIDE_SLUGS.filter((other) => other !== slug && GUIDE_ARTICLES[other].group === article.group);
   const action = guideAction(slug as GuideSlug);
   const next = nextGuideSlug(slug as GuideSlug);
+  const origin = await siteOrigin();
   return (
     <main className="subpage page-prose guide guide-article" data-testid="guide-article" data-slug={slug}>
+      {origin && <script type="application/ld+json" dangerouslySetInnerHTML={{
+        __html: articleJsonLd(origin, { title: article.title, description: article.answer, path: guidePath(slug as GuideSlug) }),
+      }} />}
       <SiteHeader />
       <SubpageHero
         eyebrow={<><Link href="/guide">Guide</Link><span aria-hidden="true"> · </span>{article.group}</>}

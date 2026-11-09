@@ -1,7 +1,7 @@
 {
   "uid": "close-knit-content",
   "title": "Close Knit · What people look at",
-  "description": "Time spent, the analytics and places people open, map use and searches (docs/product-analytics.md).",
+  "description": "Time spent, the analytics and places people open, map use, searches, controls and panels (docs/product-analytics.md).",
   "tags": [
     "close-knit"
   ],
@@ -859,17 +859,54 @@
       "id": 19
     },
     {
+      "type": "table",
+      "title": "Pages people open",
+      "description": "Every page but the map (/), area pages by name. A postcode or a home is only its template (/postcode/:code, /property/:id): the page never sends which one (web/src/lib/usage.ts pagePath).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH v AS ( SELECT props->>'path' AS path, coalesce(visitor_id::text, session_id) AS who FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND props->>'path' <> '/' AND $__timeFilter(occurred_at)) SELECT split_part(v.path, '/', 2) AS kind, coalesce(l.friendly_name || coalesce(' · ' || l.postcode_district, ''), v.path) AS page, count(DISTINCT who) AS people, count(*) AS views FROM v LEFT JOIN area_label l ON v.path ~ '^/area/(lad|msoa|lsoa)/' AND l.geography_id = regexp_replace(v.path, '^/area/(lad|msoa|lsoa)/([A-Z0-9]+).*$', 'uk:\\1:\\2') GROUP BY 1, 2 ORDER BY people DESC, views DESC LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 20
+    },
+    {
       "type": "row",
       "title": "Searches",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 56,
+        "y": 66,
         "w": 24,
         "h": 1
       },
       "panels": [],
-      "id": 20
+      "id": 21
     },
     {
       "type": "table",
@@ -881,7 +918,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 57,
+        "y": 67,
         "w": 8,
         "h": 10
       },
@@ -906,7 +943,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 21
+      "id": 22
     },
     {
       "type": "table",
@@ -918,7 +955,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 57,
+        "y": 67,
         "w": 8,
         "h": 10
       },
@@ -943,7 +980,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 22
+      "id": 23
     },
     {
       "type": "table",
@@ -955,7 +992,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 57,
+        "y": 67,
         "w": 8,
         "h": 10
       },
@@ -980,7 +1017,218 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 23
+      "id": 24
+    },
+    {
+      "type": "row",
+      "title": "Saved images",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 77,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 25
+    },
+    {
+      "type": "table",
+      "title": "Save image and Save story",
+      "description": "download = the PNG downloaded; sheet = a phone's share sheet took it; fallback = the picture opened to save by hand; cancelled = the sheet was closed.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT props->>'page' AS page, props->>'format' AS format, props->>'method' AS method, count(DISTINCT coalesce(visitor_id::text, session_id)) AS people, count(*) AS saves FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'share_save' AND $__timeFilter(occurred_at) GROUP BY 1, 2, 3 ORDER BY saves DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 26
+    },
+    {
+      "type": "row",
+      "title": "Controls and panels",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 86,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 27
+    },
+    {
+      "type": "table",
+      "title": "Panels opened vs used",
+      "description": "Per visit, panels a person opened (not ones the page opened from an address). Low % of map visits: the button may be hard to find. High % chose nothing: people look in and find nothing to do. A visit that came back to a panel counts once; seconds are per stretch on screen, wall clock.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 87,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH visits AS (SELECT props->>'panel' AS panel, session_id, bool_or((props->>'used')::boolean) AS used FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'panel_close' AND props->>'from' <> 'auto' AND $__timeFilter(occurred_at) GROUP BY session_id, props->>'panel'), lengths AS (SELECT props->>'panel' AS panel, percentile_cont(0.5) WITHIN GROUP (ORDER BY (props->>'seconds')::numeric) AS seconds FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'panel_close' AND props->>'from' <> 'auto' AND $__timeFilter(occurred_at) GROUP BY 1), map AS (SELECT count(DISTINCT session_id) AS visits FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND props->>'path' = '/' AND $__timeFilter(occurred_at)) SELECT v.panel, (SELECT visits FROM map) AS \"map visits\", count(*) AS opened, round(100.0 * count(*) / nullif((SELECT visits FROM map), 0), 1) AS \"% of map visits\", count(*) FILTER (WHERE used) AS used, count(*) FILTER (WHERE NOT used) AS \"chose nothing\", round(100.0 * count(*) FILTER (WHERE NOT used) / count(*), 1) AS \"% chose nothing\", round(max(l.seconds)) AS \"median seconds open\" FROM visits v JOIN lengths l ON l.panel = v.panel GROUP BY v.panel ORDER BY opened DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 28
+    },
+    {
+      "type": "table",
+      "title": "Clicks per control",
+      "description": "Controls by their fixed id (api/area_api/ui_controls.json), never the words on them.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 93,
+        "w": 8,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT props->>'control' AS control, count(DISTINCT coalesce(visitor_id::text, session_id)) AS people, count(*) AS clicks FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'ui_click' AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY people DESC, clicks DESC LIMIT 60"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 29
+    },
+    {
+      "type": "table",
+      "title": "Choices inside a control",
+      "description": "Which layer, tab or chip: a code's id, never its label.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 93,
+        "w": 8,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT props->>'control' AS control, props->>'value' AS choice, count(DISTINCT coalesce(visitor_id::text, session_id)) AS people, count(*) AS clicks FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'ui_click' AND props ? 'value' AND $__timeFilter(occurred_at) GROUP BY 1, 2 ORDER BY clicks DESC LIMIT 60"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 30
+    },
+    {
+      "type": "table",
+      "title": "Controls with no clicks",
+      "description": "Controls in the catalogue nobody pressed in the period. Read the last column first: 0 people means nobody reached that page or panel, so the zero says nothing about the control. Some show only in some states (a phone, an area with data).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 93,
+        "w": 8,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH catalogue AS (SELECT * FROM (VALUES ('agents.action', 'agents'), ('agents.doc', 'agents'), ('agents.example', 'agents'), ('agents.tab', 'agents'), ('area.all-places', 'area'), ('area.back', 'area'), ('area.check-home', 'area'), ('area.civic', 'area'), ('area.compare', 'area'), ('area.compare-link', 'area'), ('area.find-like', 'area'), ('area.find-similar', 'area'), ('area.home-page', 'area'), ('area.more-menu', 'area'), ('area.on-map', 'area'), ('area.pack', 'area'), ('area.pin-place', 'area'), ('area.portal', 'area'), ('area.save', 'area'), ('area.save-image', 'area'), ('area.sources', 'area'), ('area.tab', 'area'), ('area.watch', 'area'), ('area.watch-assistant', 'area'), ('area.watch-market', 'area'), ('area.watch-portal', 'area'), ('guide.agents', 'guide'), ('guide.card', 'guide'), ('guide.share', 'guide'), ('guide.story', 'guide'), ('guide.use', 'guide'), ('guide.use-more', 'guide'), ('guided.answer', 'guided'), ('guided.back', 'guided'), ('guided.close', 'guided'), ('guided.finish', 'guided'), ('guided.hint-later', 'guided'), ('guided.hint-start', 'guided'), ('guided.next', 'guided'), ('guided.skip', 'guided'), ('layers.change-window', 'layers'), ('layers.crime-all', 'layers'), ('layers.crime-none', 'layers'), ('layers.default', 'layers'), ('layers.group', 'layers'), ('layers.layer', 'layers'), ('layers.more-views', 'layers'), ('layers.none', 'layers'), ('layers.option', 'layers'), ('layers.pick', 'layers'), ('layers.search', 'layers'), ('layers.top-10', 'layers'), ('layers.view', 'layers'), ('map.area-close', 'map'), ('map.area-grip', 'map'), ('map.area-reopen', 'map'), ('map.compare-open', 'map'), ('map.example', 'map'), ('map.help-me-choose', 'map'), ('map.intro-claude', 'map'), ('map.intro-dismiss', 'map'), ('map.intro-example', 'map'), ('map.intro-find', 'map'), ('map.layer-pill', 'map'), ('map.layers', 'map'), ('map.legend', 'map'), ('map.legend-about', 'map'), ('map.location', 'map'), ('map.location-retry', 'map'), ('map.my-match', 'map'), ('map.saved-close', 'map'), ('map.saved-compare', 'map'), ('map.saved-filter', 'map'), ('map.saved-on-map', 'map'), ('map.sheet-close', 'map'), ('map.sheet-grip', 'map'), ('map.show', 'map'), ('match.compare', 'match'), ('match.compare-go', 'match'), ('match.compare-places', 'match'), ('match.criteria', 'match'), ('match.fine-tune', 'match'), ('match.list', 'match'), ('match.make-mine', 'match'), ('match.must', 'match'), ('match.portal', 'match'), ('match.row', 'match'), ('match.share', 'match'), ('match.sort', 'match'), ('match.zone-chip', 'match'), ('rankings.board', 'rankings'), ('rankings.boroughs', 'rankings'), ('rankings.chip', 'rankings'), ('rankings.compare', 'rankings'), ('rankings.find-budget', 'rankings'), ('rankings.on-map', 'rankings'), ('rankings.row-map', 'rankings'), ('rankings.tile', 'rankings'), ('rankings.tile-option', 'rankings'), ('rankings.top-close', 'rankings'), ('rankings.top-more', 'rankings'), ('rankings.top-row', 'rankings'), ('school.admissions', 'school'), ('school.area-link', 'school'), ('school.back', 'school'), ('school.chip', 'school'), ('school.link', 'school'), ('school.on-map', 'school'), ('school.phone', 'school'), ('school.rank-add', 'school'), ('school.rank-go', 'school'), ('school.rank-more', 'school'), ('school.rank-share', 'school'), ('school.report', 'school'), ('school.search', 'school'), ('school.website', 'school'), ('show.about', 'show'), ('show.default', 'show'), ('show.option', 'show'), ('show.overlay', 'show'), ('site.footer-link', 'site'), ('site.menu', 'site'), ('site.menu-fold', 'site'), ('site.menu-link', 'site'), ('site.save-item', 'site'), ('site.saved', 'site'), ('site.search', 'site'), ('site.theme', 'site'), ('site.tool-tab', 'site')) AS c(control, surface)), clicked AS (SELECT DISTINCT props->>'control' AS control FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'ui_click' AND $__timeFilter(occurred_at)), reached AS (SELECT coalesce(visitor_id::text, session_id) AS person, CASE WHEN props->>'path' = '/' THEN 'map' WHEN props->>'path' LIKE '/area/%' THEN 'area' WHEN props->>'path' LIKE '/school%' THEN 'school' WHEN props->>'path' LIKE '/rankings%' THEN 'rankings' WHEN props->>'path' LIKE '/agents%' THEN 'agents' WHEN props->>'path' LIKE '/guide%' THEN 'guide' END AS surface FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND $__timeFilter(occurred_at) UNION ALL SELECT coalesce(visitor_id::text, session_id), 'site' FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND $__timeFilter(occurred_at) UNION ALL SELECT coalesce(visitor_id::text, session_id), props->>'panel' FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'panel_open' AND $__timeFilter(occurred_at) UNION ALL SELECT coalesce(visitor_id::text, session_id), 'area' FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'area_open' AND $__timeFilter(occurred_at)) SELECT c.control, c.surface, count(DISTINCT r.person) AS \"people who could have\" FROM catalogue c LEFT JOIN reached r ON r.surface = c.surface WHERE c.control NOT IN (SELECT control FROM clicked) GROUP BY 1, 2 ORDER BY 3 DESC, 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 31
     }
   ]
 }

@@ -4,11 +4,13 @@
  */
 import type { GeoJSONSource, Map as MapLibreMap, Point } from "maplibre-gl";
 
+import { featureAreaId } from "@/lib/area-tiles";
 import type { GeographyId } from "@/lib/contracts";
 import { COLLISION_LIST_ZOOM, collisionPeekLines, collisionPopup } from "@/lib/map-collisions";
 import { cycleLanePeekLines } from "@/lib/map-cycle-lanes";
 import { opensOnClick, pickOnMap, type Pick, type PickFeature } from "@/lib/map-pick";
 import { placeCard, placeTooltipLines } from "@/lib/map-place-layers";
+import { REACH_MASK_LAYER } from "@/lib/map-reach-layer";
 import { dwellingFromFeature, hoverTarget, PROPERTY_SOURCE_ID, tooltipLines, type HoverTarget } from "@/lib/map-property-layers";
 import { salePinSelection, saleTooltipLines } from "@/lib/map-sale-layers";
 import { SCHOOL_SOURCE_ID, schoolMapCard, schoolPointFromProperties } from "@/lib/map-school-layer";
@@ -153,7 +155,17 @@ function peek(controller: MapController, pick: Pick | null, point: Point | null)
   } else if (open && !open.focused) showSchoolPopup(controller, null);
   const hover = pick && (pick.kind === "dwelling" || pick.kind === "block") ? hoverTarget(pick.feature.layer, pick.feature.id) : null;
   setHover(controller, hover);
-  showTooltip(map, pick && point ? peekLines(controller, pick) : [], point);
+  const reach = point && (!pick || pick.kind === "area") && map.getContainer().dataset.picking !== "true" ? reachLines(controller, point) : [];
+  showTooltip(map, [...reach, ...(pick && point ? peekLines(controller, pick) : [])], point);
+}
+
+/** Reach's minutes for the LSOA under the pointer, from the mask: the fills may be painting MSOAs. */
+function reachLines(controller: MapController, point: Point): string[] {
+  const { map, reachTooltip } = controller;
+  if (!reachTooltip || !map.getLayer(REACH_MASK_LAYER)) return [];
+  const hit = map.queryRenderedFeatures(point, { layers: [REACH_MASK_LAYER] })[0];
+  const id = hit ? featureAreaId(hit) : undefined;
+  return typeof id === "string" ? reachTooltip(id) : [];
 }
 
 /** The tooltip's lines for what the pointer is over. */

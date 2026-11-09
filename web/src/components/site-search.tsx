@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import type { SearchResult } from "@/lib/fixtures";
+import { pickOnSubmit } from "@/lib/search-submit";
 import { kindOf, loadSearchResults, noMatchMessage, searchGroups, searchResultHref } from "@/lib/postcode-search";
 import { track } from "@/lib/usage";
 import { PHONE_QUERY } from "@/lib/viewport";
@@ -34,6 +35,11 @@ interface AreaSearch {
  * overlay over its bar (the bar hides the rest while data-searching); `collapsible`
  * shows it as a round Search button there until tapped.
  */
+/** True when the field holds text typed before hydration that React's state does not have yet. */
+export function keepTypedText(typed: string, query: string): boolean {
+  return typed.trim() !== "" && typed !== query;
+}
+
 export function SiteSearch({ id, onSelect, onSearch, collapsible = false, placeholder = "Search" }: {
   /** The field's id (the map's is "area-search": the ≡ menu's Search focuses it). */
   id: string;
@@ -61,6 +67,16 @@ export function SiteSearch({ id, onSelect, onSearch, collapsible = false, placeh
   useEffect(() => {
     if (expanded) input.current?.focus();
   }, [expanded]);
+  // Text typed into the server-rendered field before hydration (a phone on a slow line) is kept and searched.
+  useEffect(() => {
+    const typed = input.current?.value ?? "";
+    if (!keepTypedText(typed, search.query)) return;
+    search.setQuery(typed);
+    setFocused(document.activeElement === input.current);
+    onSearch?.();
+    // Once, on hydration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Phones: once there is something typed (or results), the search takes the whole bar as an overlay.
   const overlay = phone && (expanded || search.open || search.noMatch || (focused && search.query.trim() !== ""));
   function close() {
@@ -83,6 +99,7 @@ export function SiteSearch({ id, onSelect, onSearch, collapsible = false, placeh
       <label className="sr-only" htmlFor={id}>Search</label>
       <KnitIcon name="search" colour="var(--icon-yarn, var(--ink))" className="search-ring" style={{ width: 14, height: 14 }} />
       <input
+        data-control="site.search"
         ref={input}
         id={id}
         role="combobox"
@@ -174,6 +191,8 @@ function useSiteSearch(onSelect: ((result: SearchResult) => void) | undefined): 
   const [query, setQuery] = useState("");
   const [committed, setCommitted] = useState<string | null>(null);
   const [results, setResults] = useState<SearchResult[]>([]);
+  // The query `results` answers: Enter never takes a list from an older query.
+  const [resultsFor, setResultsFor] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
   const listId = useId();
   const [noMatchFor, setNoMatchFor] = useState<string | null>(null);
@@ -189,6 +208,7 @@ function useSiteSearch(onSelect: ((result: SearchResult) => void) | undefined): 
       submitted.current = null;
       if (wanted && next.length > 0) return choose(next[0], next);
       setResults(next);
+      setResultsFor(query);
       setActiveIndex(next.length ? 0 : -1);
       setNoMatchFor(next.length || query.trim().length < 2 ? null : query);
     });
@@ -216,8 +236,8 @@ function useSiteSearch(onSelect: ((result: SearchResult) => void) | undefined): 
   function submit() {
     // A full postcode opens its page only once the search has confirmed it
     // (its row leads the list); an unknown one waits and says so, never a 404.
-    const result = results[Math.max(activeIndex, 0)];
-    if (result) choose(result);
+    const result = pickOnSubmit(results, resultsFor, query, activeIndex);
+    if (result !== "wait") choose(result);
     else if (query.trim().length >= 2) submitted.current = query;
   }
 

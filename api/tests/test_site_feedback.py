@@ -125,10 +125,11 @@ class CleanTests(unittest.TestCase):
 
 
 class StoreTests(unittest.TestCase):
-    def test_store_purges_then_upserts(self):
+    def test_store_upserts_then_counts_and_purges(self):
         connection = FakeFeedbackConnection()
         site_feedback.store(lambda: connection, site_feedback.clean(vote()))
-        self.assertEqual(connection.calls, ["-- site_feedback:purge", "-- site_feedback:upsert"])
+        self.assertEqual(connection.calls, ["-- site_feedback:upsert", "-- rollups:lock", "-- rollups:days",
+                                            "-- site_feedback:purge"])
         upsert = connection.sql["-- site_feedback:upsert"]
         self.assertIn("ON CONFLICT (client_id)", upsert)
         update = upsert.split("DO UPDATE", 1)[1]

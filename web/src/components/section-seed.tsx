@@ -1,8 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
-import type { SectionSeed } from "@/lib/section-seed";
+import { unpackSeed, type SectionSeed } from "@/lib/section-seed";
 import { fetchSectionJson, sectionFailureVersion, sectionReadFailed, subscribeSectionFailures } from "@/lib/section-fetch";
 
 const SeedContext = createContext<SectionSeed>({});
@@ -10,10 +10,12 @@ const SeedContext = createContext<SectionSeed>({});
 /**
  * The JSON the server read for this page, keyed by the same URLs the page's hooks ask for (the
  * SEO rule): the first paint, crawlers and no-JS readers get every section whole, and the hooks skip
- * the fetch. Outside it (the map sheet) every hook fetches as before.
+ * the fetch. Outside it (the map sheet) every hook fetches as before. Pages send it packed (lib/section-seed.ts
+ * packSeed): it is unpacked here, once, before any hook reads it.
  */
 export function SectionSeedProvider({ seed, children }: { seed: SectionSeed; children: ReactNode }) {
-  return <SeedContext value={seed}>{children}</SeedContext>;
+  const unpacked = useMemo(() => unpackSeed(seed), [seed]);
+  return <SeedContext value={unpacked}>{children}</SeedContext>;
 }
 
 /** The server's payload for `url`, or undefined when the page carried none. */

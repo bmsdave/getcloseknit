@@ -61,6 +61,16 @@ class MarketDepthTests(unittest.TestCase):
         self.assertIsNone(payload["resale"]["medianPricePerSquareMetre"])
         self.assertIsNone(payload["newBuildPremiumPercent"])
 
+    def test_growth_is_withheld_under_ten_sales_in_twelve_months(self):
+        self.connection.market_depth[LSOA] = market_row(LSOA, sales_12m=5)
+
+        payload = self.reader.get_market_depth(LSOA)
+
+        self.assertEqual(payload["growth"]["period"], "2026-06")  # keys kept, values null
+        self.assertEqual({payload["growth"][f"growth{y}"] for y in ("1y", "3y", "5y", "10y")}, {None})
+        self.assertIn("Growth is not shown: 5 sales in the last 12 months, below the 10-sale minimum; quote hpi "
+                      "(borough-wide) for how prices moved.", payload["caveats"])
+
     def test_leasehold_share_is_labelled_as_a_share_of_sales(self):
         payload = self.reader.get_market_depth(LSOA)
 
@@ -145,6 +155,11 @@ class StandingGradeTests(unittest.TestCase):
     def _nearest(self, school):
         return market.schools_section([school], 1500)["nearest"][0]
 
+    def test_a_grammar_school_is_marked_selective(self):
+        grammar = {**self._school("102852", []), "selectivity": "Selective"}
+        self.assertTrue(self._nearest(grammar)["selective"])
+        self.assertFalse(self._nearest({**self._school("100857", []), "selectivity": "Non-selective"})["selective"])
+
     def test_ungraded_only_visit_shows_the_standing_grade(self):
         standing = {"grade": "Good", "framework": "legacy-overall", "year": "2018"}
         nearest = self._nearest(self._school("100857", self.UNGRADED_ONLY, standing))
@@ -181,7 +196,16 @@ class StandingGradeTests(unittest.TestCase):
         standing = self._nearest(self._school("100818", observations))["standingInspection"]
 
         self.assertEqual(standing["framework"], "report-card")
-        self.assertEqual(standing["grade"], "report card")
+        self.assertEqual((standing["grade"], standing["note"]), (None, "no overall grade (report card)"))
+
+    def test_every_nearest_school_links_its_ofsted_page(self):
+        """r5 V-verify-urls: Redbridge 029C's nearest school (137418, a report card) had no verifyUrl."""
+        standing = {"grade": None, "framework": "report-card", "inspectionDate": "2026-02-24",
+                    "verifyUrl": "https://reports.ofsted.gov.uk/provider/ELS/137418"}
+        nearest = self._nearest(self._school("137418", self.REPORT_CARD, standing))
+        self.assertEqual(nearest["verifyUrl"], "https://reports.ofsted.gov.uk/provider/ELS/137418")
+        bare = self._nearest(self._school("100857", self.UNGRADED_ONLY))
+        self.assertEqual(bare["verifyUrl"], "https://reports.ofsted.gov.uk/provider/ELS/100857")
 
     def test_ungraded_only_without_a_standing_row_says_so(self):
         nearest = self._nearest(self._school("100857", self.UNGRADED_ONLY))
@@ -252,7 +276,7 @@ class MarketToolTests(unittest.TestCase):
     def test_tools_are_registered_for_agents(self):
         for name in ("get_market_depth", "get_nearby_sales_summary", "get_area_evidence_pack"):
             self.assertIn(name, tools.TOOLS)
-            self.assertIn(tools.TOOLS[name], tools.AREA_TOOLS)
+            self.assertIn(tools.ORIGINAL[name], tools.AREA_TOOLS)
 
     def test_market_depth_envelope(self):
         out = tools.call_tool("get_market_depth", self.context, {"area_id": LSOA})

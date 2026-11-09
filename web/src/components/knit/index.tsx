@@ -5,12 +5,14 @@
  */
 import { memo, useId, type CSSProperties, type ReactNode } from "react";
 
-import { barGrid, hash, knitStitch, tone, looped, pixels, purlBump, ribGrid, rng, slack, type Cell, type Grid, type Point } from "@/lib/knit";
+import { barGrid, hash, knitStitch, tone, looped, purlBump, ribGrid, rng, slack, type Cell, type Grid, type Point } from "@/lib/knit";
 
 export { tone };
 
 const cell = (s: Cell): [string, "k" | "p"] | null => (s === null ? null : typeof s === "string" ? [s, "k"] : [s[0], "p"]);
 const idPart = (value: string) => value.replace(/[^a-zA-Z0-9]/g, "");
+/** Two decimals of a user unit: finer than any screen shows, and far less markup than a full float. */
+const px = (n: number) => Math.round(n * 100) / 100;
 
 export interface KnitFabricProps {
   grid: Grid;
@@ -30,11 +32,16 @@ export interface KnitFabricProps {
   height?: number;
 }
 
+/** A fabric's viewBox size: the last row's V points hang a little below the grid. */
+export function fabricSize(grid: Grid, W: number, H: number): { width: number; height: number } {
+  return { width: (grid[0]?.length ?? 0) * W, height: grid.length * H + H * 0.4 };
+}
+
 /** Stockinette with intarsia colour and purl stitches, rows interlocking. */
 export function KnitFabric({ grid, stitchW: W = 10, stitchH: H = 8, bindOff = false, seed = 1, title, className, style, x, y, width: boxW, height: boxH }: KnitFabricProps) {
   const uid = idPart(useId());
   const rows = grid.length, cols = grid[0]?.length ?? 0;
-  const width = cols * W, height = rows * H + H * 0.4;
+  const { width, height } = fabricSize(grid, W, H);
   const colours = [...new Set(grid.flat().flatMap((s) => cell(s)?.[0] ?? []))];
   const key = (colour: string) => `${uid}${colours.indexOf(colour)}`;
   const random = rng(seed);
@@ -57,7 +64,7 @@ export function KnitFabric({ grid, stitchW: W = 10, stitchH: H = 8, bindOff = fa
       const x0 = c * W + (leftEdge ? W * 0.24 : -0.2) + rowShift[r], x1 = (e + 1) * W + (rightEdge ? -W * 0.24 : 0.2) + rowShift[r];
       const y0 = r * H + (r === 0 || !cell(grid[r - 1]?.[c] ?? null) ? H * 0.6 : 0);
       const y1 = r * H + H * 1.32 - (r === rows - 1 || !cell(grid[r + 1]?.[c] ?? null) ? H * 0.5 : 0);
-      runs.push(<rect key={`${r}-${c}`} x={x0} y={y0} width={Math.max(0, x1 - x0)} height={Math.max(0, y1 - y0)}
+      runs.push(<rect key={`${r}-${c}`} x={px(x0)} y={px(y0)} width={px(Math.max(0, x1 - x0))} height={px(Math.max(0, y1 - y0))}
         style={{ fill: tone(colour, kind === "k" ? -0.3 : -0.2) }} />);
       c = e + 1;
     }
@@ -70,8 +77,8 @@ export function KnitFabric({ grid, stitchW: W = 10, stitchH: H = 8, bindOff = fa
       if (!here) continue;
       const [colour, kind] = here;
       const cx = c * W + W / 2 + rowShift[r] + (random() - 0.5) * 0.6;
-      if (kind === "k") stitches.push(<use key={`${r}-${c}`} href={`#${key(colour)}k${v}`} x={cx} y={(r + 1) * H + H * 0.25 + (random() - 0.5) * 0.5} />);
-      else stitches.push(<use key={`${r}-${c}`} href={`#${key(colour)}p${(r + c) % 2}`} x={cx} y={r * H + H * 0.78} />);
+      if (kind === "k") stitches.push(<use key={`${r}-${c}`} href={`#${key(colour)}k${v}`} x={px(cx)} y={px((r + 1) * H + H * 0.25 + (random() - 0.5) * 0.5)} />);
+      else stitches.push(<use key={`${r}-${c}`} href={`#${key(colour)}p${(r + c) % 2}`} x={px(cx)} y={px(r * H + H * 0.78)} />);
     }
   }
   return (
@@ -148,30 +155,24 @@ export const RibBand = memo(function RibBand({ colour = "var(--cuff)", stripe = 
   return <KnitFabric grid={ribGrid(cols, rows, colour, stripe ?? undefined)} seed={7} className={["rib-band", className].filter(Boolean).join(" ")} />;
 });
 
-const HOUSE = [
-  "...............",
-  ".......R.......",
-  "......RRR......",
-  ".....RRRRR.....",
-  "....RRRRRRR....",
-  "...RRRRRRRRR...",
-  "..RRRRRRRRRRR..",
-  "...SSSSSSSSS...",
-  "...SWSSSSSWS...",
-  "...SSSSSSSSS...",
-  "...PPPPDPPPP...",
-  "...PWPPDPPWP...",
-  "...PPPPDPPPP...",
-  "GGGGGGGGGGGGGGG",
-];
-
-/** The logo: a little house knitted in colour-work (DESIGN.md › Logo). */
+/**
+ * The logo (DESIGN.md › Logo): the little house as flat shapes on a 15 × 14 grid: a cherry roof, a
+ * sunshine storey, a sky ground floor, a door and four windows that light up at night
+ * (--logo-window). A few shapes, under 1 KB: it is in every page's header.
+ */
 export const KnitLogo = memo(function KnitLogo({ className, title = "Close Knit" }: { className?: string; title?: string }) {
-  const grid = pixels(HOUSE, {
-    ".": "var(--wool)", R: "#e2453c", S: "#f6c445", P: "#4aa3df",
-    W: "var(--logo-window)", D: "#22252c", G: "var(--logo-ground)",
-  });
-  return <KnitFabric grid={grid} stitchW={12} stitchH={9.5} seed={6} title={title} className={["knit-logo", className].filter(Boolean).join(" ")} />;
+  return (
+    <svg className={["knit-logo", className].filter(Boolean).join(" ")} viewBox="0 0 15 14"
+      role={title ? "img" : undefined} aria-label={title || undefined} aria-hidden={title ? undefined : true}>
+      <rect width="15" height="14" style={{ fill: "var(--wool)" }} />
+      <path d="M7.5 .8 13.2 7H1.8z" fill="#e2453c" />
+      <rect x="3" y="7" width="9" height="3" fill="#f6c445" />
+      <rect x="3" y="10" width="9" height="3" fill="#4aa3df" />
+      <path d="M4 8h1v1H4zm6 0h1v1h-1zM4 11h1v1H4zm6 0h1v1h-1z" style={{ fill: "var(--logo-window)" }} />
+      <rect x="7" y="10" width="1" height="3" fill="#22252c" />
+      <rect y="13" width="15" height="1" style={{ fill: "var(--logo-ground)" }} />
+    </svg>
+  );
 });
 
 /** One plied strand along a path, for use inside an <svg>. */

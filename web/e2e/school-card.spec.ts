@@ -5,11 +5,11 @@ import { seedClassicSearch } from "./wizard";
 
 // Demo mode: the preview cards (lib/school-card-fixture.ts), labelled demo on the page.
 
-/** The ☰ menu (a native popover) holds every source, definition and method note. */
+/** The ☰ button opens "How we read these figures" after the sections: every source, definition and method note. */
 async function openMenu(page: Page): Promise<Locator> {
   await page.getByTestId("school-sources-button").click();
   const menu = page.getByTestId("school-sources");
-  await expect(menu).toBeVisible();
+  await expect(menu).toHaveAttribute("open", "");
   return menu;
 }
 
@@ -17,7 +17,8 @@ test("a secondary's card: Top school badge, Ofsted grade, KPI tiles, chart gap, 
   await page.goto("/school/100002");
   const card = page.getByTestId("school-card");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("North London Secondary Preview");
-  await expect(page).toHaveTitle("North London Secondary Preview – Ofsted Good (2023) · GCSE results 2024/25 · Close Knit");
+  // Within 60 characters (lib/seo.ts › TITLE_MAX): the years and the site name drop first.
+  await expect(page).toHaveTitle("North London Secondary Preview – Ofsted Good · GCSE results");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/school\/100002$/);
   const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').allTextContents()).find((text) => text.includes("HighSchool")) ?? "{}");
   expect([ld["@type"], ld.name, ld.aggregateRating]).toEqual(["HighSchool", "North London Secondary Preview", undefined]);
@@ -29,9 +30,14 @@ test("a secondary's card: Top school badge, Ofsted grade, KPI tiles, chart gap, 
   await expect(badges.getByTestId("ofsted-badge")).toHaveText("Ofsted Good · inspected May 2023");
   await expect(badges.getByTestId("top-school-badge")).toHaveText("Top school 2024/25");
   await expect(badges).not.toContainText(/Top 10% results|Strong sixth form/);
+  // Facts first: a dated lead sentence under the badges; the method folded after the sections, still in the HTML.
+  await expect(card.getByTestId("school-lead")).toHaveText("Secondary school in Islington, London. Ofsted Good, inspected May 2023. Attainment 8 61.5 in 2024/25.");
+  await expect(page.getByTestId("school-top-method")).toBeAttached();
+  await expect(page.getByTestId("school-top-method")).toBeHidden();
+  await expect(card.getByTestId("school-sources").locator("summary")).toHaveText("How we read these figures");
   await page.getByTestId("school-sources-button").click();
   await expect(page.getByTestId("school-top-method")).toContainText("Attainment 8: P93 of London secondaries (2024/25)");
-  await page.getByTestId("school-sources-close").click();
+  await page.getByTestId("school-sources").locator("summary").click();
 
   // KPI tiles (in the Results section): the real value, the /10 against London, or why there is none.
   const kpis = card.getByTestId("school-kpi");
@@ -74,7 +80,7 @@ test("a secondary's card: Top school badge, Ofsted grade, KPI tiles, chart gap, 
   await expect(card).not.toContainText(/★|stars?\b/i);
   const menu = await openMenu(page);
   await expect(menu.getByTestId("school-offered-source")).toHaveText("Islington Council");
-  await expect(menu.getByTestId("school-unpublished")).toHaveText("Progress 8: Not published for 2024/25: Progress 8 returns with 2026/27 results.");
+  await expect(menu.getByTestId("school-unpublished")).toHaveText("Progress 8: Not published for 2024/25 or 2025/26: Progress 8 returns with 2026/27 results.");
   await expect(menu.getByTestId("school-timeline-key")).toContainText("Ungraded visit, no grade");
 });
 

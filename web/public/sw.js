@@ -1,6 +1,6 @@
-// One cache per build: pwa-registration.tsx registers /sw.js?v=<build id>, so
-// a deploy installs a new worker whose activate step drops the old build's
-// cache, hashed /_next/static chunks and all.
+// One cache per worker: pwa-registration.tsx registers /sw.js?v=<hash of this file>, so
+// a changed worker installs and its activate step drops the old one's cache, hashed
+// /_next/static chunks and all. A build alone keeps it: putCapped bounds what it holds.
 const BUILD = new URLSearchParams(self.location.search).get("v") || "dev";
 const CACHE_NAME = `close-knit-shell-${BUILD}`;
 // The MapLibre worker's folder is named by its version (m=, lib/map-core.ts): its files never change.
@@ -24,6 +24,8 @@ const DATA_LIMIT = 4000;
 function dataCacheKey(url) {
   const tile = /^\/api\/v1\/tiles\/areas\/([^/]+)\//.exec(url.pathname) ?? /^\/tiles\/areas-([0-9a-f]+)-\w+\.pmtiles$/.exec(url.pathname);
   if (tile) return `tiles-${tile[1]}`;
+  // A reach row's ?v= is its band's, not a release: as a "v-" cache it would drop the value packs' on every band.
+  if (url.pathname.startsWith("/api/v1/reach/")) return null;
   const version = url.searchParams.get("v");
   return version && url.pathname.startsWith("/api/") ? `v-${version}` : null;
 }

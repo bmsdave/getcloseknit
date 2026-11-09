@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
 import {
   entryHtml, entryLinks, formatEntryDate, isoWeek, mastodonHost, mastodonShareUrl, parseEntry, parseInline, postText,
-  rssXml, shareUrls, sortEntries, withoutLinks,
+  fixesText, rssXml, shareUrls, sortEntries, withoutLinks,
 } from "../src/lib/changelog";
 import { CHANGELOG_DIR, loadChangelog } from "../src/lib/changelog-files";
+import { EntryFixes } from "../src/components/changelog/changelog-parts";
 import { sitemapPaths } from "../src/lib/seo";
 
 const origin = "https://getcloseknit.com";
@@ -38,11 +42,28 @@ test("number and next are optional", () => {
   const entry = parseEntry(file(), "2026-11-03-a-week.md");
   assert.equal(entry.number, null);
   assert.equal(entry.next, null);
+  assert.deepEqual(entry.fixes, []);
+});
+
+test("an entry carries the feedback ids it fixes and shows them", () => {
+  const entry = parseEntry(file({ head: "fixes: 12, 31\n" }), "2026-11-03-a-week.md");
+  assert.deepEqual(entry.fixes, [12, 31]);
+  assert.equal(fixesText(entry.fixes), "Fixes feedback #12, #31");
+  assert.match(entryHtml(entry, origin), /<p>Fixes feedback #12, #31<\/p>/);
+  assert.match(renderToStaticMarkup(createElement(EntryFixes, { fixes: entry.fixes })), /data-testid="changelog-fixes"[^>]*>Fixes feedback #12, #31</);
+});
+
+test("the list and each entry page show the ids", () => {
+  for (const page of ["page.tsx", "[slug]/page.tsx"]) {
+    const source = readFileSync(new URL(`../src/app/changelog/${page}`, import.meta.url), "utf8");
+    assert.match(source, /entry\.fixes\.length > 0 && <EntryFixes fixes=\{entry\.fixes\} \/>/, page);
+  }
 });
 
 test("the build checks reject a bad entry", () => {
   const bad: [string, string, RegExp][] = [
     ["no frontmatter", "- a\n- b\n- c\n", /frontmatter/],
+    ["bad fixes", file({ head: "fixes: #12, soon\n" }), /fixes is feedback ids/],
     ["missing title", "---\ndate: 2026-11-03\nslug: a-week\n---\n- a\n- b\n- c\n", /title is required/],
     ["bad date", file().replace("2026-11-03", "3 Nov 2026"), /date is YYYY-MM-DD/],
     ["bad slug", file().replace("slug: a-week", "slug: A Week"), /slug/],

@@ -29,6 +29,23 @@ testing on every Claude surface and publishing steps: [`claude/README.md`](claud
 
 ## Tools
 
+Data API (docs/architecture/mcp-data-api.md; compact JSON: `value`, `defs`, `nav`, `related`, `page`/`next`,
+`sources`, `caveats`; errors are `{"error", hint, didYouMean, …}`; a wrong call also answers the tool's `fields` and a valid `example`; each
+field's description starts with how it is used, e.g. `[filter: exact]`): `describe_data` (the map of the data, summary
+first), `get` (1-10 things by typed id: `uk:lsoa:`, `uk:msoa:`, `uk:lad:`, `uk:rgn:`, `sector:`, `pc:`, `uprn:`,
+`school:`, `place:`; select paths, sections, a compare view), `query` (many areas or schools: filters, levels with
+group stats, sort, pages, `GET /api/v2/query.csv` download; never SQL), `get_places` (the places, ODbL). With
+`search_places`, `find_areas` and the helpers below they are the 13 tools. MCP prompts: `find-a-home`,
+`plan-a-family-move`, `explore-crime`, `check-a-listing`, `explore-data`. Skills: `find-a-home`, `explore-places`.
+
+Old tools (aliases until `tool_aliases.SUNSET`, 30 days after the data API deploy): they answer as before plus
+`moved: {to: {tool, args}, until}`, are listed as "Moved: use …", then answer the `moved` error. They are
+`list_metrics`, `search_areas`, `get_area_metric`, `rank_areas_by_metric`, `get_address_history`,
+`get_home_prices`, `get_market_depth`, `get_nearby_sales_summary`, `get_area_evidence_pack`, `get_area_overview`,
+`get_flood_risk`, `get_rent_levels`, `list_custom_presets`, `evaluate_custom_criterion`, `rank_schools` and
+`list_school_measures`; `find_similar_areas` and `match_areas` stay until `find_areas(like:)` exists. Their
+descriptions as written are below.
+
 Area (release-backed): `list_metrics`, `search_areas`, `get_area_metric`, `rank_areas_by_metric`,
 `get_address_history`, `match_areas`.
 Local market (release-backed): `get_market_depth` (an LSOA's or MSOA's 12-month standard sales,
@@ -63,7 +80,7 @@ Every `/api/*` and `/mcp` request is rate limited per client (`CLOSE_KNIT_RATE_L
 - **Claude Desktop / claude.ai** – Settings → Connectors → add custom connector with the public
   `https://<host>/mcp` URL (no auth in this slice).
 - **Codex CLI** – append [`codex/config.toml`](codex/config.toml) to `~/.codex/config.toml`.
-- **ChatGPT** – see [`chatgpt/README.md`](chatgpt/README.md) (developer-mode connector).
+- **ChatGPT** – see [`chatgpt/README.md`](chatgpt/README.md) (custom MCP server).
 - **API-first agents** – see [`api-first/README.md`](api-first/README.md); hand the agent `/llms.txt`.
 - **Gemini** – Gemini CLI: `gemini extensions install https://github.com/bmsdave/getcloseknit` (root
   `gemini-extension.json`: the `/mcp` server plus the find-a-home skill as context), or just the server with
@@ -78,6 +95,13 @@ End-user steps for each of these: [getcloseknit.com/agents](https://getcloseknit
 Environment: `CLOSE_KNIT_DATABASE_URL` (required), `CLOSE_KNIT_PUBLIC_URL` (advertised origin
 in discovery documents), `CLOSE_KNIT_MCP_ALLOWED_HOSTS` (comma list; enables DNS-rebinding
 protection). Run a single uvicorn worker: MCP sessions live in process memory.
+
+## Persona acceptance (2026-10-30 plan)
+
+`python3 agents/persona_checks.py --cold` runs one check per acceptance line of the 2026-10-30 persona fix
+plan against prod `/mcp` (client `ck-persona-check`, team header), timed B2/A4 checks first. It prints PASS or
+FAIL with seconds, writes `persona-runs/2026-10-30/acceptance.json` and exits 1 on any FAIL. `--dry-run` lists
+the checks without sending anything; `--base http://localhost:8080` points it at a local API.
 
 ## Smoke transcript (2026-09-11, real release `rel-2026-09-london-5m-v1`)
 

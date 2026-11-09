@@ -106,9 +106,9 @@ test("schools hub: London's 33 always, every other local authority the index nam
 test("site name is Close Knit; schema.org places an area in its region", () => {
   assert.equal(SITE_NAME, "Close Knit");
   const london = JSON.parse(placeJsonLd("https://x.test", { name: "A", path: "/area/lsoa/E01000001", description: "d" }));
-  assert.deepEqual(london.containedInPlace, { "@type": "City", name: "London" });
+  assert.deepEqual(london.containedInPlace, { "@type": "City", name: "London", containedInPlace: { "@type": "Country", name: "England" } });
   const north = JSON.parse(placeJsonLd("https://x.test", { name: "B", path: "/area/lad/E08000003", description: "d", region: "North West" }));
-  assert.deepEqual(north.containedInPlace, { "@type": "AdministrativeArea", name: "North West" });
+  assert.deepEqual(north.containedInPlace, { "@type": "AdministrativeArea", name: "North West", containedInPlace: { "@type": "Country", name: "England" } });
 });
 
 test("the loader keeps one region at a time: an area id finds its region's tree, every read is cut to it", async () => {

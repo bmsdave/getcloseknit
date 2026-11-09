@@ -1,0 +1,5 @@
+{
+  "$type": "Tfl.Api.Presentation.Entities.JourneyPlanner.DisambiguationResult, Tfl.Api.Presentation.Entities",
+  "toLocationDisambiguation": {"matchStatus": "list", "disambiguationOptions": []},
+  "journeys": [{"legs": [{"mode": {"id": "tube"}}]}]
+}

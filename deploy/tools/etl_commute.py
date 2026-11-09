@@ -199,6 +199,18 @@ def load(url: str, matrix_path: Path, itineraries_path: Path | None = None) -> N
               f"(stamp {datetime.now(timezone.utc):%Y-%m-%dT%H:%MZ})")
 
 
+def active_network_id(cur) -> str:
+    """The active routing release, on a cursor with dict rows."""
+    network = cur.execute(
+        """SELECT n.id FROM route_network_release n
+           JOIN product_release_member m ON m.source_release_id = n.timetable_source_release_id
+           WHERE m.release_id = (SELECT release_id FROM active_product_release)
+           ORDER BY n.created_at DESC LIMIT 1""").fetchone()
+    if not network:
+        raise SystemExit("no active routing release")
+    return network["id"]
+
+
 def _active_network_load(url: str, table: str, columns: str, read_rows) -> None:
     """Replace one routing table's rows for the active routing release (lines drawn on the map)."""
     import psycopg
@@ -208,18 +220,12 @@ def _active_network_load(url: str, table: str, columns: str, read_rows) -> None:
     from etl_station_access import copy_rows
 
     with psycopg.connect(url, row_factory=dict_row) as conn, conn.cursor() as cur:
-        network = cur.execute(
-            """SELECT n.id FROM route_network_release n
-               JOIN product_release_member m ON m.source_release_id = n.timetable_source_release_id
-               WHERE m.release_id = (SELECT release_id FROM active_product_release)
-               ORDER BY n.created_at DESC LIMIT 1""").fetchone()
-        if not network:
-            raise SystemExit("no active routing release")
+        network = active_network_id(cur)
         msoas = {row["id"] for row in cur.execute("SELECT id FROM area_geography WHERE kind = 'msoa'")}
-        rows = read_rows(network["id"], msoas)
-        cur.execute(f"DELETE FROM {table} WHERE network_release_id = %s", (network["id"],))
+        rows = read_rows(network, msoas)
+        cur.execute(f"DELETE FROM {table} WHERE network_release_id = %s", (network,))
         copy_rows(cur, table, columns, rows)
-        print(f"{table}: {len(rows)} rows for {network['id']}")
+        print(f"{table}: {len(rows)} rows for {network}")
 
 
 def load_routes(url: str, routes_path: Path) -> None:

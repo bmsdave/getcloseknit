@@ -66,14 +66,14 @@ export function MatchResults(props: MatchResultsProps) {
           {list === "bottom" ? "Least like your search" : `Top 10 of ${left.toLocaleString("en-GB")}`}
         </h3>
         <div className="match-toggle" role="group" aria-label="Which ten">
-          <button type="button" aria-pressed={list === "top"} onClick={() => props.onList("top")} data-testid="match-list-top">Top 10</button>
-          <button type="button" aria-pressed={list === "bottom"} onClick={() => props.onList("bottom")} data-testid="match-list-bottom">Bottom 10</button>
+          <button type="button" aria-pressed={list === "top"} onClick={() => props.onList("top")} data-control="match.list" data-control-value="top" data-testid="match-list-top">Top 10</button>
+          <button type="button" aria-pressed={list === "bottom"} onClick={() => props.onList("bottom")} data-control="match.list" data-control-value="bottom" data-testid="match-list-bottom">Bottom 10</button>
         </div>
       </div>
       {list === "top" && valueShown && (
         <div className="match-toggle match-toggle--quiet" role="group" aria-label="Sort" data-testid="match-sort">
-          <button type="button" aria-pressed={sort === "score"} onClick={() => setSort("score")}>Best match</button>
-          <button type="button" aria-pressed={sort === "best-value"} onClick={() => setSort("best-value")} data-testid="match-sort-value">Best value</button>
+          <button type="button" aria-pressed={sort === "score"} data-control="match.sort" data-control-value="score" onClick={() => setSort("score")}>Best match</button>
+          <button type="button" aria-pressed={sort === "best-value"} onClick={() => setSort("best-value")} data-control="match.sort" data-control-value="best-value" data-testid="match-sort-value">Best value</button>
         </div>
       )}
       {list === "top" && sort === "best-value" && value.status === "none" && (
@@ -97,7 +97,7 @@ export function MatchResults(props: MatchResultsProps) {
             const valueLine = sort === "best-value" && list === "top" ? valueWords(result) : null;
             return (
               <li key={result.geographyId} className={`match-row${list === "bottom" ? " match-row--bottom" : ""}`} data-testid="match-row" data-id={result.geographyId}>
-                <button type="button" className="match-row__main" aria-pressed={active} onClick={() => props.onSelect(result.geographyId)}
+                <button type="button" data-control="match.row" className="match-row__main" aria-pressed={active} onClick={() => props.onSelect(result.geographyId)}
                   onMouseEnter={() => props.onHover?.(result.geographyId)} onMouseLeave={() => props.onHover?.(null)}
                   onFocus={() => props.onHover?.(result.geographyId)} onBlur={() => props.onHover?.(null)}>
                   <span className="match-row__rank" aria-label={list === "bottom" ? `Bottom ${index + 1}` : `Rank ${index + 1}`}>
@@ -120,7 +120,7 @@ export function MatchResults(props: MatchResultsProps) {
                 <SaveAreaButton geographyId={result.geographyId} name={name} mode={props.mode} release={props.release} profile={profile}
                   testId="match-row-save" />
                 {list === "top" && (
-                  <button type="button" role="checkbox" className="compare-toggle" aria-checked={props.compared.includes(result.geographyId)}
+                  <button type="button" role="checkbox" data-control="match.compare" className="compare-toggle" aria-checked={props.compared.includes(result.geographyId)}
                     aria-label={`Compare ${name}`} onClick={() => props.onToggleCompare(result.geographyId)}>
                     <span aria-hidden="true" className="compare-box">
                       {props.compared.includes(result.geographyId) ? <KnitIcon name="check" colour="currentColor" className="knit-glyph" style={{ width: 13, height: 13 }} /> : null}

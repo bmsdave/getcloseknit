@@ -72,6 +72,17 @@ def price_definition():
     }
 
 
+def sql_ilike(text, pattern):
+    """SQL ILIKE ... ESCAPE '\\': % any run, _ one character, a backslash escapes the next."""
+    regex, index = "", 0
+    while index < len(pattern):
+        char = pattern[index]
+        if char == "\\" and index + 1 < len(pattern):
+            regex, index = regex + re.escape(pattern[index + 1]), index + 2
+            continue
+        regex, index = regex + (".*" if char == "%" else "." if char == "_" else re.escape(char)), index + 1
+    return re.fullmatch(regex, text, re.I | re.S) is not None
+
 class CursorShim:
     """Non-subscriptable single-pass iterable, shaped like a psycopg cursor."""
 
@@ -122,6 +133,10 @@ class FakeConnection:
         self.itineraries = {}  # (msoa, hub) -> commute_itinerary rows
         self.street_routes = {}  # (msoa, hub) -> commute_route rows
         self.nr_stations = []  # place_station rows within ~15 min walk: geography_id, name, modes
+        self.reach_rows = None  # reach_matrix rows by (band, destination): matrix_version, p10, p50, p90; None: no table
+        # England's sparse reach (migration 163): {"order": [ids], "bands": {(mode, band): {matrix_version,
+        # computed}}, "rows": {(mode, band, destination): {origins, p10, p50, p90}}}; None: no tables.
+        self.reach_england = None
         self.area_points = None  # override rows for -- evidence:place-area-points
         self.area_amenities = []  # place_amenity rows near the area, nearest first (name, brand, sport, metres)
         self.area_school_rows = []  # school rows near the area (urn, name, metres)
@@ -234,11 +249,24 @@ class FakeConnection:
                 dict(row) for row in self.street_routes.get((self.geographies[params[2]]["parent_id"], params[1]), [])],
             "-- evidence:commute-area-amenities": lambda params: [dict(row) for row in self.area_amenities],
             "-- evidence:commute-area-park": lambda params: [dict(row) for row in getattr(self, "area_parks", [])][:1],
+            "-- evidence:commute-area-green-space": lambda params: [
+                dict(row) for row in getattr(self, "area_green_spaces", getattr(self, "area_parks", []))][:1],
             "-- evidence:commute-area-schools": lambda params: [
                 dict(row) for row in sorted(self.area_school_rows, key=lambda row: row["metres"]) if row["urn"] in params[1]][:3],
             "-- evidence:place-school-observations": lambda params: [dict(row) for row in self.school_observations],
             "-- evidence:place-area-region": lambda params: [{"region_code": "E12000007"}],
+            "-- evidence:commute-area-region": lambda params: [{"region_code": self.area_regions.get(params[0], "E12000007")}],
             "-- evidence:commute-hubs": lambda params: [dict(hub) for hub in self.commute_hubs],
+            "-- reach:bands": self._reach_bands,
+            "-- reach:order": self._reach_order,
+            "-- reach:row": self._reach_row,
+            "-- reach:england-bands": lambda params: [
+                {"mode": mode, "band": band, **entry} for (mode, band), entry in sorted(self._england()["bands"].items())],
+            "-- reach:england-order": lambda params: [
+                {"order_hash": "", "ids": list(self._england()["order"])}],
+            "-- reach:england-row": lambda params: [
+                {"matrix_version": self._england()["bands"][(params[1], params[2])]["matrix_version"], **row}
+                for row in [self._england()["rows"].get((params[1], params[2], params[3]))] if row],
             "-- evidence:commute-hub-minutes": lambda params: [
                 {"geography_id": area, "median_minutes": m[0], "p10_minutes": m[1], "p90_minutes": m[2]}
                 for (area, hub, mode), m in self.hub_minutes.items() if (hub, mode) == (params[1], params[2])],
@@ -257,6 +285,29 @@ class FakeConnection:
         if self.cursor_shaped:
             return CursorShim(rows)
         return rows
+
+    def _reach_table(self):
+        if self.reach_rows is None:
+            raise LookupError('relation "reach_matrix" does not exist')
+        # A (band, destination) key is the TfL-only matrix; (mode, band, destination) names its mode.
+        return {key if len(key) == 3 else ("transit", *key): row for key, row in self.reach_rows.items()}
+
+    def _england(self):
+        if self.reach_england is None:
+            raise LookupError('relation "reach_sparse_band" does not exist')
+        return self.reach_england
+
+    def _reach_bands(self, params):
+        return [{"mode": mode, "band": band, "matrix_version": version} for mode, band, version in sorted(
+            {(mode, band, row["matrix_version"]) for (mode, band, _), row in self._reach_table().items()})]
+
+    def _reach_order(self, params):
+        return [{"destination_geography_id": area} for mode, band, area in sorted(self._reach_table())
+                if (mode, band) == (params[1], params[2])]
+
+    def _reach_row(self, params):
+        row = self._reach_table().get((params[1], params[2], params[3]))
+        return [dict(row)] if row else []
 
     def _area_at(self, params):
         lon, lat = params
@@ -581,15 +632,18 @@ class FakeConnection:
                 and row["source_release_id"] in allowed]
 
     def _address_search(self, params):
-        needle, nospace, limit = params[0].strip("%").lower(), params[1].strip("%").lower(), params[-1]
-        postcode = params[3].rstrip("%")  # a.postcode LIKE: "E17 ", "E17 6RA" or "" (#149)
+        # ADDRESS_SEARCH_SQL: ILIKE patterns on the address (each typed form at its start or a word's) and, 4th,
+        # on the spaceless postcode, then a.postcode LIKE: "E17 ", "E17 6RA" or "" (#149).
+        patterns, nospace, limit = params[:3] + params[4:5], params[3], params[-1]
+        postcode = params[5].rstrip("%")
         scored = []
         for address in self.addresses.values():
             if self._hidden(address["id"]) or not address["postcode"].startswith(postcode):
                 continue
-            haystack = f"{address['display_address']} {address['postcode']}".lower()
-            flat_pc = address["postcode"].lower().replace(" ", "")
-            if needle and (needle in haystack or (nospace and nospace in flat_pc)):
+            haystack = f"{address['display_address']} {address['postcode']}"
+            flat_pc = address["postcode"].replace(" ", "")
+            if params[0] != "%" and (any(sql_ilike(haystack, pattern) for pattern in patterns)
+                                     or (nospace != "%%" and sql_ilike(flat_pc, nospace))):
                 sales = sum(1 for txn in self.address_txns if txn["address_id"] == address["id"])
                 uprn = next((p["uprn"] for p in self.properties.values() if p["address_id"] == address["id"]), None)
                 scored.append((address["display_address"], {

@@ -1,4 +1,4 @@
-"""Discovery surface for non-MCP agents: manifest, server card, llms.txt, OpenAPI."""
+"""Discovery surface for non-MCP agents: manifest, server card, OpenAPI (llms.txt is the site's)."""
 import json
 import os
 import unittest
@@ -43,6 +43,15 @@ class ClaudePluginDirectoryTests(unittest.TestCase):
         """The Claude directory holds a plugin whose .mcp.json reads the installer's environment."""
         text = CLAUDE_PLUGIN_MCP.read_text(encoding="utf-8")
         self.assertNotRegex(text, r"\$\{(?!user_config\.)", "use a fixed value or ${user_config.KEY}")
+
+    def test_marketplace_entry_matches_the_plugin(self):
+        """`/plugin marketplace add` shows the marketplace's copy: same words and version as plugin.json."""
+        plugin = json.loads((ROOT / "agents" / "claude" / "plugin" / ".claude-plugin" / "plugin.json")
+                            .read_text(encoding="utf-8"))
+        marketplace = json.loads((ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+        entry = next(item for item in marketplace["plugins"] if item["name"] == plugin["name"])
+        self.assertEqual((entry["description"], entry["version"]), (plugin["description"], plugin["version"]))
+        self.assertNotIn("London home search", marketplace["metadata"]["description"])
 
 
 class GeminiExtensionTests(unittest.TestCase):
@@ -117,13 +126,60 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(card["description"], published["description"])
         self.assertEqual(card["iconUrl"], published["icons"][0]["src"])
         self.assertEqual(card["transport"], {"type": "streamable-http", "endpoint": "/mcp"})
-        self.assertEqual(card["tools"], "dynamic")  # SEP-1649: clients read the tools from tools/list
+
+    def test_server_card_lists_the_tools_that_tools_list_returns(self):
+        """SEP-1649: full Tool objects, so crawlers that never connect still see every tool and its schema."""
+        import anyio
+
+        from area_api import mcp_server
+
+        for notes in ("0", "1"):
+            with mock.patch.dict(os.environ, {"CLOSE_KNIT_MCP_REQUEST_NOTES": notes}):
+                card = self.client.get("/.well-known/mcp/server-card.json").json()
+                listed = anyio.run(mcp_server.build_server(lambda: None).list_tools)
+            expected = set(tools.TOOLS) | ({mcp_server.RATE_ANSWER} if notes == "1" else set())
+            self.assertIsInstance(card["tools"], list)
+            self.assertEqual({tool["name"] for tool in card["tools"]}, expected)
+            by_name = {tool["name"]: tool for tool in card["tools"]}
+            for tool in listed:
+                self.assertEqual(by_name[tool.name]["description"], tool.description, tool.name)
+                self.assertEqual(by_name[tool.name]["inputSchema"], tool.input_schema, tool.name)
+                self.assertTrue(by_name[tool.name]["title"], tool.name)
+
+    def test_server_card_builds_its_tools_once_per_flag_state(self):
+        from area_api import discovery, mcp_server
+
+        build = mcp_server.build_server
+        with mock.patch.dict(discovery._CARD_TOOLS, clear=True), \
+                mock.patch.object(mcp_server, "build_server", side_effect=build) as built:
+            cards = {}
+            for data, notes in (("0", "0"), ("0", "0"), ("1", "0"), ("1", "0"), ("0", "1"), ("0", "0")):
+                with mock.patch.dict(os.environ, {"CLOSE_KNIT_MCP_DATA": data, "CLOSE_KNIT_MCP_REQUEST_NOTES": notes}):
+                    cards[data, notes] = self.client.get("/.well-known/mcp/server-card.json").json()["tools"]
+            self.assertEqual(built.call_count, 3)
+        # Each flag state keeps its own list: data drops "coming soon", notes add rate_answer.
+        description = {key: {tool["name"]: tool["description"] for tool in tools} for key, tools in cards.items()}
+        self.assertNotEqual(description["0", "0"]["get_home_prices"], description["1", "0"]["get_home_prices"])
+        self.assertIn(mcp_server.RATE_ANSWER, description["0", "1"])
+        self.assertNotIn(mcp_server.RATE_ANSWER, description["0", "0"])
 
     def test_registry_auth_serves_the_public_key_proof(self):
         response = self.client.get("/.well-known/mcp-registry-auth")
 
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.text.startswith("v=MCPv1; k=ed25519; p="))
+
+    def test_openai_apps_challenge_serves_only_the_token(self):
+        with mock.patch.dict(os.environ, {"CLOSE_KNIT_OPENAI_APPS_CHALLENGE": " tok-123\n"}):
+            response = self.client.get("/.well-known/openai-apps-challenge")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.headers["content-type"].startswith("text/plain"))
+        self.assertEqual(response.text, "tok-123")
+
+    def test_openai_apps_challenge_is_absent_until_set(self):
+        with mock.patch.dict(os.environ, {"CLOSE_KNIT_OPENAI_APPS_CHALLENGE": ""}):
+            self.assertEqual(self.client.get("/.well-known/openai-apps-challenge").status_code, 404)
 
     def test_glama_claim_is_public_json(self):
         response = self.client.get("/.well-known/glama.json")
@@ -132,15 +188,9 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(response.json()["$schema"], "https://glama.ai/mcp/schemas/connector.json")
         self.assertTrue(response.json()["claim"].startswith("glama_claim_"))
 
-    def test_llms_txt_lists_every_tool_and_the_envelope(self):
-        response = self.client.get("/llms.txt")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.headers["content-type"].startswith("text/plain"))
-        for name in tools.TOOLS:
-            self.assertIn(f"- {name} [", response.text)
-        self.assertIn("dataMode=demo", response.text)
-        self.assertIn("/api/v2/tools/{name}", response.text)
+    def test_llms_txt_is_the_sites_alone(self):
+        """The site's /llms.txt (web/src/lib/llms-txt.ts) lists the tools from /api/v2/tools; no API copy drifts."""
+        self.assertEqual(self.client.get("/llms.txt").status_code, 404)
 
     def test_openapi_documents_agent_tools(self):
         spec = self.client.get("/openapi.json").json()
@@ -148,8 +198,47 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(spec["openapi"][:2], "3.")
         self.assertIn("/api/v2/tools/{tool_name}", spec["paths"])
         self.assertIn("/api/v2/tools", spec["paths"])
-        self.assertIn("/llms.txt", spec["paths"])
+        self.assertIn("/.well-known/mcp/server.json", spec["paths"])
         self.assertIn("evidence envelope", spec["info"]["description"])
+
+    def test_openapi_names_close_knit_in_england_on_an_absolute_server(self):
+        with mock.patch.dict(os.environ, {"CLOSE_KNIT_PUBLIC_URL": "https://getcloseknit.example"}):
+            response = self.client.get("/openapi.json")
+        spec = response.json()
+
+        self.assertEqual(spec["info"]["title"], "Close Knit API")
+        self.assertIn("England, London in depth", spec["info"]["description"])
+        self.assertEqual(spec["servers"], [{"url": "https://getcloseknit.example", "description": "Close Knit"}])
+        self.assertIn("max-age", response.headers["cache-control"])
+
+    def test_openapi_leaves_internal_routes_out_and_the_contract_keeps_them(self):
+        paths = self.client.get("/openapi.json").json()["paths"]
+
+        for internal in ("/health", "/.well-known/mcp-registry-auth", "/.well-known/glama.json",
+                         "/api/v1/objections/confirm", "/api/v1/corrections", "/api/v1/extension-config",
+                         "/api/v1/listing-card", "/api/v1/listing-badges", "/api/v1/tiles/sales/{z}/{x}/{y}.pbf",
+                         "/api/v1/factors"):
+            self.assertNotIn(internal, paths)
+        self.assertIn("/api/v1/areas/{area_id}", paths)
+        contract = app_module.app.openapi()["paths"]
+        self.assertIn("/api/v1/listing-card", contract, "contracts/openapi.yaml keeps every route for the web's types")
+        self.assertEqual(contract["/api/v1/factors"]["x-status"], "web-fixture")
+        self.assertFalse(any(path.startswith("/llms") for path in contract))
+
+    def test_openapi_is_served_from_one_build_per_origin(self):
+        app_module._public_openapi.clear()
+        with mock.patch.object(app_module, "public_openapi", wraps=app_module.public_openapi) as build:
+            first = self.client.get("/openapi.json").content
+            second = self.client.get("/openapi.json").content
+
+        self.assertEqual(first, second)
+        self.assertEqual(build.call_count, 1)
+
+    def test_docs_page_reads_the_public_document(self):
+        response = self.client.get("/docs")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("/openapi.json", response.text)
 
 
 if __name__ == "__main__":

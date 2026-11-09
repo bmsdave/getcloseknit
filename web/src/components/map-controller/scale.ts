@@ -4,6 +4,7 @@
  */
 import type { ValuePack, MapDefinition } from "@/lib/contracts";
 import type { AreaBoxes } from "@/lib/area-boxes";
+import { isCategoricalLayer } from "@/lib/build-age";
 import { crimeCategories } from "@/lib/crime-filter";
 import { AUTO_SCALE, legendScaleDragging, legendScaleFor, legendScaleKey, rangePosition, setViewValues } from "@/lib/legend-range";
 import { displayMapValue, effectiveScaleMode, percentileStops, rescaledStops, type LegendScaleMode } from "@/lib/legend-scale";
@@ -57,7 +58,8 @@ export function scaleBounds(controller: MapController, level: string): Bbox {
 /** Whether the reader can set the layer's scale, the store's key and the scale set (lib/legend-range.ts). */
 export function ownScale(props: Pick<AreaMapProps, "metric" | "matchPack">, scaleMode: LegendScaleMode) {
   const key = legendScaleKey(props.metric.id, scaleMode);
-  const adjustable = !props.matchPack && !props.metric.bivariate && props.metric.id !== "personal-match";
+  const adjustable = !props.matchPack && !props.metric.bivariate && props.metric.id !== "personal-match"
+    && !isCategoricalLayer(props.metric.id);
   return { key, adjustable, scale: adjustable ? legendScaleFor(key) : AUTO_SCALE };
 }
 

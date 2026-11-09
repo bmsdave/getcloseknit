@@ -367,7 +367,7 @@
     {
       "type": "timeseries",
       "title": "Active people and sessions per day",
-      "description": "Distinct anonymous ids and visits (a visit ends after 30 idle minutes) per day.",
+      "description": "Distinct anonymous ids and visits (a visit ends after 30 idle minutes) per UTC day, from the daily counts kept for good: any range back to launch.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "close-knit-analytics"
@@ -388,7 +388,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "time_series",
-          "rawSql": "SELECT $__timeGroupAlias(occurred_at, 1d), count(DISTINCT visitor_id) AS \"people\", count(DISTINCT session_id) AS \"sessions\" FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY 1"
+          "rawSql": "SELECT day::timestamptz AS time, sum(visitors) AS \"people\", sum(sessions) AS \"sessions\" FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'all' AND channel = 'web' AND $__timeFilter(day) GROUP BY 1 ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -707,7 +707,7 @@
     {
       "type": "bargauge",
       "title": "Where people come from",
-      "description": "invite, a utm_source, or the referring site's name.",
+      "description": "First page of a visit: invite, a utm_source, the referring site's name, or direct (none of them).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "close-knit-analytics"
@@ -728,7 +728,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT coalesce(props->>'source', 'direct') AS source, count(DISTINCT visitor_id) AS people FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY people DESC LIMIT 10"
+          "rawSql": "SELECT coalesce(props->>'source', 'direct') AS source, count(DISTINCT visitor_id) AS people FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND (props->>'landing' = 'true' OR props ? 'source') AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY people DESC LIMIT 10"
         }
       ],
       "fieldConfig": {
@@ -810,7 +810,7 @@
     },
     {
       "type": "row",
-      "title": "What people look for",
+      "title": "Where people visit from",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -822,6 +822,267 @@
       "id": 20
     },
     {
+      "type": "geomap",
+      "title": "Countries (from the IP address)",
+      "description": "The server looks up the country of each page view's IP address in DB-IP's IP to Country Lite (IP Geolocation by DB-IP, https://db-ip.com, CC BY 4.0) and keeps only the country; only while CLOSE_KNIT_VISITOR_COUNTRY is on.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 16,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT props->>'country' AS country, count(DISTINCT coalesce(visitor_id::text, session_id)) AS people FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND props ? 'country' AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY people DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "view": {
+          "id": "coords",
+          "lat": 35,
+          "lon": 0,
+          "zoom": 1.4
+        },
+        "controls": {
+          "showZoom": true,
+          "mouseWheelZoom": true,
+          "showAttribution": true
+        },
+        "basemap": {
+          "type": "osm-standard",
+          "name": "OpenStreetMap"
+        },
+        "layers": [
+          {
+            "type": "markers",
+            "name": "People",
+            "tooltip": true,
+            "location": {
+              "mode": "lookup",
+              "lookup": "country",
+              "gazetteer": "public/gazetteer/countries.json"
+            },
+            "config": {
+              "showLegend": true,
+              "style": {
+                "size": {
+                  "field": "people",
+                  "fixed": 5,
+                  "min": 6,
+                  "max": 36
+                },
+                "color": {
+                  "fixed": "blue"
+                },
+                "opacity": 0.6,
+                "text": {
+                  "mode": "field",
+                  "field": "people",
+                  "fixed": ""
+                },
+                "textConfig": {
+                  "fontSize": 11,
+                  "textAlign": "center",
+                  "textBaseline": "middle"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "id": 21
+    },
+    {
+      "type": "table",
+      "title": "People by country",
+      "description": "unknown: before CLOSE_KNIT_VISITOR_COUNTRY was on, or a range DB-IP does not place.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 41,
+        "w": 8,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT coalesce(props->>'country', 'unknown') AS country, count(DISTINCT coalesce(visitor_id::text, session_id)) AS people, count(*) AS \"page views\" FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY people DESC LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 22
+    },
+    {
+      "type": "geomap",
+      "title": "UK regions (from the IP address)",
+      "description": "The server looks up the country of each page view's IP address in DB-IP's IP to Country Lite (IP Geolocation by DB-IP, https://db-ip.com, CC BY 4.0) and keeps only the country; only while CLOSE_KNIT_VISITOR_COUNTRY is on. The region comes from DB-IP's IP to City Lite: an IP address often places a phone or a VPN at its network's hub, so London reads high.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 16,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT r.region, r.lat, r.lng, count(DISTINCT e.person) AS people FROM (VALUES ('North East', 55.0, -1.9), ('North West', 54.0, -2.6), ('Yorkshire and The Humber', 53.95, -1.25), ('East Midlands', 52.95, -0.85), ('West Midlands', 52.5, -2.3), ('East of England', 52.2, 0.45), ('London', 51.5, -0.12), ('South East', 51.25, -0.7), ('South West', 50.9, -3.4), ('Wales', 52.3, -3.75), ('Scotland', 56.8, -4.2), ('Northern Ireland', 54.65, -6.7)) AS r(region, lat, lng) JOIN (SELECT props->>'region' AS region, coalesce(visitor_id::text, session_id) AS person FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND props->>'country' = 'GB' AND $__timeFilter(occurred_at)) e USING (region) GROUP BY 1, 2, 3 ORDER BY people DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "view": {
+          "id": "coords",
+          "lat": 54.3,
+          "lon": -2.5,
+          "zoom": 4.8
+        },
+        "controls": {
+          "showZoom": true,
+          "mouseWheelZoom": true,
+          "showAttribution": true
+        },
+        "basemap": {
+          "type": "osm-standard",
+          "name": "OpenStreetMap"
+        },
+        "layers": [
+          {
+            "type": "markers",
+            "name": "People",
+            "tooltip": true,
+            "location": {
+              "mode": "coords",
+              "latitude": "lat",
+              "longitude": "lng"
+            },
+            "config": {
+              "showLegend": true,
+              "style": {
+                "size": {
+                  "field": "people",
+                  "fixed": 5,
+                  "min": 6,
+                  "max": 36
+                },
+                "color": {
+                  "fixed": "blue"
+                },
+                "opacity": 0.6,
+                "text": {
+                  "mode": "field",
+                  "field": "people",
+                  "fixed": ""
+                },
+                "textConfig": {
+                  "fontSize": 11,
+                  "textAlign": "center",
+                  "textBaseline": "middle"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "id": 23
+    },
+    {
+      "type": "table",
+      "title": "People by UK region",
+      "description": "UK page views only. unknown: before regions were looked up, or a range DB-IP does not place.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 51,
+        "w": 8,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT coalesce(props->>'region', 'unknown') AS region, count(DISTINCT coalesce(visitor_id::text, session_id)) AS people, count(*) AS \"page views\" FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND props->>'country' = 'GB' AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY people DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 24
+    },
+    {
+      "type": "row",
+      "title": "What people look for",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 61,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 25
+    },
+    {
       "type": "table",
       "title": "Searches that found nothing",
       "description": "Words as typed; a postcode keeps its district; anything else with digits is not kept.",
@@ -831,7 +1092,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 62,
         "w": 8,
         "h": 9
       },
@@ -856,7 +1117,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 21
+      "id": 26
     },
     {
       "type": "table",
@@ -868,7 +1129,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 41,
+        "y": 62,
         "w": 8,
         "h": 4
       },
@@ -893,7 +1154,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 22
+      "id": 27
     },
     {
       "type": "table",
@@ -905,7 +1166,7 @@
       },
       "gridPos": {
         "x": 8,
-        "y": 45,
+        "y": 66,
         "w": 8,
         "h": 5
       },
@@ -930,7 +1191,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 23
+      "id": 28
     },
     {
       "type": "table",
@@ -942,7 +1203,7 @@
       },
       "gridPos": {
         "x": 16,
-        "y": 41,
+        "y": 62,
         "w": 8,
         "h": 9
       },
@@ -967,7 +1228,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 24
+      "id": 29
     },
     {
       "type": "row",
@@ -975,12 +1236,12 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 71,
         "w": 24,
         "h": 1
       },
       "panels": [],
-      "id": 25
+      "id": 30
     },
     {
       "type": "table",
@@ -992,7 +1253,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 51,
+        "y": 72,
         "w": 24,
         "h": 6
       },
@@ -1017,7 +1278,364 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 26
+      "id": 31
+    },
+    {
+      "type": "row",
+      "title": "Since launch: anonymous daily counts, kept for good",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 32
+    },
+    {
+      "type": "stat",
+      "title": "Page views",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 79,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(events) FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'event' AND name = 'page_view'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 33
+    },
+    {
+      "type": "stat",
+      "title": "Visits",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good. A visit is counted on each day it spans.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 79,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(sessions) FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'all' AND channel = 'web'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 34
+    },
+    {
+      "type": "stat",
+      "title": "Click-outs",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good. Portal links followed, site and Claude.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 79,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(events) FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'event' AND name = 'portal_click'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 35
+    },
+    {
+      "type": "stat",
+      "title": "Tool calls",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good. MCP and /api/v2/tools.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 79,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(events) FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'event' AND name = 'tool_call' AND channel IN ('mcp', 'api')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 36
+    },
+    {
+      "type": "stat",
+      "title": "Reviews",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 79,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(items) FROM feedback_daily WHERE traffic IN ($traffic) AND channel = 'web' AND kind = 'review'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 37
+    },
+    {
+      "type": "stat",
+      "title": "Average rating",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good. 1-5 stars.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 79,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT round(sum(rating * items)::numeric / nullif(sum(items), 0), 2) FROM feedback_daily WHERE traffic IN ($traffic) AND channel = 'web' AND kind = 'review'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 38
+    },
+    {
+      "type": "table",
+      "title": "Per month since launch",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good. People and conversations are distinct per day, then summed: someone back on three days counts three times.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 83,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT to_char(day, 'YYYY-MM') AS month, sum(visitors) FILTER (WHERE slice = 'all' AND channel = 'web') AS \"people (summed per day)\", sum(sessions) FILTER (WHERE slice = 'all' AND channel = 'web') AS visits, sum(events) FILTER (WHERE slice = 'event' AND name = 'page_view') AS \"page views\", sum(events) FILTER (WHERE slice = 'event' AND name = 'portal_click') AS \"click-outs\", sum(events) FILTER (WHERE slice = 'event' AND name = 'tool_call' AND channel IN ('mcp', 'api')) AS \"tool calls\", sum(sessions) FILTER (WHERE slice = 'event' AND name = 'tool_call' AND channel = 'mcp') AS \"conversations (summed per day)\" FROM usage_daily WHERE traffic IN ($traffic) AND slice IN ('all', 'event') GROUP BY 1 ORDER BY 1 DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 39
+    },
+    {
+      "type": "table",
+      "title": "Countries since launch",
+      "description": "Since launch, whatever the time picker says: anonymous daily counts kept for good. other = countries fewer than 3 people came from on a day.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 83,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT country, sum(visitors) AS \"people (summed per day)\", sum(events) AS \"page views\" FROM usage_daily WHERE traffic IN ($traffic) AND slice = 'country' GROUP BY 1 ORDER BY 2 DESC LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 40
     }
   ]
 }

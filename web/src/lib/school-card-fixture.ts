@@ -255,7 +255,7 @@ function secondaryCard(): SchoolCard {
       { measure: "ks4-attainment8", label: "Attainment 8", valueText: "61.5", value: 61.5, cohortSize: 198, percentile: 93, score10: 9.3, trend: { direction: "flat", deltaPoints: 3, fromYear: "2021/22" }, year: "2024/25", basis: "vs 494 London secondaries, cohort 30+", regionMedian: 50.15, missingReason: null, note: null },
       { measure: "ks4-em-grade5", label: "Grade 5+ English and maths", valueText: "71%", value: 71, cohortSize: 198, percentile: 89, score10: 8.9, trend: null, year: "2024/25", basis: "vs 494 London secondaries, cohort 30+", regionMedian: 51.75, missingReason: null, note: null },
       { measure: "ks4-ebacc-aps", label: "EBacc point score", valueText: "Not enough data", value: null, cohortSize: null, percentile: null, score10: null, trend: null, year: "2024/25", basis: "vs 494 London secondaries, cohort 30+", regionMedian: 4.56, missingReason: "No results published for 2024/25", note: null },
-      { measure: "ks4-progress8", label: "Progress 8", valueText: "+0.48", value: 0.48, cohortSize: 196, percentile: 84, score10: 8.4, trend: null, year: "2023/24", basis: "vs 490 London secondaries, cohort 30+", regionMedian: 0.32, missingReason: null, note: "Not published for 2024/25: Progress 8 returns with 2026/27 results" },
+      { measure: "ks4-progress8", label: "Progress 8", valueText: "+0.48", value: 0.48, cohortSize: 196, percentile: 84, score10: 8.4, trend: null, year: "2023/24", basis: "vs 490 London secondaries, cohort 30+", regionMedian: 0.32, missingReason: null, note: "Not published for 2024/25 or 2025/26: Progress 8 returns with 2026/27 results" },
       { measure: "ks5-alevel-aps", label: "A level points per entry", valueText: "40.1", value: 40.1, cohortSize: 124, percentile: 86, score10: 8.6, trend: null, year: "2024/25", basis: "vs 352 London secondaries, cohort 30+", regionMedian: 34.7, missingReason: null, note: null },
     ],
     topBadge: school.topBadge!,
@@ -338,7 +338,7 @@ function secondaryCard(): SchoolCard {
     ]),
     links: demoLinks("100002", "Islington", "secondary", null),
     missing: [
-      { measure: "ks4-progress8", reason: "Not published for 2024/25: Progress 8 returns with 2026/27 results" },
+      { measure: "ks4-progress8", reason: "Not published for 2024/25 or 2025/26: Progress 8 returns with 2026/27 results" },
     ],
     sources: SOURCES,
   };

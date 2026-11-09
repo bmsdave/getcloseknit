@@ -7,7 +7,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { HomePage } from "../src/components/home-page";
-import { LISTING_LINKS_NOTE, areaListingLinks, districtSoldPricesUrl, homeCardLinks, homeListingLinks, listingLinks, pricePaidSearchUrl } from "../src/lib/listing-links";
+import { LISTING_LINKS_NOTE, areaListingLinks, districtSoldPricesUrl, goHomeHref, homeCardLinks, homeListingLinks, listingLinks, pricePaidSearchUrl } from "../src/lib/listing-links";
+import { previewGoTarget } from "../src/lib/portal-zones";
 import { demoPropertyProfile } from "../src/lib/property-profile-fixture";
 
 // The API's home_search.home_listing_links builds the same links for Claude; both read this fixture.
@@ -33,11 +34,23 @@ test("the card's links come from the address postcode, else the property's addre
   const fromProperty = homeCardLinks(property, null);
   assert.deepEqual(fromAddress, fromProperty);
   assert.equal(fromAddress?.priceRecord, "https://landregistry.data.gov.uk/app/ppd/search?postcode=W5+1QT");
+  // Through /go with from=home (the page counts the click): /go rebuilds homeListingLinks from the postcode.
   assert.deepEqual(fromAddress?.portals.map(({ label, href }) => [label, href]), [
-    ["Rightmove", "https://www.rightmove.co.uk/house-prices/w5-1qt.html"],
-    ["Zoopla", "https://www.zoopla.co.uk/for-sale/property/w5/?q=W5%201QT"],
-    ["OnTheMarket", "https://www.onthemarket.com/for-sale/property/w5-1qt/"],
+    ["Rightmove", "/go/rightmove?kind=home&postcode=W5+1QT&from=home"],
+    ["Zoopla", "/go/zoopla?kind=home&postcode=W5+1QT&from=home"],
+    ["OnTheMarket", "/go/onthemarket?kind=home&postcode=W5+1QT&from=home"],
   ]);
+});
+
+test("a home's /go link opens the same portal page as the direct one, and nothing else", () => {
+  const direct = homeListingLinks("W5 1QT")!;
+  for (const portal of ["rightmove", "zoopla", "onthemarket"] as const) {
+    const href = goHomeHref(portal, "w5 1qt")!;
+    assert.equal(previewGoTarget(portal, new URL(href, "https://x.invalid").searchParams), direct[portal]);
+  }
+  assert.equal(goHomeHref("zoopla", "not a postcode"), null);
+  assert.equal(previewGoTarget("openrent", new URLSearchParams("kind=home&postcode=W5+1QT")), null);
+  assert.equal(previewGoTarget("zoopla", new URLSearchParams("kind=home&postcode=nope")), null);
 });
 
 test("a hidden home (the API returns nothing for it) or one without a postcode gets no links", () => {
@@ -68,7 +81,8 @@ test("the property page shows the same View listing photos section as the map ca
     assert.match(tag, /rel="noopener noreferrer"/);
   }
   const code = profile.postcode!;
-  assert.deepEqual(links.map((tag) => /href="([^"]+)"/.exec(tag)![1].replace(/&amp;/g, "&")), Object.values(homeListingLinks(code)!));
+  assert.deepEqual(links.map((tag) => /href="([^"]+)"/.exec(tag)![1].replace(/&amp;/g, "&")),
+    (["rightmove", "zoopla", "onthemarket"] as const).map((portal) => goHomeHref(portal, code)));
   assert.match(section, /Links to the portals; Close Knit doesn&#x27;t host listings\./);
   assert.doesNotMatch(section, /<img|£|m²|worth|Estimated/);
 });

@@ -53,6 +53,6 @@ test("the panel titles an area by its neighbourhood and postcode district only; 
   await expect(page.getByRole("button", { name: "About this area's official name" })).toHaveCount(0);
   // The full page names it once, in Sources.
   await openAreaPage(page);
-  await expect(page.getByTestId("area-page-title")).toHaveText("St James's · SW1A");
+  await expect(page.getByTestId("area-page-title")).toHaveText("St James's, SW1A: house prices, crime and schools");
   await expect(page.getByTestId("area-official-name")).toContainText("Westminster preview (E01000001)");
 });

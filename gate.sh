@@ -24,6 +24,19 @@ for arg in "$@"; do
 done
 step() { printf '\n== %s\n' "$1"; }
 
+playwright() { # args — the last lines when green; on failure every failed test (the summary from "N failed" on)
+    local log status=0
+    log="$(mktemp -t gate-playwright)"
+    (cd "$here/web" && npx playwright test "$@") >"$log" 2>&1 || status=$?
+    if [ "$status" = 0 ]; then
+        tail -3 "$log"
+    else
+        grep -qE '^ +[0-9]+ failed$' "$log" && awk '/^ +[0-9]+ failed$/ { found = 1 } found' "$log" || tail -30 "$log"
+        echo "gate: full Playwright output in $log"
+    fi
+    return "$status"
+}
+
 unit() { # dir — print the unittest summary lines only; fail on FAILED
     (cd "$1" && "$py" -m unittest discover -s tests 2>&1 | grep -E "^(Ran |OK|FAILED)")
 }
@@ -83,6 +96,8 @@ if [ "$fast" = 1 ]; then
 fi
 step "web build"
 (cd "$here/web" && npm run build >/dev/null && echo "web build ok")
+step "page weight"
+(cd "$here/web" && node scripts/page-weight.mjs)
 
 step "playwright desktop"
 # A stale test server on 4280 (left by an interrupted run) makes every project
@@ -90,15 +105,15 @@ step "playwright desktop"
 # set per project in web/playwright.config.ts (map specs fewer than DOM ones).
 stale="$(lsof -ti :4280 || true)"
 [ -z "$stale" ] || { echo "gate: killing stale test server on :4280 ($stale)"; kill $stale; sleep 1; }
-(cd "$here/web" && npx playwright test --project=desktop 2>&1 | tail -3)
+playwright --project=desktop
 if [ "$mobile" = 1 ]; then
     step "playwright mobile"
-    (cd "$here/web" && npx playwright test --project=mobile --grep-invert "layout sweep" 2>&1 | tail -3)
+    playwright --project=mobile --grep-invert "layout sweep"
     # Sitemap + journey routes x 320/768/1024/1440 x Day/Night: overflow,
     # menus on screen, CLS, console errors (e2e/layout-sweep.spec.ts, three shards, ~9 min).
     step "layout sweep"
     sweep_start=$SECONDS
-    (cd "$here/web" && npx playwright test e2e/layout-sweep.spec.ts --project=mobile 2>&1 | tail -3)
+    playwright e2e/layout-sweep.spec.ts --project=mobile
     echo "layout sweep took $((SECONDS - sweep_start))s"
 fi
 if [ "$smoke" = 1 ]; then

@@ -30,10 +30,10 @@ export function CopyField({ value, label, testId, multiline = false }: {
 }
 
 /** A page's one primary action when that action is a copy (DESIGN.md §7: primary fill and running stitch). */
-export function CopyButton({ value, label, icon, testId }: { value: string; label: string; icon: string; testId?: string }) {
+export function CopyButton({ value, label, icon, testId, control }: { value: string; label: string; icon: string; testId?: string; control?: string }) {
   const [copied, copy] = useCopy(value);
   return (
-    <button type="button" className="primary-action" onClick={copy} data-testid={testId}>
+    <button type="button" className="primary-action" onClick={copy} data-control={control} data-testid={testId}>
       <KnitIcon name={copied ? "check" : icon} colour="var(--on-primary)" className="copy-field__icon" />
       <span aria-live="polite">{copied ? "Copied" : label}</span>
     </button>

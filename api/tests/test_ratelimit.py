@@ -1,10 +1,11 @@
 """Rate limiting: layered token buckets per client and class, 429 with Retry-After, health exempt."""
 import asyncio
+import json
 import os
 import unittest
 from unittest import mock
 
-from area_api import ratelimit
+from area_api import crawler_ranges, ratelimit
 from area_api.ratelimit import (
     CRAWLER_LIMITS, DEFAULT_LIMITS, EXPENSIVE, MAX_SESSION_ID, RENDER_ID_TTL, TOOL_POLICY, Rate, RateLimiter, RecentIds, TokenBuckets,
     assistant_range, assistant_ranges_from_env, classify, classify_mcp, client_key, crawler_ranges_from_env, limits_from_env,
@@ -78,13 +79,13 @@ class SharedBucketTests(unittest.TestCase):
         self.assertTrue(workers[1].charge(minute).allowed, "the refill is shared too")
 
     def test_my_match_gets_the_whole_minute_across_workers(self):
-        # One person re-scoring My match (cost 10) gets 12 runs a minute whichever worker answers, not 4.
+        # One person re-scoring My match (cost 10) gets 30 runs a minute whichever worker answers, not 10.
         workers = [self.worker() for _ in range(3)]
         windows = [("default:198.51.100.7", rate) for rate in limits_from_env({}, shared=True)["default"]]
-        runs = [workers[index % 3].charge(windows, cost=10) for index in range(13)]
-        self.assertEqual([run.allowed for run in runs], [True] * 12 + [False])
-        self.assertEqual(runs[0].limit, 120)
-        self.assertEqual(runs[0].remaining, 110)
+        runs = [workers[index % 3].charge(windows, cost=10) for index in range(31)]
+        self.assertEqual([run.allowed for run in runs], [True] * 30 + [False])
+        self.assertEqual(runs[0].limit, 300)
+        self.assertEqual(runs[0].remaining, 290)
 
     def test_a_refusal_takes_nothing_from_any_window(self):
         store = self.worker()
@@ -162,20 +163,27 @@ class BucketTests(unittest.TestCase):
     def test_env_classes_and_legacy_minute_rates(self):
         limits = limits_from_env({})
         self.assertEqual(set(limits), set(DEFAULT_LIMITS) | set(CRAWLER_LIMITS))
-        self.assertEqual(limits["hizoom"], (Rate(200, 60), Rate(600, 3600), Rate(1000, 86400)))
+        self.assertEqual(limits["hizoom"], (Rate(300, 60), Rate(1200, 3600), Rate(6000, 86400)))
         legacy = limits_from_env({"CLOSE_KNIT_RATE_LIMIT": "90/minute", "CLOSE_KNIT_TILE_RATE_LIMIT": "300/minute"})
-        self.assertEqual(legacy["default"], (Rate(90, 60), Rate(2000, 3600), Rate(10000, 86400)))
+        self.assertEqual(legacy["default"], (Rate(90, 60), Rate(3000, 3600), Rate(15000, 86400)))
         self.assertEqual(legacy["bulk"], (Rate(300, 60), Rate(6000, 3600)))
         explicit = limits_from_env({"CLOSE_KNIT_RATE_LIMIT": "90/minute", "CLOSE_KNIT_RATE_DEFAULT": "10/minute"})
         self.assertEqual(explicit["default"], (Rate(10, 60),), "the class variable wins over the legacy one")
+
+    def test_a_persons_day_is_five_full_hours(self):
+        limits = limits_from_env({})
+        for name in ("default", "render", "detail", "hizoom"):
+            hour, day = limits[name][-2:]
+            self.assertEqual((hour.period_seconds, day.period_seconds), (3600, 86400), name)
+            self.assertEqual(day.requests, 5 * hour.requests, name)
 
     def test_per_worker_buckets_split_long_allowances_except_renders(self):
         # Without the shared store (CLOSE_KNIT_RATE_STORE=memory): hours and days split, rounded up; a minute
         # stays whole, since one person's burst lands on one worker.
         split = limits_from_env({"WEB_CONCURRENCY": "3"})
-        self.assertEqual(split["hizoom"], (Rate(200, 60), Rate(200, 3600), Rate(334, 86400)))
+        self.assertEqual(split["hizoom"], (Rate(300, 60), Rate(400, 3600), Rate(2000, 86400)))
         self.assertEqual(split["report"], (Rate(5, 60), Rate(7, 86400)))
-        self.assertEqual(split["default"][0], Rate(120, 60))
+        self.assertEqual(split["default"][0], Rate(300, 60))
         self.assertEqual(split["render"], limits_from_env({})["render"], "each worker a render reaches charges it")
         # The shared store holds one set of buckets for every worker: each allowance is the configured one.
         self.assertEqual(limits_from_env({"WEB_CONCURRENCY": "3"}, shared=True), limits_from_env({}))
@@ -279,6 +287,20 @@ class BucketTests(unittest.TestCase):
         self.assertEqual(classify_mcp(b"not json"), ("default", 1))
         self.assertIsNone(classify_mcp(b'[{"jsonrpc":"2.0","id":1,"method":"tools/list"}]'))
 
+    def test_get_reading_per_home_data_is_detail_per_id(self):
+        def call(arguments):
+            return json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": "get", "arguments": arguments}}).encode()
+        with mock.patch.dict(os.environ, {"CLOSE_KNIT_MCP_DATA": "1"}):
+            self.assertEqual(classify_mcp(call({"ids": ["uk:lsoa:E01000001", "pc:E17 4PP"]})), ("default", 1))
+            self.assertEqual(classify_mcp(call({"ids": ["uprn:1", "UPRN:2", "uk:lsoa:E01000001"]})), ("detail", 2))
+            self.assertEqual(classify_mcp(call({"ids": ["E17 4PP", "uk:lsoa:E01000001"], "sections": "all"})),
+                             ("detail", 2))
+            self.assertEqual(classify_mcp(call({"ids": ["pc:E17 4PP"], "sections": ["homes"]})), ("detail", 1))
+            self.assertEqual(classify_mcp(call({"ids": ["uk:lsoa:E01000001"], "select": ["recent-sales.sales"]})),
+                             ("detail", 1))
+            self.assertEqual(classify_mcp(call({"ids": "uprn:1"})), ("default", 1))  # the tool refuses it
+
     def test_client_key_honours_forwarded_for_only_when_trusted(self):
         forwarded = scope("10.0.0.1", "203.0.113.5, 10.0.0.1")
         self.assertEqual(client_key(forwarded, trust_proxy=False), "10.0.0.1")
@@ -332,7 +354,7 @@ class RenderClassTests(unittest.TestCase):
         self.assertIsNone(render_id(render_scope(), b""), "an empty key is no key")
         self.assertIsNone(render_id(render_scope(render=None), KEY.encode()), "no render id")
         self.assertIsNone(render_id(render_scope(render="a b"), KEY.encode()), "a malformed render id")
-        self.assertEqual(limits_from_env({})["render"], (Rate(30, 60), Rate(600, 3600), Rate(3000, 86400)))
+        self.assertEqual(limits_from_env({})["render"], (Rate(200, 60), Rate(1200, 3600), Rate(6000, 86400)))
         self.assertEqual(limits_from_env({"CLOSE_KNIT_RATE_RENDER": "5/minute"})["render"], (Rate(5, 60),))
 
     def test_one_charge_per_render_id(self):
@@ -466,6 +488,62 @@ GOOGLEBOT_ADDRESS = "66.249.66.1"
 BINGBOT_ADDRESS = "157.55.39.10"
 
 
+def team_scope(address, key=None, user=None):
+    headers = [(b"x-forwarded-for", address.encode())]
+    if key is not None:
+        headers.append((b"x-close-knit-team-key", key.encode()))
+    if user is not None:
+        headers.append((b"x-close-knit-team-user", user.encode()))
+    return {"type": "http", "method": "POST", "path": "/mcp", "client": ("10.0.0.2", 1234), "headers": headers}
+
+
+class TeamRunTests(unittest.TestCase):
+    """Persona runs call production for many users from one laptop: each named run gets one person's budgets."""
+
+    def limiter(self, key=b"k" * 32):
+        limits = {**limits_from_env({}), "default": (Rate(2, 60),)}
+        return RateLimiter(limits=limits, trust_proxy=True, buckets=TokenBuckets(clock=FakeClock()), team_key=key)
+
+    def test_two_named_runs_from_one_address_do_not_share_a_bucket(self):
+        limiter = self.limiter()
+        for user in ("ck-landlord", "ck-relocator"):
+            for _ in range(2):
+                self.assertTrue(limiter.charge(team_scope("203.0.113.5", "k" * 32, user), ("default", 1)).allowed)
+            self.assertFalse(limiter.charge(team_scope("203.0.113.5", "k" * 32, user), ("default", 1)).allowed,
+                             "a run still gets one person's budget")
+
+    def test_the_page_cache_warm_up_has_no_budget_but_only_with_the_key(self):
+        limiter = self.limiter()
+        for _ in range(50):
+            self.assertTrue(limiter.charge(team_scope("203.0.113.5", "k" * 32, "ck-warm"), ("render", 1)).allowed)
+        for _ in range(2):
+            self.assertTrue(limiter.charge(team_scope("203.0.113.6", "wrong", "ck-warm"), ("default", 1)).allowed)
+        self.assertFalse(limiter.charge(team_scope("203.0.113.6", "wrong", "ck-warm"), ("default", 1)).allowed)
+
+    def test_a_wrong_key_no_name_or_no_configured_key_keeps_the_address_bucket(self):
+        for limiter, sent, user in ((self.limiter(), "wrong", "ck-a"), (self.limiter(), "k" * 32, None),
+                                    (self.limiter(key=None), "k" * 32, "ck-a")):
+            for _ in range(2):
+                self.assertTrue(limiter.charge(team_scope("203.0.113.5", sent, user), ("default", 1)).allowed)
+            self.assertFalse(limiter.charge(team_scope("203.0.113.5"), ("default", 1)).allowed, (sent, user))
+
+    def test_the_key_comes_from_the_environment(self):
+        with mock.patch.dict(os.environ, {"CLOSE_KNIT_TEAM_KEY": " secret "}):
+            self.assertEqual(RateLimiter.from_env().team_key, b"secret")
+        with mock.patch.dict(os.environ, {"CLOSE_KNIT_TEAM_KEY": ""}):
+            self.assertIsNone(RateLimiter.from_env().team_key)
+
+
+class QueryPageCostTests(unittest.TestCase):
+    def test_later_query_pages_cost_less_than_the_first(self):
+        self.assertEqual(ratelimit.tool_policy("query", {"level": "lad"}), ratelimit.QUERY_FIRST_PAGE)
+        self.assertEqual(ratelimit.tool_policy("query", {"level": "lad", "page": 1}), ratelimit.QUERY_FIRST_PAGE)
+        self.assertEqual(ratelimit.tool_policy("query", {"level": "lad", "page": 2}), ratelimit.QUERY_NEXT_PAGE)
+        self.assertEqual(ratelimit.tool_policy("query", {"page": True}), ratelimit.QUERY_FIRST_PAGE)
+        self.assertLess(ratelimit.QUERY_NEXT_PAGE[1], ratelimit.QUERY_FIRST_PAGE[1])
+        self.assertLess(ratelimit.QUERY_FIRST_PAGE[1], EXPENSIVE[1])
+
+
 class CrawlerClassTests(unittest.TestCase):
     """Googlebot and Bingbot, by their published ranges, crawl on the crawler class; people and other bots stay limited."""
 
@@ -481,23 +559,32 @@ class CrawlerClassTests(unittest.TestCase):
         self.assertIsNone(assistant_range("203.0.113.5", ranges))
         self.assertIsNone(assistant_range(CLAUDE_EGRESS, ranges), "an assistant is not a crawler")
         self.assertEqual(crawler_ranges_from_env({"CLOSE_KNIT_CRAWLER_RANGES": "none"}), ())
-        self.assertEqual(limits_from_env({})["crawler"], (Rate(1200, 60), Rate(30000, 3600), Rate(300000, 86400)))
+        self.assertEqual(limits_from_env({})["crawler"], (Rate(1200, 60),), "a capacity ceiling, no hour or day caps")
+
+    def test_ai_search_and_assistant_fetchers_crawl_on_the_class_but_training_crawlers_do_not(self):
+        ranges = crawler_ranges_from_env({})
+        searchbot = next(p for p in crawler_ranges.OAI_SEARCHBOT if ":" not in p)
+        for label, address in (("OAI-SearchBot", searchbot.split("/")[0]), ("ChatGPT-User", "104.208.184.193"),
+                               ("PerplexityBot", "107.20.236.150"), ("Perplexity-User", "18.97.43.80")):
+            self.assertIsNotNone(assistant_range(address, ranges), label)
+        self.assertIsNone(assistant_range("132.196.86.1", ranges), "GPTBot trains models: a person's budgets")
+        self.assertIsNone(assistant_range("4.227.36.1", ranges), "a prefix OpenAI lists for GPTBot too stays out")
 
     def test_a_crawl_of_every_sitemap_is_never_refused_while_a_person_is(self):
         limiter = self.limiter()
         # 1,140 sitemaps in a minute: each reads the API once or twice on the default class.
         crawled = [limiter.charge(scope("10.0.0.2", GOOGLEBOT_ADDRESS), ("default", 1)).allowed for _ in range(1140)]
         self.assertTrue(all(crawled), crawled.count(False))
-        person = [limiter.charge(scope("10.0.0.2", "203.0.113.5"), ("default", 1)).allowed for _ in range(200)]
-        self.assertEqual(person.count(True), 120, "a person keeps 120/minute")
+        person = [limiter.charge(scope("10.0.0.2", "203.0.113.5"), ("default", 1)).allowed for _ in range(400)]
+        self.assertEqual(person.count(True), 300, "a person keeps 300/minute")
 
-    def test_page_renders_of_a_crawler_are_not_refused_at_a_persons_30_a_minute(self):
+    def test_page_renders_of_a_crawler_are_not_refused_at_a_persons_200_a_minute(self):
         limiter = self.limiter()
         for index in range(300):
             render = f"render-{index:06d}"
             self.assertTrue(limiter.charge_render(render_scope(render=render, address=BINGBOT_ADDRESS), render).allowed, index)
-        refused = [limiter.charge_render(render_scope(render=f"person-{i:06d}"), f"person-{i:06d}").allowed for i in range(40)]
-        self.assertEqual(refused.count(True), 30)
+        refused = [limiter.charge_render(render_scope(render=f"person-{i:06d}"), f"person-{i:06d}").allowed for i in range(260)]
+        self.assertEqual(refused.count(True), 200)
 
     def test_a_crawler_still_has_a_ceiling_and_keeps_report_and_download_limits(self):
         limiter = self.limiter()
@@ -506,11 +593,268 @@ class CrawlerClassTests(unittest.TestCase):
         self.assertEqual(sum(limiter.charge(googlebot, ("report", 1)).allowed for _ in range(10)), 5)
         self.assertEqual(sum(limiter.charge(googlebot, ("download", 1)).allowed for _ in range(5)), 2)
 
-    def test_a_crawler_user_agent_from_another_address_is_a_person(self):
+    def test_a_crawler_user_agent_from_another_address_is_an_unknown_bot(self):
         limiter = self.limiter()
-        fake = {**scope("10.0.0.2", "198.51.100.7"), "headers": [(b"x-forwarded-for", b"198.51.100.7"),
-                                                              (b"user-agent", b"Googlebot/2.1")]}
-        self.assertEqual(sum(limiter.charge(fake, ("default", 1)).allowed for _ in range(200)), 120)
+        fake = agent_scope("198.51.100.7", "Googlebot/2.1")
+        self.assertEqual(sum(limiter.charge(fake, ("default", 1)).allowed for _ in range(200)), 60,
+                         "not a person's 300/minute: the bot class's 60/minute for the name")
+
+
+AMAZONBOT = ("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Amazonbot/0.1; "
+             "+https://developer.amazon.com/support/amazonbot) Chrome/119.0.6045.214 Safari/537.36")
+CLAUDE_SEARCHBOT = ("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; "
+                    "+Claude-SearchBot@anthropic.com)")
+
+
+def agent_scope(address, agent, headers=()):
+    return {"client": ("10.0.0.2", 1234),
+            "headers": [(b"x-forwarded-for", address.encode()), (b"user-agent", agent.encode()), *headers]}
+
+
+def render_agent_scope(address, agent, render="render-0001"):
+    """A page render's read: the web server's own user agent, the visitor's in X-Close-Knit-Agent."""
+    request = render_scope(render=render, address=address)
+    request["headers"] += [(b"user-agent", b"node"), (b"x-close-knit-agent", agent.encode())]
+    return request
+
+
+class BotBudgetTests(unittest.TestCase):
+    """A bot is charged to its name's bucket as well as its address: a crawl spread over many addresses
+    (Amazonbot: 433 AWS addresses, each under a person's budget) still has one ceiling."""
+
+    def limiter(self, **kwargs):
+        limits = {**limits_from_env({}), "bot": (Rate(5, 60),)}
+        return RateLimiter(limits=limits, trust_proxy=True, buckets=TokenBuckets(clock=FakeClock()),
+                           internal_key=KEY.encode(), crawler_ranges=crawler_ranges_from_env({}),
+                           assistant_ranges=assistant_ranges_from_env({}), **kwargs)
+
+    def test_a_bot_is_named_by_its_product_token_and_browsers_and_phones_are_not_bots(self):
+        for agent, name in ((AMAZONBOT, "amazonbot"), (CLAUDE_SEARCHBOT, "claude-searchbot"),
+                            ("Mozilla/5.0 (compatible; QlyzeBot/1.0; +https://app.qlyze.io/bot)", "qlyzebot"),
+                            ("Mozilla/5.0 (compatible; DataForSeoBot/1.0; +https://dataforseo.com/dataforseo-bot)",
+                             "dataforseobot"),
+                            ("Googlebot-Image/1.0", "googlebot-image"),
+                            ("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "googlebot"),
+                            ("Sogou web spider/4.0(+http://www.sogou.com/docs/help/webmasters.htm#07)", "spider"),
+                            ("Mozilla/5.0 (compatible; Yahoo! Slurp; http://help.yahoo.com/help/us/ysearch/slurp)", "slurp"),
+                            ("ia-crawler/2.0", "ia-crawler")):
+            self.assertEqual(ratelimit.bot_name(agent), name, agent)
+        for agent in ("", "node", "python-requests/2.32.3", "curl/8.7.1", "ck-crawler-check/1.0",
+                      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                      "Version/18.0 Mobile/15E148 Safari/604.1",
+                      "Mozilla/5.0 (Linux; Android 10; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) "
+                      "Chrome/120.0.0.0 Mobile Safari/537.36",
+                      "Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) "
+                      "Chrome/141.0.0.0 Mobile Safari/537.36",
+                      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
+                      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; "
+                      "+Claude-User@anthropic.com)"):
+            self.assertIsNone(ratelimit.bot_name(agent), agent)
+        self.assertEqual(len(ratelimit.bot_name("x" * 200 + "bot")), ratelimit.MAX_BOT_NAME)
+
+    def test_a_bot_on_many_addresses_shares_one_bucket(self):
+        limiter = self.limiter()
+        allowed = [limiter.charge(agent_scope(f"52.70.{i // 250}.{i % 250}", AMAZONBOT), ("default", 1)).allowed
+                   for i in range(433)]
+        self.assertEqual(sum(allowed), 5)
+        refused = limiter.charge(agent_scope("52.71.0.1", AMAZONBOT), ("default", 1))
+        self.assertFalse(refused.allowed)
+        self.assertGreater(refused.wait, 0, "a Retry-After like any 429")
+        self.assertTrue(limiter.charge(scope("10.0.0.2", "52.71.0.1"), ("default", 1)).allowed,
+                        "a person on one of those addresses keeps their own budget")
+
+    def test_page_renders_pass_the_visitors_agent_under_the_internal_key(self):
+        limiter = self.limiter()
+        renders = [limiter.charge_render(render_agent_scope(f"52.70.0.{i}", AMAZONBOT, f"render-{i:06d}"),
+                                         f"render-{i:06d}").allowed for i in range(20)]
+        self.assertEqual(sum(renders), 5, "renders from 20 addresses share the bot's bucket")
+        forged = [limiter.charge(agent_scope(f"52.70.1.{i}", "Mozilla/5.0 Firefox/133.0", (
+            (b"x-close-knit-internal", b"wrong"), (b"x-close-knit-agent", AMAZONBOT.encode()))), ("default", 1)).allowed
+            for i in range(20)]
+        self.assertEqual(sum(forged), 20, "without the key X-Close-Knit-Agent is ignored")
+
+    def test_search_crawlers_assistants_and_team_runs_are_not_slowed_by_it(self):
+        team_key = b"t" * 32
+        limiter = self.limiter(team_key=team_key)
+        cases = {
+            "Googlebot in Google's ranges": agent_scope(GOOGLEBOT_ADDRESS, "Googlebot/2.1"),
+            "a bot in an assistant range": agent_scope(CLAUDE_EGRESS, "SomeAssistantBot/1.0"),
+            "a team run": agent_scope("203.0.113.5", "ck-sitemap-bot/1.0",
+                                      ((b"x-close-knit-team-key", team_key), (b"x-close-knit-team-user", b"ck-check"))),
+            "a team run whose agent names a bot": agent_scope("203.0.113.6", "SitemapBot/1.0",
+                                      ((b"x-close-knit-team-key", team_key), (b"x-close-knit-team-user", b"ck-check"))),
+        }
+        for label, request in cases.items():
+            self.assertEqual(sum(limiter.charge(request, ("default", 1)).allowed for _ in range(10)), 10, label)
+
+    def test_the_budget_is_configurable_and_well_below_an_amazonbot_day(self):
+        limits = limits_from_env({})
+        self.assertEqual(limits["bot"], (Rate(60, 60), Rate(1000, 3600), Rate(6000, 86400)))
+        self.assertLess(limits["bot"][-1].requests, 24000 / 2)
+        self.assertEqual(limits_from_env({"CLOSE_KNIT_RATE_BOT": "10/minute"})["bot"], (Rate(10, 60),))
+
+
+CLAUDE_USER = ("Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; "
+               "+Claude-User@anthropic.com)")
+CLAUDEBOT = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)"
+
+
+class VerifiedAgentTests(unittest.TestCase):
+    """Anthropic's list does not say which bot uses which address: Claude-SearchBot and Claude-User are verified by
+    token AND address (crawler_ranges.VERIFIED_AGENTS); the token from anywhere else is a bot on its name's bucket."""
+
+    def limiter(self, env=None):
+        limits = {**limits_from_env({}), "bot": (Rate(5, 60),)}
+        return RateLimiter(limits=limits, trust_proxy=True, buckets=TokenBuckets(clock=FakeClock()),
+                           internal_key=KEY.encode(), verified_agents=ratelimit.verified_agents_from_env(env or {}))
+
+    def test_verified_claude_searchbot_and_claude_user_render_at_the_crawler_class(self):
+        for agent, address in ((CLAUDE_SEARCHBOT, "216.73.216.40"), (CLAUDE_SEARCHBOT, "216.73.219.40"),
+                               (CLAUDE_SEARCHBOT, "34.162.230.222"), (CLAUDE_USER, "160.79.106.12"),
+                               (CLAUDE_USER, "216.73.217.40")):
+            limiter = self.limiter()
+            renders = [limiter.charge_render(render_agent_scope(address, agent, f"render-{i:06d}"),
+                                             f"render-{i:06d}").allowed for i in range(300)]
+            self.assertTrue(all(renders), (agent, renders.count(False)))
+
+    def test_claudebot_stays_a_training_crawler_on_a_bots_budget(self):
+        limiter = self.limiter()
+        self.assertEqual(sum(limiter.charge(agent_scope(f"216.73.216.{i}", CLAUDEBOT), ("default", 1)).allowed
+                             for i in range(50)), 5, "its address is on Anthropic's list, its token is on none")
+
+    def test_spoofers_of_the_tokens_share_one_bucket_per_name(self):
+        # Seen in our log: both tokens from 5.83.201.x (IPXO hosting).
+        for agent in (CLAUDE_SEARCHBOT, CLAUDE_USER):
+            limiter = self.limiter()
+            allowed = [limiter.charge(agent_scope(f"5.83.201.{i}", agent), ("default", 1)).allowed for i in range(50)]
+            self.assertEqual(sum(allowed), 5, agent)
+        limiter = self.limiter()
+        self.assertEqual(sum(limiter.charge(agent_scope("160.79.106.12", CLAUDE_SEARCHBOT), ("default", 1)).allowed
+                             for _ in range(50)), 5, "Anthropic's connector block is Claude-User's, not the crawler's")
+        limiter = self.limiter()
+        self.assertEqual(sum(limiter.charge(agent_scope("216.73.220.1", CLAUDE_SEARCHBOT), ("default", 1)).allowed
+                             for _ in range(50)), 5, "the AWS neighbours of Anthropic's /22 are not Anthropic's")
+
+    def test_the_blocks_are_configurable(self):
+        self.assertEqual(ratelimit.verified_agents_from_env({}), {
+            "claude-searchbot": parse_ranges(",".join(crawler_ranges.ANTHROPIC_BOTS)),
+            "claude-user": parse_ranges(",".join((*crawler_ranges.ANTHROPIC_BOTS, "160.79.104.0/21")))})
+        off = self.limiter({"CLOSE_KNIT_CLAUDE_SEARCHBOT_RANGES": "none"})
+        self.assertEqual(sum(off.charge(agent_scope("216.73.216.40", CLAUDE_SEARCHBOT), ("default", 1)).allowed
+                             for _ in range(50)), 5, "none: a bot again")
+        moved = ratelimit.verified_agents_from_env({"CLOSE_KNIT_CLAUDE_USER_RANGES": "198.51.100.0/24"})
+        self.assertEqual(moved["claude-user"], parse_ranges("198.51.100.0/24"))
+        with mock.patch.dict(os.environ, {"CLOSE_KNIT_CLAUDE_USER_RANGES": "none"}):
+            self.assertEqual(RateLimiter.from_env().verified_agents["claude-user"], ())
+
+
+class VerifiedCrawlerCeilingTests(unittest.TestCase):
+    """Verified good bots have no per-person limits: a minute ceiling for capacity, no hour or day windows."""
+
+    def test_googlebot_crawls_all_day_at_the_minute_ceiling(self):
+        clock = FakeClock()
+        limiter = RateLimiter(limits=limits_from_env({}), trust_proxy=True, buckets=TokenBuckets(clock=clock),
+                              crawler_ranges=crawler_ranges_from_env({}))
+        googlebot = agent_scope(GOOGLEBOT_ADDRESS, "Googlebot/2.1")
+        allowed = 0
+        for _ in range(24 * 6):  # 1,000 reads every 10 minutes for a day: 144,000
+            allowed += sum(limiter.charge(googlebot, ("render", 1)).allowed for _ in range(1000))
+            clock.now += 600
+        self.assertEqual(allowed, 144_000)
+        self.assertEqual(sum(limiter.charge(googlebot, ("default", 1)).allowed for _ in range(1300)), 1200,
+                         "a capacity ceiling a minute")
+
+
+class CrawlerClassIsForPageReadsTests(unittest.TestCase):
+    """The crawler class covers page and API reads, never MCP or the tools: a Claude.ai connector's MCP calls come
+    from Claude-User's verified block, and each session keeps the assistant per-session caps."""
+
+    def limiter(self):
+        return RateLimiter(limits=limits_from_env({}), trust_proxy=True, buckets=TokenBuckets(clock=FakeClock()),
+                           assistant_ranges=assistant_ranges_from_env({}), crawler_ranges=crawler_ranges_from_env({}),
+                           verified_agents=ratelimit.verified_agents_from_env({}))
+
+    def test_a_claude_user_mcp_session_keeps_the_detail_session_caps(self):
+        limiter = self.limiter()
+        call = mcp_scope("160.79.106.20", "abc")
+        call["headers"].append((b"user-agent", CLAUDE_USER.encode()))
+        self.assertEqual(sum(limiter.charge(call, ("detail", 1)).allowed for _ in range(100)), 60)
+
+    def test_a_crawler_range_calling_the_tools_keeps_a_persons_caps(self):
+        limiter = self.limiter()
+        call = {**agent_scope(GOOGLEBOT_ADDRESS, "Googlebot/2.1"), "path": "/api/v2/tools/get_home_prices"}
+        self.assertEqual(sum(limiter.charge(call, ("detail", 1)).allowed for _ in range(100)), 60)
+        page = {**agent_scope(GOOGLEBOT_ADDRESS, "Googlebot/2.1"), "path": "/api/v1/properties/1"}
+        self.assertEqual(sum(limiter.charge(page, ("detail", 1)).allowed for _ in range(100)), 100, "its page reads")
+
+
+class PersonSessionTests(unittest.TestCase):
+    """A person opens about 20 home, area and school pages within a few minutes, and a few hundred a day, without a
+    page that did not load: a page render is one charge of each budget (RENDER_DETAIL_COST in detail)."""
+
+    PAGES = {
+        # A page's server render: (path, class and cost as classify gives them).
+        "property": ["/api/v1/properties/100023336956/profile", "/api/v1/properties/100023336956",
+                     "/api/v1/areas/uk%3Alsoa%3AE01000001/recent-sales", "/api/v1/metrics", "/api/v1/deployment",
+                     *[f"/api/v1/areas/uk%3Alsoa%3AE01000001/section-{n}" for n in range(20)]],
+        "area": ["/api/v1/areas/uk%3Alsoa%3AE01000001/recent-sales", "/api/v1/metrics",
+                 *[f"/api/v1/areas/uk%3Alsoa%3AE01000001/section-{n}" for n in range(25)]],
+        "school": ["/api/v1/schools/100001", "/api/v1/metrics", "/api/v1/deployment"],
+    }
+    # What the browser reads after a home's page opens (no render id: the person's own budgets).
+    BROWSER = {"property": ["/api/v1/addresses/100023336956/nearby-sales", "/api/v1/metrics"], "area": [], "school": []}
+
+    def setUp(self):
+        self.clock = FakeClock()
+        self.limiter = RateLimiter(limits=limits_from_env({}), trust_proxy=True, buckets=TokenBuckets(clock=self.clock),
+                                   internal_key=KEY.encode())
+        self.views = 0
+
+    def view(self, kind):
+        """Open one page; whether every read of it answered."""
+        self.views += 1
+        render = f"render-{self.views:06d}"
+        ok = True
+        for path in self.PAGES[kind]:
+            request = {**render_scope(render=render), "path": path}
+            policy = classify(path)
+            charge = (self.limiter.charge_render_detail(request, render, policy) if policy[0] == "detail"
+                      else self.limiter.charge_render(request, render))
+            ok &= charge.allowed
+        for path in self.BROWSER[kind]:
+            ok &= self.limiter.charge({**scope("10.0.0.2", "203.0.113.5"), "path": path}, classify(path)).allowed
+        return ok
+
+    def test_twenty_homes_areas_and_schools_in_three_minutes(self):
+        kinds = ["property"] * 14 + ["area"] * 3 + ["school"] * 3
+        failed = []
+        for index, kind in enumerate(kinds):
+            if not self.view(kind):
+                failed.append((index, kind))
+            self.clock.now += 9
+        self.assertEqual(failed, [])
+
+    def test_a_few_hundred_pages_a_day(self):
+        failed = 0
+        for index in range(400):  # 400 pages over 10 hours, most of them homes
+            failed += not self.view(("property", "property", "area", "school")[index % 4])
+            self.clock.now += 90
+        self.assertEqual(failed, 0)
+
+    def test_a_scraper_on_one_address_still_meets_an_hour_cap(self):
+        allowed = 0
+        for _ in range(3000):
+            allowed += self.view("property")
+            self.clock.now += 2
+        self.assertLess(allowed, 1500, "the detail hour cap holds per address")
+
+    def test_a_browser_on_one_address_reads_at_most_about_a_persons_day_of_homes(self):
+        self.BROWSER = {"property": []}  # its render alone
+        allowed = 0
+        for _ in range(24 * 1200):  # a home's page every 3 s for a day
+            allowed += self.view("property")
+            self.clock.now += 3
+        self.assertLessEqual(allowed, 3000, "1,500 home pages a day, and a day's allowance at the start")
 
 
 class QueryGuardTests(unittest.TestCase):
@@ -564,6 +908,15 @@ class RateLimitHttpTests(unittest.TestCase):
         self.assertNotEqual(first.status_code, 429)
         self.assertEqual(first.headers["x-ratelimit-remaining"], "5")
         self.assertEqual(self.client.post("/api/v2/tools/find_areas", json={}).status_code, 429)
+
+    def test_rest_get_of_homes_drains_the_detail_class(self):
+        self.limiter.limits = {**self.limiter.limits, "default": (Rate(100, 60.0),), "detail": (Rate(3, 60.0),)}
+        homes = self.client.post("/api/v2/tools/get", json={"ids": ["uprn:1", "uprn:2"]})
+        self.assertEqual(homes.headers["x-ratelimit-remaining"], "1")
+        self.assertEqual(self.client.post("/api/v2/tools/get", json={"ids": ["uprn:1", "uprn:2"]}).status_code, 429)
+        area = self.client.post("/api/v2/tools/get", json={"ids": ["uk:lsoa:E01000001"]})
+        self.assertNotEqual(area.status_code, 429, "an area summary stays in default")
+        self.assertEqual(area.headers["x-ratelimit-limit"], "100")
 
     def test_mcp_batch_is_400_and_oversized_body_413(self):
         batch = [{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}] * 2
@@ -676,34 +1029,36 @@ class RenderHttpTests(unittest.TestCase):
         for index in range(6):
             responses = self.render(f"render-{index:04d}")
             self.assertNotIn(429, [response.status_code for response in responses], f"render {index + 1}")
-        self.assertEqual(responses[-1].headers["x-ratelimit-limit"], "30")
-        self.assertEqual(responses[-1].headers["x-ratelimit-remaining"], "24", "6 of 30 pages a minute")
+        self.assertEqual(responses[-1].headers["x-ratelimit-limit"], "200")
+        self.assertEqual(responses[-1].headers["x-ratelimit-remaining"], "194", "6 of 200 pages a minute")
         plain = self.client.get("/api/v1/metrics", headers={"x-forwarded-for": "203.0.113.5"})
-        self.assertEqual(plain.headers["x-ratelimit-remaining"], "119", "the viewer's own budget is untouched")
+        self.assertEqual(plain.headers["x-ratelimit-remaining"], "299", "the viewer's own budget is untouched")
 
     def test_without_a_valid_key_each_read_is_charged_as_before(self):
         for key in ("wrong" * 13, None):
             self.limiter.buckets = ratelimit.TokenBuckets(clock=FakeClock())
-            statuses = [response.status_code for index in range(6) for response in self.render(f"render-{index:04d}", key)]
-            self.assertEqual(statuses.index(429), 120, f"key={key!r}: the default 120/minute, read by read")
+            statuses = [response.status_code for index in range(14) for response in self.render(f"render-{index:04d}", key)]
+            self.assertEqual(statuses.index(429), 300, f"key={key!r}: the default 300/minute, read by read")
 
     def test_the_header_means_nothing_when_the_key_is_unset(self):
         self.limiter.internal_key = None
-        statuses = [response.status_code for index in range(6) for response in self.render(f"render-{index:04d}")]
+        statuses = [response.status_code for index in range(14) for response in self.render(f"render-{index:04d}")]
         self.assertIn(429, statuses)
 
-    def test_detail_reads_keep_their_class_inside_a_render(self):
-        self.limiter.limits = {**self.limiter.limits, "detail": (Rate(1, 60.0),)}
+    def test_detail_reads_keep_their_class_inside_a_render_at_one_charge_a_render(self):
+        self.limiter.limits = {**self.limiter.limits, "detail": (Rate(ratelimit.RENDER_DETAIL_COST, 60.0),)}
         headers = {"x-forwarded-for": "203.0.113.5", "x-close-knit-render": "render-0001", "x-close-knit-internal": KEY}
         statuses = [self.client.get(path, headers=headers).status_code
                     for path in (f"{AREA}/recent-sales", "/api/v1/properties/100023336956")]
-        self.assertNotEqual(statuses[0], 429)
-        self.assertEqual(statuses[1], 429, "another home in the same render pays its own detail cost")
+        self.assertNotIn(429, statuses, "one page view is one charge, whatever homes it reads")
+        other = {**headers, "x-close-knit-render": "render-0002"}
+        self.assertEqual(self.client.get(f"{AREA}/recent-sales", headers=other).status_code, 429,
+                         "the next render pays the detail class again")
 
     def test_a_render_reading_one_detail_path_twice_pays_once(self):
         # v4 Task 27: /property's metadata and page both read the home's profile (cost 5 each); charging
         # both left the next view a 429, which the page turned into an HTTP 500 (React #441).
-        self.limiter.limits = {**self.limiter.limits, "detail": (Rate(5, 60.0),)}
+        self.limiter.limits = {**self.limiter.limits, "detail": (Rate(ratelimit.RENDER_DETAIL_COST, 60.0),)}
         headers = {"x-forwarded-for": "203.0.113.5", "x-close-knit-render": "render-0001", "x-close-knit-internal": KEY}
         path = "/api/v1/properties/100023336956/profile"
         statuses = [self.client.get(path, headers=headers).status_code for _ in range(3)]

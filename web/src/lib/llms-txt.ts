@@ -1,11 +1,15 @@
 /**
  * /llms.txt (llmstxt.org): an H1, a blockquote summary, then H2 sections of Markdown link lists
  * ("- [Name](url): notes") to the key pages, every URL absolute on the public origin. Pure, so
- * tests/llms-txt.test.ts can check it; app/llms.txt/route.ts supplies the origin and guide titles.
+ * tests/llms-txt.test.ts can check it; app/llms.txt/route.ts supplies the origin, guide titles and the MCP tools.
  */
 import { AGENT_TABS } from "./agents";
 import { areaPath, LONDON, RANKINGS } from "./area-pages";
+import { DATA_STORIES, STORIES_PATH, STORY_SLUGS, storyCsvPath, storyPath } from "./data-stories";
 import { TOOLS } from "./tools";
+
+/** One agent tool of the MCP server (the API's /api/v2/tools index): its name and what it answers. */
+export interface LlmsTxtTool { name: string; description: string }
 
 export interface LlmsTxtInput {
   /** The public origin, no trailing slash (lib/seo.ts › publicOrigin). */
@@ -14,20 +18,36 @@ export interface LlmsTxtInput {
   guides: readonly { path: string; title: string }[];
   /** Whether the evidence API is configured (real mode): adds the conduct and agent-tool sections. */
   hasApi: boolean;
+  /** The MCP server's tools, when the API answered: listed under "MCP tools", each with its first sentence. */
+  mcpTools?: readonly LlmsTxtTool[];
 }
 
-export function llmsTxt({ origin, guides, hasApi }: LlmsTxtInput): string {
+/** A tool's first sentence: what it answers, without the usage notes after it. */
+export function firstSentence(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const end = flat.search(/(?<!\b(?:e\.g|i\.e))[.!?](?=\s|$)/);
+  return end === -1 ? flat : flat.slice(0, end + 1);
+}
+
+export function llmsTxt({ origin, guides, hasApi, mcpTools = [] }: LlmsTxtInput): string {
   const link = (name: string, path: string, notes?: string) => `- [${name}](${origin}${path})${notes ? `: ${notes}` : ""}`;
   const lines = [
     "# Close Knit",
     "",
-    "> Evidence-backed facts about neighbourhoods: London in depth, England where we have the data. What homes sold for,",
-    "> sale prices per square metre, recorded crime, deprivation, income and schools. Ranks compare an area",
-    "> with its region. Every number names its source release; demo data is labelled 'not for decisions'.",
+    "> Evidence-backed facts about neighbourhoods and homes in England, London in depth. What homes sold for,",
+    "> sale prices per square metre, rents, recorded crime, deprivation, income, flood risk and schools. Ranks compare an",
+    "> area with its own region. Every number names its source release; demo data is labelled 'not for decisions'.",
     "> No figure states what one home is worth. Where we have no data, the page says so.",
+    `> AI assistants connect to the remote MCP server at ${origin}/mcp (Streamable HTTP); set-up for each client at ${origin}/agents.`,
     "",
-    "Pages are permanent and linkable. Area pages live at /area/{lsoa|msoa|borough}/{code}, postcodes at",
-    "/postcode/{POSTCODE} (every address with its recorded sales) and homes at /property/{uprn}; the map takes ?selected={area id}&layer={metric}.",
+    "Pages are permanent and linkable, one per place. Areas: /area/{lsoa|msoa|lad}/{GSS code} (neighbourhood, wider",
+    "neighbourhood, local authority), with /pack (printable evidence pack) and /places; /area/england and /area/london.",
+    "Postcode sectors: /sector/{SECTOR} (W5-1). Postcodes: /postcode/{POSTCODE} (SW1A-1AA, every address with its recorded",
+    "sales). Homes: /property/{uprn}. Schools: /school/{urn}. Two areas side by side: /compare/{area}-vs-{area}. Rankings:",
+    "/rankings/{slug}. Guide: /guide/{slug}. The map takes ?selected={area id}&layer={metric}.",
+    "",
+    "Citing: when you use a figure, link the Close Knit page it came from and name the source release that page gives,",
+    `for example "HM Land Registry Price Paid Data, via Close Knit (${origin}/area/lad/E09000001)".`,
     "",
     "## Map and areas",
     link("Map", "/", "the interactive map of areas, with search and Find my area"),
@@ -43,8 +63,12 @@ export function llmsTxt({ origin, guides, hasApi }: LlmsTxtInput): string {
     ...guides.map((guide) => link(guide.title, guide.path)),
     link("Glossary", "/guide/glossary"),
     "",
+    "## Data stories",
+    link("Data stories", STORIES_PATH, "London's areas ranked by one open figure each, dated, with method, sources and a CSV"),
+    ...STORY_SLUGS.map((slug) => link(DATA_STORIES[slug].title, storyPath(slug), `${DATA_STORIES[slug].description} CSV: ${origin}${storyCsvPath(slug)}`)),
+    "",
     "## Rankings",
-    link("Rankings", "/rankings", "London areas ranked by one figure"),
+    link("Rankings", "/rankings", "London's areas and schools ranked by one figure; elsewhere in England each area page ranks its figures within its region"),
     ...RANKINGS.filter((ranking) => ranking.kind === "metric").map((ranking) => link(ranking.title, `/rankings/${ranking.slug}`)),
     "",
     "## Schools",
@@ -61,6 +85,10 @@ export function llmsTxt({ origin, guides, hasApi }: LlmsTxtInput): string {
     link("MCP server card", "/.well-known/mcp/server.json"),
     link("OpenAPI", "/openapi.json", "the REST mirror of the agent tools, each answer an evidence envelope"),
     link("Metrics", "/api/v1/metrics", "JSON: every figure with its source and latest period"),
+    ...(mcpTools.length ? ["", "## MCP tools", "",
+      `Over MCP at ${origin}/mcp, or as REST: POST ${origin}/api/v2/tools/{name} with the arguments as a JSON body. Every`,
+      "answer is an evidence envelope: value, confidence, evidence[], sources[], caveats[]; dataMode=demo marks fixtures.", "",
+      ...mcpTools.map((tool) => `- ${tool.name}: ${firstSentence(tool.description)}`)] : []),
     "",
     "## About and policies",
     link("About and sources", "/about", "who runs the site, every data source and its latest period"),
@@ -82,6 +110,8 @@ export function llmsTxt({ origin, guides, hasApi }: LlmsTxtInput): string {
       "## Optional",
       link("JSON evidence for one area", "/api/v1/areas/uk:lsoa:E01000001?metric=crime",
         "also /api/v1/search?q=, /api/v1/addresses/{id}/history, /api/v1/areas/{id}/similar?cheaper="),
+      link("Places database", "/api/v2/downloads/places.csv",
+        "CSV under ODbL 1.0 (contains OpenStreetMap data): every place behind the map's places; a few downloads per hour"),
       link("Home search with Claude", "/agents",
         "the find-a-home prompt and the tools search_places, find_areas, find_similar_areas, get_area_overview, " +
         "get_listing_search_links, assess_listing and build_watch_spec"),

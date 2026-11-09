@@ -14,6 +14,9 @@ from dataclasses import dataclass, field
 KS2_YEARS = ("2015/16", "2016/17", "2017/18", "2018/19", "2022/23", "2023/24", "2024/25")
 KS4_YEARS = ("2015/16", "2016/17", "2017/18", "2018/19", "2021/22", "2022/23", "2023/24", "2024/25")
 KS5_YEARS = KS4_YEARS
+# KS4 years after Compare school performance closed, from explore-education-statistics' school-level data set
+# (etl_ks4_schools.py), in the performance tables' column names: Attainment 8, grade 5+/4+ English and maths, cohort.
+KS4_EES_YEARS = ("2025/26",)
 # School census files exist from 2010/11 (2005/06-2009/10 answer 404); 2019/20 was not published.
 CENSUS_YEARS = ("2010/11", "2011/12", "2012/13", "2013/14", "2014/15", "2015/16", "2016/17", "2017/18",
                 "2018/19", "2020/21", "2021/22", "2022/23", "2023/24", "2024/25")
@@ -40,7 +43,7 @@ def _every(years: tuple[str, ...], column: str) -> dict[str, str]:
 
 
 KS2_COHORT = _every(KS2_YEARS, "TELIG")      # published eligible pupil number
-KS4_COHORT = _every(KS4_YEARS, "TPUP")       # pupils at the end of key stage 4
+KS4_COHORT = _every(KS4_YEARS + KS4_EES_YEARS, "TPUP")       # pupils at the end of key stage 4
 ALEVEL_COHORT = _every(KS5_YEARS, "TALLPUP_ALEV_1618")  # students entered for an AS or A level
 
 MEASURES: tuple[Measure, ...] = (
@@ -65,15 +68,15 @@ MEASURES: tuple[Measure, ...] = (
             _every(KS2_YEARS[:5], "MATPROG"), KS2_COHORT),
     # Attainment 8 moved to 9-1 grade points in 2016/17: 2015/16 scores are on the old scale.
     Measure("ks4-attainment8", "Attainment 8", "secondary", "score", "KS4",
-            _every(KS4_YEARS, "ATT8SCR"), KS4_COHORT),
+            _every(KS4_YEARS + KS4_EES_YEARS, "ATT8SCR"), KS4_COHORT),
     # P8MEA is 'NA' for every school in 2024/25 (no KS2 2020 baseline): not published.
     Measure("ks4-progress8", "Progress 8", "secondary", "progress", "KS4",
             _every(KS4_YEARS[:-1], "P8MEA"), KS4_COHORT),
     # 2015/16 has only the old A*-C measures.
     Measure("ks4-em-grade5", "Grade 5+ in English and maths (%)", "secondary", "percent", "KS4",
-            _every(KS4_YEARS[1:], "PTL2BASICS_95"), KS4_COHORT),
+            _every(KS4_YEARS[1:] + KS4_EES_YEARS, "PTL2BASICS_95"), KS4_COHORT),
     Measure("ks4-em-grade4", "Grade 4+ in English and maths (%)", "secondary", "percent", "KS4",
-            _every(KS4_YEARS[1:], "PTL2BASICS_94"), KS4_COHORT),
+            _every(KS4_YEARS[1:] + KS4_EES_YEARS, "PTL2BASICS_94"), KS4_COHORT),
     Measure("ks4-ebacc-aps", "EBacc average point score", "secondary", "score", "KS4",
             _every(KS4_YEARS[2:], "EBACCAPS"), KS4_COHORT),
     Measure("ks5-alevel-aps", "A level average point score per entry", "sixth-form", "score", "KS5",

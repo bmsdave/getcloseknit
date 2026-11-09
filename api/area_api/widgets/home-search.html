@@ -234,18 +234,71 @@ function shortlist(envelope) {
     ? `Areas like ${esc(areaName(value.like))}${value.like.borough ? " (" + esc(value.like.borough) + ")" : ""}${value.cheaper ? ", cheaper" : ""}`
     : `${areas.length} areas for ${value.market === "rent" ? "renting" : "buying"} · ${value.bedrooms} bed · up to ${gbp(value.maxBudget)}${value.market === "rent" ? "/month" : ""}`;
   const links = value.briefUrl ? `<a class="small" href="${esc(value.briefUrl)}"><b>Open in Close Knit</b></a>` : "";
-  // A place's factor id is "place:<id>"; its label is in the search profile.
-  const placeLabels = Object.fromEntries(((value.profile || {}).places || []).map((place) => [place.id, place.label]));
+  // A place's factor id is "place:<id>"; its label is in the search profile's place criteria.
+  const profile = value.profile || {};
+  const placeLabels = Object.fromEntries([...(profile.places || []), ...(profile.criteria || []).filter((item) => item.kind === "place")]
+    .map((place) => [place.id, place.label]));
   return `<div class="row spread head"><h2>${title}</h2>${links}</div>
+    ${similar ? "" : levelLists(value, placeLabels)}
     ${mapCard(areas)}
     <div class="cards">${areas.map((area) => areaCard(area, similar, placeLabels)).join("")}</div>`;
+}
+
+// find_areas big to small: short names for the fact keys (value.defs says what each one counts).
+const FACT_SHORT = { pt: "price trend", stw: "station walk", cr: "crime", dis: "disorder", rc: "road collisions",
+  sch: "good primaries", gp: "GP walk", shop: "supermarket", nz: "noise", fl: "flood", no2: "NO2", gc: "green",
+  hs: "houses", lh: "leasehold", epc: "EPC A–C", bb: "gigabit", pop: "refusals", ct: "council tax band", rent: "rent",
+  yld: "yield", dep: "IMD decile" };
+
+/** The lists above the cards (value.levels, standouts, nearby): one row per group with "N of M fit", its price
+ * range toned by band and 3–5 facts from factOrder; a row's button asks for that group's areas. */
+function levelLists(value, placeLabels) {
+  const lists = (value.levels || []).filter((level) => level.items && level.items.length);
+  const standouts = value.standouts || [];
+  if (!lists.length && !standouts.length) return "";
+  const line = (item) => factLine(item.f || {}, value.factOrder || [], value.defs || {}, placeLabels);
+  const price = (item) => {
+    const range = Array.isArray(item.price) ? item.price : item.price != null ? [item.price, item.price] : null;
+    if (!range) return "";
+    const tone = Array.isArray(item.band) ? (item.band[0] ? "within" : "stretch") : item.band || "";
+    return `<span class="chip ${esc(tone)}">${range[0] === range[1] ? gbp(range[0]) : gbp(range[0]) + "–" + gbp(range[1])}</span>`;
+  };
+  const where = (item) => [item.near ? "around " + item.near : "", item.outcode || "", item.lad || ""].filter(Boolean).join(" · ");
+  const row = (item, ask) => `<div class="card">
+    <div class="row spread"><div><h3>${esc(item.name)}</h3><div class="muted small">${esc(where(item))}</div></div>
+      <div class="row"><span class="muted small">${item.fits != null ? `${item.fits} of ${item.total} fit` : ""}</span>${price(item)}
+        <button data-say="${esc(ask)}">Areas here</button></div></div>
+    ${line(item)}</div>`;
+  const blocks = lists.map((level) => `<h4>${esc(level.label)}</h4>
+    <div class="cards">${level.items.map((item) => row(item, `Show me areas in ${item.name}${item.outcode ? " (" + item.outcode + ")" : ""}.`)).join("")}</div>`);
+  if (standouts.length) blocks.push(`<h4>Also worth a look</h4>
+    <div class="cards">${standouts.map((item) => row(item, `Tell me more about ${item.name} (${item.id}).`)).join("")}</div>`);
+  const nearby = value.nearby
+    ? `<div class="muted small">Just outside: ${esc(value.nearby.name)}, ${value.nearby.fits} of ${value.nearby.total} fit.</div>` : "";
+  return `<div class="levels">${blocks.join("")}${nearby}</div>`;
+}
+
+/** The first 5 factOrder keys an item has: value, rating out of 10 and the scope's reference (defs[key].ref). */
+function factLine(f, order, defs, placeLabels) {
+  const keys = order.filter((key) => f[key]).slice(0, 5);
+  if (!keys.length) return "";
+  return `<div class="facts">${keys.map((key) => {
+    const [value, rating] = f[key];
+    const def = defs[key] || {};
+    const tone = typeof rating !== "number" ? "" : rating >= 8 ? "good" : rating >= 5 ? "ok" : "weak";
+    const label = FACT_SHORT[key] || placeLabels[key] || key.replace(/-/g, " ");
+    const unit = def.unit === "%" ? "%" : def.unit === "min" ? " min" : "";
+    const ref = def.ref != null ? ` (${def.ref}${unit})` : "";
+    return `<span class="fact ${tone}">${esc(label)} <b>${esc(String(value))}${unit}</b>${typeof rating === "number" ? ` ${rating}/10` : ""}${esc(ref)}</span>`;
+  }).join("")}</div>`;
 }
 
 function areaCard(area, similar, placeLabels) {
   const id = cardId(area);
   const name = areaName(area);
   const label = `${name}${area.borough ? ", " + area.borough : ""} (${area.geographyId})`;
-  const headline = similar ? `${Math.round(area.similarity)}% similar` : `score ${area.score}`;
+  const headline = similar ? `${Math.round(area.similarity)}% similar`
+    : area.standing != null ? `standing ${Math.round(area.standing)}${area.meets ? " · meets " + area.meets : ""}` : `score ${area.score}`;
   const price = area.estimatedPrice != null
     ? `<span class="chip ${esc(area.budgetFit)}">~${gbp(area.estimatedPrice)} · ${FIT_LABEL[area.budgetFit] || ""}</span>`
     : `<span class="chip">price level unknown</span>`;
@@ -269,18 +322,24 @@ function areaCard(area, similar, placeLabels) {
   </div>`;
 }
 
-/** One line of text per area: each factor's value, its dot coloured by how well it meets the ask. */
+/** One line of text per area: each factor's value, its dot coloured by how well it meets the ask.
+ * The budget is left out: the price chip already says it. */
 function facts(factors, placeLabels) {
-  if (!factors.length) return "";
-  return `<div class="facts">${factors.map((factor) => {
-    const tone = factor.utility == null ? "" : factor.utility >= 75 ? "good" : factor.utility >= 50 ? "ok" : "weak";
+  const shown = factors.filter((factor) => factor.factorId !== "affordability");
+  if (!shown.length) return "";
+  return `<div class="facts">${shown.map((factor) => {
+    // find_areas sends fit (0-1); find_similar_areas sends utility (0-100).
+    const fit = factor.fit != null ? factor.fit * 100 : factor.utility;
+    const tone = fit == null ? "" : fit >= 75 ? "good" : fit >= 50 ? "ok" : "weak";
     return `<span class="fact ${tone}">${esc(factLabel(factor.factorId, placeLabels))} <b>${esc(shortValue(factor))}</b></span>`;
   }).join("")}</div>`;
 }
 
 function factLabel(factorId, placeLabels) {
-  if (FACT_LABEL[factorId]) return FACT_LABEL[factorId];
-  const place = factorId.startsWith("place:") ? factorId.slice(6) : factorId;
+  // A priority or map layer asked for as a range has the id "range:<layer>".
+  const layer = factorId.startsWith("range:") ? factorId.slice(6) : factorId;
+  if (FACT_LABEL[layer]) return FACT_LABEL[layer];
+  const place = layer.startsWith("place:") ? layer.slice(6) : layer;
   if (placeLabels[place]) return placeLabels[place];
   const words = place.replace(/-/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -482,7 +541,7 @@ function overviewBody(area) {
     ["Leasehold sales", pct(market.leaseholdShareOfSales), ""],
   ].filter(Boolean);
   const schools = ((area.schools || {}).nearest || []).slice(0, 3).map((school) =>
-    `<li>${esc(school.name)} <span class="muted small">· ${esc(school.phase)} · ${Math.round(school.distanceMetres)} m · ${esc(school.latestInspection || "no inspection")}</span></li>`).join("");
+    `<li>${esc(school.name)} <span class="muted small">· ${esc(school.phase)} · ${Math.round(school.distanceMetres)} m · ${esc(school.latestInspection || (school.standingInspection || {}).grade || "no inspection")}</span></li>`).join("");
   const links = area.links || {};
   return `<div class="grid">${stats.map(([label, value, sub]) =>
       `<div class="stat"><span class="muted small">${esc(label)}</span><b>${esc(value)}</b>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div>`).join("")}</div>

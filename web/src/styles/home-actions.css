@@ -54,7 +54,8 @@
 .watch-alert__fields label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: var(--fs-2xs, .75rem); font-weight: 700; }
 .watch-alert__fields .knit-field { width: 100%; min-width: 0; }
 .watch-alert__market { display: flex; gap: 6px; }
-.watch-alert__market .chip-button { min-height: 44px; }
+/* Buy | Rent are pills, wide enough that the chosen one's running stitch reads as a pill, not a cramped circle. */
+.watch-alert__market .chip-button { min-height: 44px; min-width: 72px; padding: 0 18px; font-size: var(--fs-sm, .875rem); }
 .watch-alert__links { margin: 10px 0 4px; font-weight: 700; }
 .watch-alert__links > span:first-child { color: var(--muted); font-weight: 600; }
 .watch-alert__links a { display: inline-flex; align-items: center; gap: 3px; min-height: 44px; text-underline-offset: 3px; }

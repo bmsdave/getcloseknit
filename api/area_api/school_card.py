@@ -82,7 +82,7 @@ KPI_LABELS = {
 }
 # Measures with no figure for recent years, by publisher decision: said, never imputed.
 UNPUBLISHED = {
-    "ks4-progress8": "Not published for 2024/25: Progress 8 returns with 2026/27 results",
+    "ks4-progress8": "Not published for 2024/25 or 2025/26: Progress 8 returns with 2026/27 results",
     "ks2-reading-progress": "Not published for 2023/24 or 2024/25",
     "ks2-writing-progress": "Not published for 2023/24 or 2024/25",
     "ks2-maths-progress": "Not published for 2023/24 or 2024/25",
@@ -403,7 +403,7 @@ def compare(phase: str, borough: str | None, rows: list[Mapping[str, Any]], pool
 # --- Inspection gate ---
 
 def _safeguarding(judgements: Mapping[str, Any]) -> Any:
-    return next((v for k, v in judgements.items() if k.lower().startswith("safeguarding")), None)
+    return next((v for k, v in judgements.items() if "safeguarding" in k.lower()), None)
 
 
 def inspection_gate(inspections: list[Mapping[str, Any]]) -> dict:
@@ -819,6 +819,10 @@ def improve_points(text: str | None) -> int | None:
     return sum(1 for block in re.split(r"[\n•]+", text) if block.strip())
 
 
+SAFEGUARDING_NOT_HELD = ("Not in our data: the Ofsted file we load holds no safeguarding outcome for this inspection. "
+                         "That is a gap in the file, not a concern about the school: the report says.")
+
+
 def inspection_counts(urn: str, inspections: list[Mapping[str, Any]]) -> dict | None:
     """Counts from the latest inspection that graded anything (newest first); None when none did."""
     for inspection in inspections:
@@ -836,8 +840,10 @@ def inspection_counts(urn: str, inspections: list[Mapping[str, Any]]) -> dict | 
         if not grades:
             continue
         kind = "report-card" if report_card else "legacy"
+        safeguarding = _safeguarding(judgements)
         return {"framework": kind, "graded": len(grades), "strengths": len(strong), "weaknesses": len(weak),
-                "strengthAreas": strong, "weaknessAreas": weak, "safeguarding": _safeguarding(judgements),
+                "strengthAreas": strong, "weaknessAreas": weak, "safeguarding": safeguarding,
+                "safeguardingNote": None if safeguarding else SAFEGUARDING_NOT_HELD,
                 "improvePoints": improve_points(inspection.get("improveText")),
                 "inspectionDate": inspection.get("startDate"), "publicationDate": inspection.get("publicationDate"),
                 "reportUrl": inspection.get("reportUrl"), "inspectedUrn": inspection.get("inspectedUrn"),

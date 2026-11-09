@@ -13,6 +13,8 @@ import { NextRequest } from "next/server";
 
 import * as areaRoute from "@/app/api/v1/areas/[id]/route";
 import * as civicRoute from "@/app/api/v1/areas/[id]/civic/route";
+import * as buildAgeRoute from "@/app/api/v1/areas/[id]/build-age/route";
+import * as planningTrendsRoute from "@/app/api/v1/areas/[id]/planning-trends/route";
 import * as councilTaxRoute from "@/app/api/v1/areas/[id]/council-tax/route";
 import * as floodRoute from "@/app/api/v1/areas/[id]/flood/route";
 import * as futureTransportRoute from "@/app/api/v1/areas/[id]/future-transport/route";
@@ -59,11 +61,11 @@ type RootHandler = (request: NextRequest) => Promise<Response>;
 
 /** /api/v1/areas/{id}[/part] → its route handler ("" is the area itself); every BATCH_PART has one. */
 export const AREA_ROUTES: Record<BatchPart, AreaHandler> = {
-  "": areaRoute.GET, civic: civicRoute.GET, "council-tax": councilTaxRoute.GET, flood: floodRoute.GET,
+  "": areaRoute.GET, "build-age": buildAgeRoute.GET, civic: civicRoute.GET, "council-tax": councilTaxRoute.GET, flood: floodRoute.GET,
   "future-transport": futureTransportRoute.GET, health: healthRoute.GET, hmo: hmoRoute.GET, home: homeRoute.GET, hpi: hpiRoute.GET,
   kids: kidsRoute.GET, layers: layersRoute.GET, location: locationRoute.GET, market: marketRoute.GET, "market-by-type": marketByTypeRoute.GET,
   mobile: mobileRoute.GET, nature: natureRoute.GET, noise: noiseRoute.GET, ownership: ownershipRoute.GET, people: peopleRoute.GET,
-  pipeline: pipelineRoute.GET, places: placesRoute.GET, profile: profileRoute.GET, "recent-sales": recentSalesRoute.GET,
+  pipeline: pipelineRoute.GET, "planning-trends": planningTrendsRoute.GET, places: placesRoute.GET, profile: profileRoute.GET, "recent-sales": recentSalesRoute.GET,
   "rent-trend": rentTrendRoute.GET, rents: rentsRoute.GET, safety: safetyRoute.GET, schools: schoolsRoute.GET as AreaHandler,
   "short-lets": shortLetsRoute.GET, standouts: standoutsRoute.GET,
 };
@@ -111,10 +113,10 @@ function trimFoodHygiene(payload: unknown): unknown {
   return body && typeof body === "object" && "summary" in body ? { summary: body.summary } : payload;
 }
 
-/** The headers of one render's in-process reads: its id (one page view for the API) and the viewer's address. */
+/** The headers of one render's in-process reads: its id (one page view for the API), the viewer's address and agent. */
 function renderReadHeaders(render: string, requestHeaders: Headers): Headers {
   const forwarded = new Headers(renderHeaders(render));
-  for (const name of ["x-forwarded-for", "x-real-ip"]) {
+  for (const name of ["x-forwarded-for", "x-real-ip", "user-agent"]) {
     const value = requestHeaders.get(name);
     if (value) forwarded.set(name, value);
   }

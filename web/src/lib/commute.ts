@@ -1,4 +1,5 @@
 import type { PlacePreference, PreferenceProfile } from "@/lib/contracts";
+import type { PlaceFlight } from "@/lib/flights";
 import { searchItems } from "@/lib/match-search";
 
 /** area-commute.v1: door-to-door minutes from one area to the household's pinned places. */
@@ -8,12 +9,22 @@ export interface PlaceCommute {
   placeId: string;
   label: string;
   hub: { id: string; name: string; walkFromHubMinutes: number; location?: [number, number] } | null;
-  /** minutes null: over the routing matrix's cap (capped, capMinutes) or the place is outside London (reason). */
-  modes: Partial<Record<CommuteMode, { minutes: number | null; range: [number, number] | null; capped?: boolean; capMinutes?: number }>>;
+  /** minutes null: over the two-hour cap (capped, capMinutes) or the place is outside London (reason). */
+  modes: Partial<Record<CommuteMode, {
+    minutes: number | null; range: [number, number] | null; capped?: boolean; capMinutes?: number;
+    /** timetable (TfL), routed (London streets) or approximate (straight-line estimates). */
+    confidence?: "timetable" | "routed" | "approximate";
+  }>>;
+  /** Google Maps' own route from the area's routing point in the place's mode: its time, leaving now, never ours. */
+  googleMapsUrl?: string | null;
+  /** Its Maps Embed API frame, loaded on a click; null unless CLOSE_KNIT_GOOGLE_ROUTE_EMBED is on with a key. */
+  googleEmbedUrl?: string | null;
   /** No commute hub near the place: the straight-line minutes My match scores it with, not a route. */
   estimate?: boolean;
-  /** The pin is outside Greater London, which the routing covers: no minutes. */
-  reason?: "outside-london" | "outside-coverage";
+  /** The pin is outside Greater London, which the routing covers: no minutes; a Flights to place may add its own. */
+  reason?: "outside-london" | "outside-coverage" | "no-direct-route" | "over-cap";
+  /** A Flights to place: the quickest airport with the route, every such airport, the door-to-destination line. */
+  flight?: PlaceFlight;
   /** A kind of place with nothing found: how far around the area was searched. */
   searchedRadiusM?: number;
   /** Typical transit routes from the area's neighbourhood (MSOA centre), fastest first. */
@@ -51,6 +62,14 @@ const MODE_WORDS: Record<CommuteMode, string> = {
 /** Only pinned places are routed; categories ("nearest park") stay local estimates. */
 export function routablePlaces(places: readonly PlacePreference[] | undefined): PlacePreference[] {
   return (places ?? []).filter((place) => place.target.kind === "point");
+}
+
+/** My match's card: Google's route for the #1 pinned place only (no panel), once this area's commute is in. */
+export function topGoogleRoute(profile: PreferenceProfile, commute: AreaCommute | null | undefined): { placeId: string; url: string } | null {
+  const routable = new Set(routablePlaces(profile.places).map((place) => place.id));
+  const top = placesByPriority(profile).find((place) => routable.has(place.id));
+  const url = top ? commute?.places.find((entry) => entry.placeId === top.id)?.googleMapsUrl : null;
+  return top && url ? { placeId: top.id, url } : null;
 }
 
 /**

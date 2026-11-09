@@ -21,7 +21,7 @@ export function SchoolSearch({ filters }: { filters: SchoolFilters }) {
         placeholder="Search a school" autoComplete="off" enterKeyHint="search" />
       {filters.borough && <input type="hidden" name="borough" value={filters.borough.slug} />}
       {text !== "on" && <input type="hidden" name="schools" value={text} />}
-      <button type="submit" className="primary-action schools-search__go">Search</button>
+      <button type="submit" data-control="school.search" className="primary-action schools-search__go">Search</button>
     </form>
   );
 }
@@ -33,7 +33,7 @@ export function SchoolFilterChips({ filters }: { filters: SchoolFilters }) {
       <SchoolChipRows filter={filters.school} rows={HUB_CHIP_ROWS} href={(school) => schoolsHref(filters, { school })} />
       {text !== "on" && (
         <p className="schools-hub__map">
-          <Link href={`/?schools=${text}`} data-testid="schools-on-map">On the map ↗</Link>
+          <Link href={`/?schools=${text}`} data-control="school.on-map" data-testid="schools-on-map">On the map ↗</Link>
         </p>
       )}
     </>

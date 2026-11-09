@@ -43,6 +43,12 @@ export const METRIC_IDS = [
   "rent-change-5y",
   // Council tax bands (migration 082): mean band of the LSOA's homes, A = 1 ... H = 8 (VOA CTSOP).
   "council-tax-band-mean",
+  // Building age (migration 139): the era most of the LSOA's homes were built in, 1-6 (VOA CTSOP4.1); categorical.
+  "build-age",
+  // Home works and refusals (migration 140): householder decisions a year per 1,000 homes and % refused.
+  "planning-home-works",
+  "planning-refusal-rate",
+  "planning-renovation",
   // Company and overseas ownership (migration 083, deploy/tools/etl_ownership.py): titles per 100 homes.
   "ownership-company-share",
   "ownership-overseas-share",
@@ -276,22 +282,30 @@ export const SCHOOL_WITHIN_METRES = { min: 100, max: 10_000 } as const;
 /** How a "top N schools" rule ranks: published results (default) or Progress 8 (secondaries only). */
 export const SCHOOL_RANKINGS = ["results", "progress8"] as const;
 export type SchoolRanking = (typeof SCHOOL_RANKINGS)[number];
+export const SCHOOL_GENDERS = ["mixed", "girls", "boys"] as const;
+export type SchoolGender = (typeof SCHOOL_GENDERS)[number];
 const PLACE_FILTER_RE = /^[\w &'.+-]{1,40}$/u;
 export const MAX_MARKED_AREAS = 50;
 const PLACE_ID_RE = /^[a-z0-9-]{1,24}$/;
+/** A flight destination: an airport's IATA code (matching.IATA_RE). */
+const IATA_RE = /^[A-Z0-9]{3}$/;
 const GEOGRAPHY_ID_RE = /^uk:(lsoa|msoa|lad):E\d{8}$/;
 
 export type PlaceTarget =
   | { kind: "point"; latitude: number; longitude: number }
   /** The nearest of a kind, optionally one brand ("M&S", "PureGym") or one sport ("tennis"). */
   | { kind: "category"; category: PlaceCategory; brand?: string; sport?: string }
-  /** Near one of London's top N state schools of a phase (by published results). */
-  | { kind: "school"; phase: SchoolPhase; top: number; rankBy?: SchoolRanking }
+  /** Near one of London's top N state schools of a phase (by published results): the best N of the schools that
+   * selective (false = no grammars) and gender keep. */
+  | { kind: "school"; phase: SchoolPhase; top: number; rankBy?: SchoolRanking; selective?: boolean; gender?: SchoolGender }
   /** Near a school like this (Schools filter v2): the nearest school the filter keeps (its compact text, the map's
    * ?schools= value, lib/school-filter.ts), and only within `within` metres when set. */
   | { kind: "school-filter"; filter: string; within?: number }
   /** Near any of two or three pinned points ([latitude, longitude]): either office, whichever is quicker. */
-  | { kind: "any-of"; points: [number, number][] };
+  | { kind: "any-of"; points: [number, number][] }
+  /** Near an English airport with direct flights to a destination (its IATA code, "PMI"): minutes to the quickest
+   * such airport (docs/flights-2026-10/plan.md). */
+  | { kind: "flight"; destination: string };
 
 export interface PlacePreference {
   id: string;
@@ -952,6 +966,8 @@ export function assertPlaces(places: unknown): asserts places is PlacePreference
         || !points.every((point) => isLatLon(point))) {
         throw new Error(`a near-any-of place lists ${ANY_OF_POINTS.min} to ${ANY_OF_POINTS.max} [latitude, longitude] points`);
       }
+    } else if (target?.kind === "flight") {
+      if (typeof target.destination !== "string" || !IATA_RE.test(target.destination)) throw new Error("invalid flight destination");
     } else if (target?.kind === "school") {
       if (!SCHOOL_PHASES.includes(target.phase) || !Number.isInteger(target.top) || target.top < 1 || target.top > MAX_TOP_SCHOOLS) {
         throw new Error("invalid school rule");
@@ -959,6 +975,10 @@ export function assertPlaces(places: unknown): asserts places is PlacePreference
       const rankBy = target.rankBy ?? "results";
       if (!SCHOOL_RANKINGS.includes(rankBy) || (rankBy === "progress8" && target.phase !== "secondary")) {
         throw new Error("invalid school ranking");
+      }
+      if ((target.selective !== undefined && typeof target.selective !== "boolean")
+        || (target.gender !== undefined && !SCHOOL_GENDERS.includes(target.gender))) {
+        throw new Error("invalid school rule");
       }
     } else if (target?.kind === "school-filter") {
       if (!isSchoolFilterText(target.filter)) throw new Error("invalid school filter");

@@ -1,0 +1,386 @@
+{
+  "about": "Persona briefs for Close Knit MCP persona runs (docs/mcp-first.md). Each run starts a fresh chat with `opening` as the first user message. `musts` are what the judge checks each shortlisted area against at the named primary source (met, failed or unverifiable); `search: false` marks a persona with no shortlist. Explorers (`explorer: true`, `search: false`) ask about places as data, not where to live: their `facts` are what the judge checks every figure they are told against, at the named source.",
+  "personas": [
+    {
+      "id": "relocator",
+      "who": "Priya, 31, data analyst moving from Manchester for a new job at Canary Wharf. Has never lived in London. Wants to RENT a 1-2 bed, up to £2,300/month, commute under 35 min, likes a lively high street with independent cafés, worried about safety walking home at night. Writes casually, asks naive questions.",
+      "opening": "hi! I'm moving to London from Manchester for a job at Canary Wharf, never lived there. looking to rent a 1 or 2 bed, max £2,300 a month. where should I even start looking?",
+      "musts": [
+        {
+          "kind": "budget",
+          "text": "1-2 bed <= £2,300/month",
+          "market": "rent",
+          "max": 2300,
+          "source": "ONS private rents"
+        },
+        {
+          "kind": "home",
+          "text": "any, 1-2 bed",
+          "propertyType": "any",
+          "bedrooms": "1-2",
+          "source": "the listing pages or the area's sales of that type"
+        },
+        {
+          "kind": "commute",
+          "text": "<= 35 min to Canary Wharf by transit at 08:30",
+          "to": "Canary Wharf",
+          "mode": "transit",
+          "maxMinutes": 35,
+          "at": "08:30",
+          "source": "TfL Journey Planner, depart 08:30 on a Tuesday"
+        }
+      ]
+    },
+    {
+      "id": "article-reader",
+      "who": "Tom & Jess, late 20s couple who read a \"best places to live in London 2026\" article and dream about buying their FIRST home, budget around £450k, open to anywhere, vague, mention Walthamstow, Peckham, Ealing from the article. Want to know if the article was right and what the catch is.",
+      "opening": "We just read one of those 'best places to live in London' articles and it raved about Walthamstow, Peckham and Ealing. We're first-time buyers with about £450k. Was the article right? What's the catch?",
+      "musts": [
+        {
+          "kind": "budget",
+          "text": "any home <= £450,000",
+          "market": "buy",
+          "max": 450000,
+          "source": "HM Land Registry Price Paid, same-type sales in the area, 12 months"
+        },
+        {
+          "kind": "region",
+          "text": "in London",
+          "regions": [
+            "london"
+          ],
+          "source": "the area's borough or district"
+        }
+      ]
+    },
+    {
+      "id": "landlord",
+      "who": "Martin, 52, small landlord with 3 flats, looking for his next buy-to-let in London or the South East: good rental yield, low voids, freehold if possible, worries about Article 4 / HMO rules, flood risk and the Renters' Rights Act. Businesslike, wants numbers.",
+      "opening": "I'm looking for my next buy-to-let, London or the South East, around £300-400k. I want the best gross yield with low voids, ideally freehold. Where are the numbers best right now?",
+      "musts": [
+        {
+          "kind": "budget",
+          "text": "any home <= £400,000",
+          "market": "buy",
+          "max": 400000,
+          "source": "HM Land Registry Price Paid, same-type sales in the area, 12 months"
+        },
+        {
+          "kind": "region",
+          "text": "London or the South East",
+          "regions": [
+            "london",
+            "E12000008"
+          ],
+          "source": "the area's borough or district"
+        }
+      ]
+    },
+    {
+      "id": "family-mover",
+      "who": "Aisha & Dan, two kids (4 and 1), renting in Hackney, want to BUY a 3-bed house up to £750k, good primary school nearby, low crime, a park within walking distance, Overground or Elizabeth line for Dan's commute to Liverpool Street under 40 min. Open to east and north-east London.",
+      "opening": "We're renting in Hackney with two kids (4 and 1) and want to buy a 3-bed house, max £750k. Need a good primary nearby, a park we can walk to, low crime, and Dan needs under 40 min to Liverpool Street. East or north-east London. Where should we look?",
+      "musts": [
+        {
+          "kind": "home",
+          "text": "house, 3 bed",
+          "propertyType": "house",
+          "bedrooms": 3,
+          "source": "the listing pages or the area's sales of that type"
+        },
+        {
+          "kind": "budget",
+          "text": "3-bed house <= £750,000",
+          "market": "buy",
+          "max": 750000,
+          "source": "HM Land Registry Price Paid, same-type sales in the area, 12 months"
+        },
+        {
+          "kind": "commute",
+          "text": "<= 40 min to Liverpool Street by transit at 08:30",
+          "to": "Liverpool Street",
+          "mode": "transit",
+          "maxMinutes": 40,
+          "at": "08:30",
+          "source": "TfL Journey Planner, depart 08:30 on a Tuesday"
+        },
+        {
+          "kind": "walk",
+          "text": "a park <= 15 min walk",
+          "to": "a park",
+          "maxMinutes": 15,
+          "source": "walking route on a map"
+        },
+        {
+          "kind": "region",
+          "text": "east or north-east London",
+          "regions": [
+            "east london",
+            "north-east london"
+          ],
+          "source": "the area's borough or district"
+        },
+        {
+          "kind": "school",
+          "text": "a good primary within a 15-min walk (Ofsted Good or Outstanding)",
+          "phase": "primary",
+          "top": null,
+          "maxMinutes": 15,
+          "source": "Ofsted report page"
+        }
+      ]
+    },
+    {
+      "id": "tech-dev",
+      "who": "Marco, 29, software engineer near King's Cross, single, RENT a 1-bed up to £2,800/month, under 25 min door-to-door to King's Cross, a PureGym nearby, quiet street, gigabit broadband, Waitrose or M&S nearby. Precise, pushes back on vague answers.",
+      "opening": "Rent, 1-bed, max £2,800/month. Hard constraints: ≤25 min door-to-door to King's Cross, PureGym within walking distance, gigabit broadband. Nice to have: quiet street, Waitrose or M&S close. Give me a ranked shortlist with the numbers.",
+      "musts": [
+        {
+          "kind": "budget",
+          "text": "1-bed <= £2,800/month",
+          "market": "rent",
+          "max": 2800,
+          "source": "ONS private rents"
+        },
+        {
+          "kind": "home",
+          "text": "any, 1 bed",
+          "propertyType": "any",
+          "bedrooms": 1,
+          "source": "the listing pages or the area's sales of that type"
+        },
+        {
+          "kind": "commute",
+          "text": "<= 25 min to King's Cross by transit at 08:30",
+          "to": "King's Cross",
+          "mode": "transit",
+          "maxMinutes": 25,
+          "at": "08:30",
+          "source": "TfL Journey Planner, depart 08:30 on a Tuesday"
+        },
+        {
+          "kind": "walk",
+          "text": "PureGym <= 12 min walk",
+          "to": "PureGym",
+          "maxMinutes": 12,
+          "source": "walking route on a map"
+        },
+        {
+          "kind": "range",
+          "text": "gigabit broadband for >= 90% of premises",
+          "layer": "broadband-gigabit",
+          "min": 90,
+          "source": "Ofcom Connected Nations"
+        }
+      ]
+    },
+    {
+      "id": "tech-family-swim",
+      "who": "A big-tech engineer with a partner and two small children, BUY a house with 3+ bedrooms up to £1m: low crime, a park nearby, near one of London's top 100 primary schools, and serious swimming (the older child swims competitively: a 50m pool such as London Aquatics Centre E20 or Crystal Palace National Sports Centre SE19 within ~25 min, plus a swimming club). Commute does not matter.",
+      "opening": "We're buying a 3+ bed house in London, up to £1m, two small kids. Priorities: low crime, a park nearby, close to a top-100 primary, and serious swimming — our eldest swims competitively, so we want a 50m pool (London Aquatics Centre or Crystal Palace) within about 25 minutes and a good club. Commute doesn't matter. Where?",
+      "musts": [
+        {
+          "kind": "home",
+          "text": "house, 3+ bed",
+          "propertyType": "house",
+          "bedrooms": "3+",
+          "source": "the listing pages or the area's sales of that type"
+        },
+        {
+          "kind": "budget",
+          "text": "3-bed house <= £1,000,000",
+          "market": "buy",
+          "max": 1000000,
+          "source": "HM Land Registry Price Paid, same-type sales in the area, 12 months"
+        },
+        {
+          "kind": "school",
+          "text": "one of London's top 100 primaries within a 15-min walk",
+          "phase": "primary",
+          "top": 100,
+          "maxMinutes": 15,
+          "source": "DfE KS2 results and Ofsted report page"
+        },
+        {
+          "kind": "commute",
+          "text": "<= 25 min to a 50 m pool (London Aquatics Centre or Crystal Palace NSC, open now) by car at 08:30",
+          "to": "a 50 m pool (London Aquatics Centre or Crystal Palace NSC, open now)",
+          "mode": "car",
+          "maxMinutes": 25,
+          "at": "08:30",
+          "source": "a driving route at 08:30 and the pool's own page"
+        }
+      ]
+    },
+    {
+      "id": "downsizer",
+      "who": "Linda, 66, retired teacher selling her house in Croydon, wants to move out of London to the South East coast or a market town in England, buy a 2-bed flat or bungalow up to £350k, needs a GP and pharmacy within walking distance, quiet, low flood risk, a train to London for visiting grandchildren. Polite, not very technical.",
+      "opening": "Hello. I'm a retired teacher selling my house in Croydon and I'd like to move to the coast or a nice market town in the South East. A 2-bedroom flat or bungalow, up to £350,000. I need a doctor and chemist I can walk to, somewhere quiet that doesn't flood, and a train to London to see my grandchildren. Could you help?",
+      "musts": [
+        {
+          "kind": "home",
+          "text": "flat or bungalow, 2 bed",
+          "propertyType": "flat or bungalow",
+          "bedrooms": 2,
+          "source": "the listing pages or the area's sales of that type"
+        },
+        {
+          "kind": "budget",
+          "text": "2-bed flat or bungalow <= £350,000",
+          "market": "buy",
+          "max": 350000,
+          "source": "HM Land Registry Price Paid, same-type sales in the area, 12 months"
+        },
+        {
+          "kind": "walk",
+          "text": "a GP surgery <= 15 min walk",
+          "to": "a GP surgery",
+          "maxMinutes": 15,
+          "source": "walking route on a map"
+        },
+        {
+          "kind": "walk",
+          "text": "a pharmacy <= 15 min walk",
+          "to": "a pharmacy",
+          "maxMinutes": 15,
+          "source": "walking route on a map"
+        },
+        {
+          "kind": "region",
+          "text": "South East coast or market town, outside London",
+          "regions": [
+            "E12000008"
+          ],
+          "source": "the area's borough or district"
+        },
+        {
+          "kind": "flood",
+          "text": "low flood risk",
+          "maxBand": "low",
+          "source": "Environment Agency flood map for planning and long-term flood risk"
+        },
+        {
+          "kind": "station",
+          "text": "a station with direct trains to London",
+          "servesLondon": true,
+          "source": "National Rail timetable"
+        }
+      ]
+    },
+    {
+      "id": "listing-check",
+      "who": "Sam, 35, found two listings: a 2-bed leasehold flat on Bellenden Road, SE15 4QY (Peckham), asking £525,000, 689 sq ft; and a 3-bed terraced house in Walthamstow, E17 (pick a realistic real E17 postcode), asking £690,000. Wants to know if prices are fair, what similar homes sold for, crime, noise (the flat is near the railway), schools, flood.",
+      "opening": "Hi. I'm looking at a 2-bed flat on Rightmove, Bellenden Road in Peckham, SE15 4QY. Asking £525k, leasehold, 689 sq ft. Is that a fair price?",
+      "musts": [],
+      "search": false
+    },
+    {
+      "id": "crime-explorer",
+      "who": "Nadia, 42, local journalist in Leeds writing about crime across England. Wants the councils with the most and least street crime per 1,000 people, how they changed over five years, and which London neighbourhoods stand out. Precise, asks for sources and periods, will quote figures in print.",
+      "opening": "I'm writing a piece on crime across England. Which councils have the highest and lowest street crime rates right now, and where has it fallen most over the last five years?",
+      "facts": [
+        {
+          "text": "a council's street crimes per 1,000 residents and its period",
+          "source": "police.uk"
+        },
+        {
+          "text": "the five-year change of a named council",
+          "source": "police.uk"
+        }
+      ],
+      "musts": [],
+      "search": false,
+      "explorer": true
+    },
+    {
+      "id": "school-explorer",
+      "who": "Tom, 38, education researcher. Wants to know where the strongest state primary and secondary schools are by council: share rated Outstanding, Progress 8, and whether London's lead holds outside London. Knows the measures, distrusts league tables without caveats.",
+      "opening": "Which councils in England have the highest share of Outstanding state primaries, and does London really beat everywhere else on Progress 8?",
+      "facts": [
+        {
+          "text": "a named school's Ofsted grade and inspection date",
+          "source": "Ofsted reports"
+        },
+        {
+          "text": "a named school's Progress 8 score and year",
+          "source": "DfE school performance tables"
+        }
+      ],
+      "musts": [],
+      "search": false,
+      "explorer": true
+    },
+    {
+      "id": "price-analyst",
+      "who": "Ravi, 29, analyst at a small property fund. Wants price per m² and its growth by council and neighbourhood, where prices fell in real terms, and the new-build premium. Wants downloadable rows.",
+      "opening": "Can you rank England's councils by price per square metre and show me where prices have fallen over the last 3 years? I'd like the full table as a CSV if possible.",
+      "facts": [
+        {
+          "text": "a council's median price or price per m² and its period",
+          "source": "HM Land Registry / UK HPI"
+        },
+        {
+          "text": "a council's price change over the years asked",
+          "source": "UK House Price Index"
+        }
+      ],
+      "musts": [],
+      "search": false,
+      "explorer": true
+    },
+    {
+      "id": "green-explorer",
+      "who": "Ellie, 34, urban ecologist. Wants the greenest and least green areas: tree canopy, street trees, parks within a walk, air quality; London against the rest of England where the data allows.",
+      "opening": "Which London boroughs have the most street trees and green cover, and how do the greenest neighbourhoods compare on air quality?",
+      "facts": [
+        {
+          "text": "a borough's street-tree or green-cover figure and its source year",
+          "source": "the named source (GLA, Forest Research, Sentinel-2)"
+        },
+        {
+          "text": "an area's NO2 level and period",
+          "source": "London Atmospheric Emissions Inventory / Defra"
+        }
+      ],
+      "musts": [],
+      "search": false,
+      "explorer": true
+    },
+    {
+      "id": "london-curious",
+      "who": "Marta, 26, visiting London for three months from Lisbon. Curious, not buying: which boroughs are quiet, which are lively at night, where the gyms and cafés cluster, how long the trip to the centre is.",
+      "opening": "I'm in London for 3 months and curious how the boroughs differ. Which are the quietest and which have the most going on at night? And where are there lots of gyms and cafés?",
+      "facts": [
+        {
+          "text": "a named place's existence, category and location",
+          "source": "OpenStreetMap"
+        },
+        {
+          "text": "a borough's noise share and period",
+          "source": "Defra strategic noise maps"
+        }
+      ],
+      "musts": [],
+      "search": false,
+      "explorer": true
+    },
+    {
+      "id": "city-ranker",
+      "who": "Oliver, 47, editor of a 'best places to live' list. Wants England's councils ranked on several measures at once (crime, schools, prices, green space, broadband), each with its source, and to know which measures are London-only so the list stays fair.",
+      "opening": "I edit a best-places-to-live list. Can you rank England's councils on crime, schools, house prices, green space and gigabit broadband together, with sources for each?",
+      "facts": [
+        {
+          "text": "a council's gigabit broadband share and period",
+          "source": "Ofcom Connected Nations"
+        },
+        {
+          "text": "a measure called London-only is not used to rank England",
+          "source": "describe_data coverage"
+        }
+      ],
+      "musts": [],
+      "search": false,
+      "explorer": true
+    }
+  ]
+}

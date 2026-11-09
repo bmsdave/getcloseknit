@@ -132,11 +132,11 @@ export function SavedPanel({ onClose, onMap, onToggleMap, onSelectArea, onShowPo
       {/* "Saved" alone: the count is in ♡ N beside it and on each chip (no second "· 3" to wrap). */}
       <header className="saved-panel__head">
         <h2 id="saved-panel-title">Saved</h2>
-        <button type="button" className="chip-button saved-panel__switch" role="switch" aria-checked={onMap} data-testid="saved-on-map"
+        <button type="button" className="chip-button saved-panel__switch" role="switch" aria-checked={onMap} data-control="map.saved-on-map" data-testid="saved-on-map"
           onClick={() => onToggleMap(!onMap)}>
           <span className="saved-panel__track" aria-hidden="true"><span /></span> On map
         </button>
-        <button type="button" className="saved-panel__close" data-testid="saved-close" aria-label="Close Saved" onClick={onClose}>
+        <button type="button" className="saved-panel__close" data-control="map.saved-close" data-testid="saved-close" aria-label="Close Saved" onClick={onClose}>
           <KnitIcon name="cross" className="knit-glyph" style={{ width: 16, height: 16 }} />
         </button>
       </header>
@@ -149,7 +149,7 @@ export function SavedPanel({ onClose, onMap, onToggleMap, onSelectArea, onShowPo
           <div className="saved-panel__chips" role="group" aria-label="Show">
             {[{ id: "all" as const, label: "All", n: null }, ...SAVED_BLOCKS.filter((block) => rows[block.id].length > 0)
               .map((block) => ({ id: block.id, label: block.label, n: rows[block.id].length }))].map((chip) => (
-              <button key={chip.id} type="button" className="chip-button" aria-pressed={filter === chip.id} data-testid={`saved-filter-${chip.id}`}
+              <button key={chip.id} type="button" className="chip-button" aria-pressed={filter === chip.id} data-control="map.saved-filter" data-control-value={chip.id} data-testid={`saved-filter-${chip.id}`}
                 onClick={() => setFilter(chip.id)}>
                 {chip.label}{chip.n !== null && <span className="saved-panel__n">{chip.n}</span>}
               </button>
@@ -162,7 +162,7 @@ export function SavedPanel({ onClose, onMap, onToggleMap, onSelectArea, onShowPo
                 <div className="saved-block__head">
                   <h3 id={`saved-${block.id}`}>{block.label}</h3>
                   {!areas && block.compare && rows[block.id].length >= 2 && (
-                    <button type="button" className="link-button saved-block__compare" data-testid={`saved-compare-${block.id}`}
+                    <button type="button" className="link-button saved-block__compare" data-control="map.saved-compare" data-testid={`saved-compare-${block.id}`}
                       onClick={() => compare(block)}>Compare</button>
                   )}
                   {areas && rows.areas.length >= 2 && ticked.length < 2 && (
@@ -191,7 +191,7 @@ export function SavedPanel({ onClose, onMap, onToggleMap, onSelectArea, onShowPo
                 </ul>
                 {areas && full && <p className="saved-block__hint" role="status">Compare takes four at most: untick one first.</p>}
                 {areas && ticked.length >= 2 && (
-                  <button type="button" className="primary-action saved-block__compare-ticked" data-testid="saved-compare-areas"
+                  <button type="button" className="primary-action saved-block__compare-ticked" data-control="map.saved-compare" data-testid="saved-compare-areas"
                     onClick={() => compare(block)}>
                     Compare · {ticked.length}
                   </button>

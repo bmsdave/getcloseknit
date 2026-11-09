@@ -176,6 +176,31 @@ class AreaValueTests(unittest.TestCase):
     def values(self, **overrides):
         return cc.area_values(cc.normalise(criterion(**overrides)), AREAS, PLACES, KM2)
 
+    def test_a_share_with_too_few_places_takes_its_msoas(self):
+        # M6 (persona run 2026-10-30): indie-cafes had no data for 8 of 8 shortlisted areas: a high street runs along
+        # an LSOA's edge, so its cafés count for the neighbour. An LSOA with fewer than 3 takes its MSOA's share.
+        msoa = "uk:msoa:E02000001"
+        areas = [{**area, "parent_id": msoa} for area in AREAS]
+        cafes = ([place(0, a=True, lsoa=MID) for _ in range(6)] + [place(0, b=True, lsoa=MID) for _ in range(2)])
+        values = cc.area_values(cc.normalise(criterion(formula="share")), areas, cafes)
+        self.assertEqual(values[MID]["value"], 0.75)  # its own 8 cafés
+        self.assertNotIn("quality", values[MID])
+        far = values[FAR]  # no café inside it: the MSOA's 6 independent and 2 chain
+        self.assertEqual((far["value"], far["carrier"], far["carrierId"], far["quality"]), (0.75, "msoa", msoa, "fallback"))
+        self.assertEqual(far["counts"], {"a": 0, "b": 0})
+        # Without an MSOA (or one as empty) the area stays without a value.
+        self.assertIsNone(cc.area_values(cc.normalise(criterion(formula="share")), AREAS, cafes)[FAR]["value"])
+
+    def test_each_value_carries_the_sample_of_the_level_it_came_from(self):
+        msoa = "uk:msoa:E02000001"
+        areas = [{**area, "parent_id": msoa} for area in AREAS]
+        cafes = [place(0, a=True, lsoa=MID)]
+        values = cc.area_values(cc.normalise(criterion(formula="share")), areas, cafes)
+        self.assertEqual((values[MID]["sample"], values[MID]["carrierCounts"]), (1, {"a": 1, "b": 0}))
+        far = values[FAR]  # 0:0 inside it: the MSOA's 1:0 is what its value stands on
+        self.assertEqual((far["value"], far["counts"]), (1.0, {"a": 0, "b": 0}))
+        self.assertEqual((far["sample"], far["carrierCounts"]), (1, {"a": 1, "b": 0}))
+
     def test_counts_are_the_places_inside_each_area(self):
         values = self.values()
         self.assertEqual(values[NEAR]["counts"], {"a": 2, "b": 1})  # its own café, though nearer mid's point
@@ -421,6 +446,49 @@ class EvaluateTests(unittest.TestCase):
         pack = cc.evaluate(connection, criterion(formula="count", sets={"a": KEBAB_CAFE["sets"]["a"]}),
                            titles={MID: "Barking East · IG11", FAR: "Barking East · IG11"})
         self.assertEqual([entry["title"] for entry in pack["summary"]["bottom"]], ["Barking East · IG11", None])
+
+    def test_a_share_on_too_few_places_is_null_for_assistants_and_unchanged_on_the_map(self):
+        # Persona run 2026-10-30 r2: indie-cafes read 1.0 / percentile 51 with counts a:0 b:0 (an LSOA with no café
+        # took its MSOA's single independent one). Assistants get null, unranked; the map keeps its value.
+        one, two = "uk:msoa:E02000001", "uk:msoa:E02000002"
+        areas = [{**AREAS[0], "parent_id": one}, {**AREAS[1], "parent_id": two}, {**AREAS[2], "parent_id": one}]
+        cafes = ([place(0, a=True, lsoa=NEAR)] + [place(790, a=True, lsoa=MID) for _ in range(4)]
+                 + [place(790, b=True, lsoa=MID) for _ in range(2)])
+        share = criterion(formula="share")
+
+        class Connection(FakeConnection):
+            def execute(self, sql, params=()):
+                if sql.startswith("-- evidence:place-area-points"):
+                    return areas
+                return super().execute(sql, params)
+
+        shown = {v["geographyId"]: v for v in cc.evaluate(Connection(places=cafes), share)["values"]}
+        self.assertEqual((shown[FAR]["value"], shown[FAR]["counts"]), (1.0, {"a": 0, "b": 0}))  # map unchanged
+        self.assertEqual(shown[MID]["value"], 0.667)
+        strict = cc.evaluate(Connection(places=cafes), share, strict_shares=True)
+        values = {v["geographyId"]: v for v in strict["values"]}
+        self.assertEqual({k: (v["value"], v["percentile"]) for k, v in values.items()},
+                         {NEAR: (None, None), MID: (0.667, 0), FAR: (None, None)})  # one ranked area
+        self.assertEqual([e["geographyId"] for e in strict["summary"]["top"]], [MID])
+        self.assertEqual(strict["summary"]["areas"], 1)
+        self.assertTrue(any("too few places" in note for note in strict["caveats"]))
+        # find_areas' rows: the same nulls are left out before ranking.
+        rows = cc.rows(Connection(places=cafes), "rel-1", [{"criterion": share}], strict_shares=True)
+        self.assertEqual([(row["geography_id"], row["raw_value"], row["utility"]) for row in rows], [(MID, 0.667, 0)])
+        self.assertEqual(len(cc.rows(Connection(places=cafes), "rel-1", [{"criterion": share}])), 3)
+
+    def test_a_thin_lsoa_share_takes_its_msoas_when_the_msoa_has_enough(self):
+        # An LSOA with 3 cafés of its own is not nulled while a neighbour with none reads the MSOA's 6.
+        areas = [{"geography_id": "x", "parent_id": "m"}, {"geography_id": "y", "parent_id": "m"},
+                 {"geography_id": "z", "parent_id": "n"}]
+        values = {"x": {"value": 1.0, "counts": {"a": 3, "b": 0}, "sample": 3, "carrierCounts": {"a": 3, "b": 0}},
+                  "y": {"value": 0.0, "counts": {"a": 0, "b": 3}, "sample": 3, "carrierCounts": {"a": 0, "b": 3}},
+                  "z": {"value": 1.0, "counts": {"a": 4, "b": 0}, "sample": 4, "carrierCounts": {"a": 4, "b": 0}}}
+        out = cc.strict(values, "share", areas)
+        self.assertEqual({k: (v["value"], v["sample"], v.get("carrier")) for k, v in out.items()},
+                         {"x": (0.5, 6, "msoa"), "y": (0.5, 6, "msoa"), "z": (None, 4, None)})
+        self.assertEqual(values["x"]["value"], 1.0)  # the cached values are untouched
+        self.assertEqual(cc.strict(values, "count", areas), values)
 
     def test_too_broad_and_no_release(self):
         with self.assertRaisesRegex(cc.InvalidCriterion, "narrow it down"):

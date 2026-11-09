@@ -9,6 +9,7 @@ import {
   type PlaceCategory,
   type PlaceTarget,
   type SchoolPhase,
+  type SchoolGender,
   type SchoolRanking,
   type PlacePreference,
   PLACE_MODES,
@@ -191,6 +192,8 @@ export function sensitiveFieldPreview(profile: PreferenceProfile): string[] {
       ? `Place ${place.label} (exact location shared)`
       : place.target.kind === "school"
         ? `Place: near a top-${place.target.top} ${place.target.phase} school${place.target.rankBy === "progress8" ? " by Progress 8" : ""}`
+        : place.target.kind === "flight"
+          ? `Place: near an airport with direct flights to ${place.target.destination}`
         : place.target.kind === "school-filter"
           ? `Place: near a school like this (${describeSchoolFilter(parseSchoolFilter(place.target.filter) ?? DEFAULT_SCHOOL_FILTER)})`
         : `Place: nearest ${place.target.brand ?? place.target.sport ?? ""} ${place.target.category.replaceAll("_", " ")}`.replace("  ", " "));
@@ -305,14 +308,16 @@ function packProfile(profile: PreferenceProfile): CompactProfile {
 // keys are left out, so a profile without places or marks encodes exactly as before.
 // Mirrors share_links._pack_place: 0 point [lat, lon]; 1 kind [category, [brand, sport] | null]; 2 school rule [phase, top];
 // 3 near any of [[lat, lon], ...]. Tail: element 9 the time band's index in PLACE_WHENS (null when unset),
-// element 10 a school rule's ranking when not "results" (older links stop at nine).
+// element 10 a school rule's ranking when not "results", 11 and 12 its selective and gender (older links stop at nine).
 type CompactPlace =
   | [string, string, 0, number, number, number, number, number, number, (number | null)?]
   | [string, string, 3, [number, number][], null, number, number, number, number, (number | null)?]
   | [string, string, 1, string, [string | null, string | null] | null, number, number, number, number, (number | null)?]
-  | [string, string, 2, string, number, number, number, number, number, (number | null)?, SchoolRanking?]
+  | [string, string, 2, string, number, number, number, number, number, (number | null)?, (SchoolRanking | null)?, (boolean | null)?, (SchoolGender | null)?]
   /** Schools filter v2: the filter's compact text and its within metres (null = none). */
-  | [string, string, 4, string, number | null, number, number, number, number, (number | null)?];
+  | [string, string, 4, string, number | null, number, number, number, number, (number | null)?]
+  /** Flights to: the destination's IATA code. */
+  | [string, string, 5, string, null, number, number, number, number, (number | null)?];
 interface CompactExtras {
   t?: "house" | "flat"; p?: CompactPlace[]; c?: CompactCustom[]; l?: GeographyId[]; x?: GeographyId[]; n?: [string, string][];
   /** House subtypes. */
@@ -342,10 +347,12 @@ function packExtras(profile: PreferenceProfile): CompactExtras | null {
 
 function packPlace(place: PlacePreference): CompactPlace {
   const packed = packPlaceBase(place) as unknown[];
-  const ranking = place.target.kind === "school" && place.target.rankBy && place.target.rankBy !== "results" ? place.target.rankBy : null;
+  const school = place.target.kind === "school" ? place.target : null;
+  const ranking = school?.rankBy && school.rankBy !== "results" ? school.rankBy : null;
   const when = place.when !== undefined ? PLACE_WHENS.indexOf(place.when) : null;
-  if (ranking) packed.push(when, ranking);
-  else if (when !== null) packed.push(when);
+  const tail = [when, ranking, school?.selective ?? null, school?.gender ?? null];
+  while (tail.length && tail[tail.length - 1] === null) tail.pop();
+  packed.push(...tail);
   return packed as CompactPlace;
 }
 
@@ -362,6 +369,7 @@ function packPlaceBase(place: PlacePreference): CompactPlace {
   if (target.kind === "point") return [place.id, place.label, 0, target.latitude, target.longitude, mode, place.targetMinutes, place.weight, must];
   if (target.kind === "school") return [place.id, place.label, 2, target.phase, target.top, mode, place.targetMinutes, place.weight, must];
   if (target.kind === "any-of") return [place.id, place.label, 3, target.points, null, mode, place.targetMinutes, place.weight, must];
+  if (target.kind === "flight") return [place.id, place.label, 5, target.destination, null, mode, place.targetMinutes, place.weight, must];
   if (target.kind === "school-filter") return [place.id, place.label, 4, target.filter, target.within ?? null, mode, place.targetMinutes, place.weight, must];
   const narrow: [string | null, string | null] | null = target.brand || target.sport ? [target.brand ?? null, target.sport ?? null] : null;
   return [place.id, place.label, 1, target.category, narrow, mode, place.targetMinutes, place.weight, must];
@@ -369,8 +377,14 @@ function packPlaceBase(place: PlacePreference): CompactPlace {
 
 function unpackTarget(value: CompactPlace): PlaceTarget {
   if (value[2] === 0) return { kind: "point", latitude: value[3], longitude: value[4] };
-  if (value[2] === 2) return { kind: "school", phase: value[3] as SchoolPhase, top: value[4], ...(value[10] ? { rankBy: value[10] } : {}) };
+  if (value[2] === 2) {
+    return {
+      kind: "school", phase: value[3] as SchoolPhase, top: value[4], ...(value[10] ? { rankBy: value[10] } : {}),
+      ...(typeof value[11] === "boolean" ? { selective: value[11] } : {}), ...(value[12] ? { gender: value[12] } : {}),
+    };
+  }
   if (value[2] === 3) return { kind: "any-of", points: value[3] };
+  if (value[2] === 5) return { kind: "flight", destination: value[3] };
   if (value[2] === 4) return { kind: "school-filter", filter: value[3], ...(value[4] !== null ? { within: value[4] } : {}) };
   const [brand, sport] = Array.isArray(value[4]) ? value[4] : [null, null];
   return { kind: "category", category: value[3] as PlaceCategory, ...(brand ? { brand } : {}), ...(sport ? { sport } : {}) };

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { bulletYarn, EntryBullets, EntryDate, EntryNext, NumberOfWeek } from "@/components/changelog/changelog-parts";
+import { bulletYarn, EntryBullets, EntryDate, EntryFixes, EntryNext, NumberOfWeek } from "@/components/changelog/changelog-parts";
 import { ChangelogShare } from "@/components/changelog/changelog-share";
 import { Dot } from "@/components/knit";
 import { KnitIcon } from "@/components/knit/knit-icon";
@@ -42,6 +42,7 @@ export default async function ChangelogEntryPage({ params }: EntryProps) {
           <h1>{entry.title}</h1>
           <EntryBullets bullets={entry.bullets.map((bullet) => withoutLinks(bullet))} />
           {entry.number && <NumberOfWeek number={entry.number} barWidth={640} />}
+          {entry.fixes.length > 0 && <EntryFixes fixes={entry.fixes} />}
           {entry.next && <EntryNext next={entry.next} />}
           <section className="changelog-try" aria-labelledby="changelog-try">
             <h2 id="changelog-try" className="changelog-eyebrow">Try it</h2>

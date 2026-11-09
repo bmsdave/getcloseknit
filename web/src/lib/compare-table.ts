@@ -9,7 +9,10 @@ import type { AreaProfileResponse, GeographyId, MatchPack, PreferenceProfile } f
 import { searchItems } from "./match-search";
 import type { PropertyProfile } from "./property-profile";
 import { shortPounds } from "./property-profile";
-import { formatDistance, ofstedStanding, schoolPath, type SchoolCard } from "./school-card";
+import {
+  formatDistance, formatMeasure, offeredGroups, offeredText, ofstedStanding, schoolPath, shownPlaces, straightLineKm, type SchoolCard,
+} from "./school-card";
+import { assessPilotAdmissions, DISTANCE_INSUFFICIENT_EXPLANATION, DISTANCE_PRIORITY_GROUP, type PriorityCutoff } from "./school-evidence";
 import { PRICE_TILE_SOURCE, type AreaStandouts, type StandoutTileId } from "./standouts";
 
 export type CompareKind = "places" | "schools" | "homes";
@@ -21,6 +24,12 @@ export const COMPARE_KINDS: readonly { id: CompareKind; label: string }[] = [
 ];
 
 export const MAX_COMPARE_COLUMNS = 4;
+/** Schools take six: a London secondary application lists up to six. */
+export const MAX_COMPARE_SCHOOLS = 6;
+
+export function maxCompareColumns(kind: CompareKind): number {
+  return kind === "schools" ? MAX_COMPARE_SCHOOLS : MAX_COMPARE_COLUMNS;
+}
 
 const ID_PATTERNS: Record<CompareKind, RegExp> = {
   places: /^uk:(lsoa|msoa|lad):E\d{8}$/,
@@ -32,9 +41,9 @@ export function isCompareKind(value: unknown): value is CompareKind {
   return value === "places" || value === "schools" || value === "homes";
 }
 
-/** The ids a kind accepts, in order, once each, at most four. */
+/** The ids a kind accepts, in order, once each, at most four (six schools). */
 export function cleanCompareIds(kind: CompareKind, ids: readonly string[]): string[] {
-  return [...new Set(ids.filter((id) => ID_PATTERNS[kind].test(id)))].slice(0, MAX_COMPARE_COLUMNS);
+  return [...new Set(ids.filter((id) => ID_PATTERNS[kind].test(id)))].slice(0, maxCompareColumns(kind));
 }
 
 export function compareHref(kind: CompareKind, ids: readonly string[]): string {
@@ -69,6 +78,12 @@ export interface CompareCell {
   best: boolean;
   /** 0–1 against the row's largest value, for a satin bar; null: no bar. */
   bar: number | null;
+  /** A small second line: "London 72%". */
+  note?: string;
+  /** The text links here (a council's own admissions page). */
+  href?: string;
+  /** 0–1 on the bar's scale: where home falls. */
+  tick?: number;
 }
 
 export interface CompareRow {
@@ -76,12 +91,16 @@ export interface CompareRow {
   cells: CompareCell[];
   /** Where the row's figures come from, shown on hover (the Price row: PRICE_TILE_SOURCE). */
   note?: string;
+  /** A heading over this row and the ones after it. */
+  section?: string;
 }
 
 export interface CompareTable {
   kind: CompareKind;
   columns: CompareColumn[];
   rows: CompareRow[];
+  /** Definitions and caveats under the table. */
+  notes?: string[];
 }
 
 type Better = "low" | "high" | null;
@@ -248,6 +267,35 @@ export function withSearchRows(table: CompareTable, pack: MatchPack | null, prof
 // ---- Schools -----------------------------------------------------------------------------------
 
 const PHASES: Record<string, string> = { primary: "Primary", secondary: "Secondary" };
+/** The entry point a parent applies for. */
+const MAIN_ENTRY: Record<string, string> = { primary: "reception", secondary: "year7" };
+/** Year rows under "Last distance offered": the newest four any of the schools has. */
+const OFFERED_YEARS = 4;
+
+export const LAST_OFFERED_NOTE = "Last distance offered: the furthest child offered a place under the distance rule. Not a catchment: it changes every year.";
+/** The card's words for a result it has no figure for. */
+const NOT_ENOUGH = "Not enough data";
+export const HOME_NOTE = "From home: the straight line from your postcode's centre to the school, not from your door.";
+/** Under a table with both primary and secondary schools: their results and entry years are not alike. */
+export const MIXED_PHASE_NOTE = "Primary and secondary measure different things.";
+
+/** One school as the comparison reads it: small enough for the browser, which adds the home rows. */
+export interface SchoolCompareInput {
+  urn: string;
+  name: string;
+  tag: string;
+  /** [lon, lat]; null when unknown. */
+  at: [number, number] | null;
+  ofsted: Value;
+  pupils: number | null;
+  /**
+   * Headline results; `region` is the region's median as the card prints it ("London 72%"); `unranked` the card's
+   * reason a figure has no percentile ("Small cohort: 12 pupils in 2024/25 (under 30)").
+   */
+  results: { measure: string; label: string; text: string; percentile: number | null; region: string | null; unranked?: string | null }[];
+  /** Last distance offered at the main entry point, newest first; null when no council publishes it. */
+  offered: { council: string; sourceUrl: string; rows: { year: string; metres: number | null; text: string; method: string | null }[] } | null;
+}
 
 function ofstedValue(card: SchoolCard): Value {
   const standing = ofstedStanding(card.history.inspections);
@@ -257,29 +305,130 @@ function ofstedValue(card: SchoolCard): Value {
   return { text: "Report card", value: null };
 }
 
-export function schoolsTable(cards: readonly { urn: string; card: SchoolCard | null }[]): CompareTable {
-  const columns = cards.map(({ urn, card }) => ({
-    id: urn,
-    name: card?.school.name ?? `School ${urn}`,
-    tag: card ? `${PHASES[card.school.phase] ?? "School"}` : "School",
-    href: schoolPath(urn),
+export function schoolCompareInput(urn: string, card: SchoolCard | null): SchoolCompareInput {
+  if (!card) return { urn, name: `School ${urn}`, tag: "School", at: null, ofsted: NONE, pupils: null, results: [], offered: null };
+  const { phase, latitude, longitude } = card.school;
+  const groups = offeredGroups(card.admissions.lastOffered);
+  const main = groups.find((group) => group.entryPoint === MAIN_ENTRY[phase] && group.site === "main")
+    ?? groups.find((group) => group.entryPoint === MAIN_ENTRY[phase]) ?? groups[0];
+  return {
+    urn,
+    name: card.school.name,
+    tag: PHASES[phase] ?? "School",
+    at: Number.isFinite(latitude) && Number.isFinite(longitude) ? [longitude, latitude] : null,
+    ofsted: ofstedValue(card),
+    pupils: card.details.pupils,
+    // Every figure the card prints, a small cohort's too (unranked, with the card's reason), so both agree.
+    results: card.kpis.filter((kpi) => kpi.value !== null && kpi.valueText && kpi.valueText !== NOT_ENOUGH).map((kpi) => {
+      const unit = card.history.measures.find((entry) => entry.id === kpi.measure)?.unit ?? null;
+      // The region's median to the school's own precision, as the card prints it.
+      const median = kpi.regionMedian !== null ? formatMeasure(kpi.regionMedian, unit, shownPlaces(kpi.valueText)) : null;
+      const region = median === null ? null : `${kpi.scope ?? "London"} ${median}`;
+      const unranked = kpi.percentile === null ? kpi.missingReason ?? NOT_ENOUGH : null;
+      return { measure: kpi.measure, label: kpi.label, text: kpi.valueText, percentile: kpi.percentile, region, unranked };
+    }),
+    offered: main ? {
+      council: main.council,
+      sourceUrl: main.rows[0].sourceUrl,
+      rows: main.rows.map((row) => ({ year: row.academicYear, metres: row.distanceMetres, text: offeredText(row), method: row.measurementMethod })),
+    } : null,
+  };
+}
+
+/** A group's rows that say something, the first carrying the group's heading. */
+function section(title: string, rows: CompareRow[]): CompareRow[] {
+  return known(rows).map((row, index) => (index === 0 ? { ...row, section: title } : row));
+}
+
+/** A result: the school's figure, the region's median under it, the bar its place in the region (percentile). */
+function resultsRow(label: string, results: readonly (SchoolCompareInput["results"][number] | undefined)[]): CompareRow {
+  // Best by percentile: measures differ in units, the percentile reads the same way.
+  const row = compareRow(label, "high", false, results.map((result) => (result ? { text: result.text, value: result.percentile } : NONE)));
+  return {
+    ...row,
+    cells: row.cells.map((cell, index) => {
+      const result = results[index];
+      if (!result) return cell;
+      return {
+        ...cell,
+        ...(result.region || result.unranked ? { note: [result.region, result.unranked].filter(Boolean).join(" · ") } : {}),
+        bar: result.percentile !== null ? Math.max(0.06, result.percentile / 100) : null,
+      };
+    }),
+  };
+}
+
+/**
+ * Home against the years shown, in school-evidence's words: "2 of 3 years" inside a past last distance
+ * offered, never a chance or a place. Councils measuring differently across years: "Rules differ".
+ */
+function homeInside(input: SchoolCompareInput, home: number | null, years: readonly string[]): Value {
+  const offered = input.offered;
+  if (home === null || !offered) return NONE;
+  const published = offered.rows.filter((row) => years.includes(row.year) && row.metres !== null);
+  if (published.length === 0) return NONE;
+  const method = published.find((row) => row.method)?.method ?? "unstated";
+  const cutoffs: PriorityCutoff[] = published.map((row) => ({
+    academicYear: row.year, priorityGroup: DISTANCE_PRIORITY_GROUP, distanceMetres: row.metres,
+    measurementMethod: row.method ?? method, sourceUrl: offered.sourceUrl, sourceRelease: "",
   }));
+  const assessment = assessPilotAdmissions(cutoffs, home);
+  if (assessment.conflicting) return { text: "Rules differ", value: null };
+  return { text: `${assessment.yearsWithin} of ${assessment.yearsObserved} years`, value: null };
+}
+
+/**
+ * Up to six schools side by side: Ofsted, results against the region, the last distance offered by year
+ * on one scale and, once a home postcode is given, the straight line from it (a tick on every year's bar)
+ * and how many of those years it fell inside. Never eligibility: the notes say so under the table.
+ */
+export function schoolsTable(inputs: readonly SchoolCompareInput[], home: readonly [number, number] | null = null): CompareTable {
+  const columns = inputs.map((input) => ({ id: input.urn, name: input.name, tag: input.tag, href: schoolPath(input.urn) }));
   // Headline results as each card names them; a measure one school lacks shows "—".
-  const measures = [...new Map(cards.flatMap(({ card }) => card?.kpis ?? []).map((kpi) => [kpi.measure, kpi.label]))];
+  const measures = [...new Map(inputs.flatMap((input) => input.results).map((result) => [result.measure, result.label]))];
+  const fromHome = inputs.map((input) => (home && input.at ? straightLineKm(home, input.at) * 1000 : null));
+  const years = [...new Set(inputs.flatMap((input) => input.offered?.rows.map((row) => row.year) ?? []))].sort().reverse().slice(0, OFFERED_YEARS);
+  const offered = inputs.map((input) => new Map((input.offered?.rows ?? []).map((row) => [row.year, row])));
+  // One scale for every year and home, so bars read alike down a column and across a row.
+  const scale = Math.max(1, ...fromHome.map((metres) => metres ?? 0),
+    ...offered.flatMap((byYear) => years.map((year) => byYear.get(year)?.metres ?? 0)));
+  const yearRows = years.map((year): CompareRow => ({
+    label: year,
+    cells: inputs.map((_, index): CompareCell => {
+      const row = offered[index].get(year);
+      if (!row) return { text: NONE.text, best: false, bar: null };
+      const bar = row.metres !== null ? Math.max(0.06, row.metres / scale) : null;
+      const you = fromHome[index];
+      return { text: row.text, best: false, bar, ...(bar !== null && you !== null ? { tick: Math.min(1, you / scale) } : {}) };
+    }),
+  }));
   const rows = [
-    compareRow("Ofsted", "high", false, cards.map(({ card }) => (card ? ofstedValue(card) : NONE))),
-    ...measures.map(([measure, label]) => compareRow(label, "high", true, cards.map(({ card }) => {
-      const kpi = card?.kpis.find((entry) => entry.measure === measure);
-      // Best by London percentile: measures differ in units, the percentile reads the same way.
-      return kpi && kpi.valueText && !kpi.missingReason ? { text: kpi.valueText, value: kpi.percentile } : NONE;
-    }))),
-    compareRow("Got in from", "high", true, cards.map(({ card }) => {
-      const offered = card?.admissions.lastOffered.find((row) => row.distanceMetres !== null);
-      return value(offered?.distanceMetres ?? null, formatDistance);
-    })),
-    compareRow("Pupils", null, false, cards.map(({ card }) => value(card?.details.pupils ?? null, (n) => n.toLocaleString("en-GB")))),
+    ...known([
+      compareRow("Ofsted", "high", false, inputs.map((input) => input.ofsted)),
+      compareRow("Pupils", null, false, inputs.map((input) => value(input.pupils, (n) => n.toLocaleString("en-GB")))),
+    ]),
+    ...section("Results", measures.map(([measure, label]) =>
+      resultsRow(label, inputs.map((input) => input.results.find((result) => result.measure === measure))))),
+    ...section("Last distance offered", [
+      // No direction, so no Best: next to admissions rows the nearest would read as "best chance".
+      ...(home ? [compareRow("From home", null, false, fromHome.map((metres) => value(metres, formatDistance)))] : []),
+      ...yearRows,
+      ...(home ? [compareRow("Home inside", null, false, inputs.map((input, index) => homeInside(input, fromHome[index], years)))] : []),
+      {
+        label: "Source",
+        cells: inputs.map((input): CompareCell => (input.offered
+          ? { text: input.offered.council, best: false, bar: null, href: input.offered.sourceUrl }
+          : { text: NONE.text, best: false, bar: null })),
+      },
+    ]),
   ];
-  return { kind: "schools", columns, rows: known(rows) };
+  const tags = new Set(inputs.map((input) => input.tag));
+  const notes = [
+    ...(tags.has(PHASES.primary) && tags.has(PHASES.secondary) ? [MIXED_PHASE_NOTE] : []),
+    ...(years.length > 0 ? [LAST_OFFERED_NOTE] : []),
+    ...(home ? [HOME_NOTE, DISTANCE_INSUFFICIENT_EXPLANATION] : []),
+  ];
+  return { kind: "schools", columns, rows, notes };
 }
 
 // ---- Homes -------------------------------------------------------------------------------------

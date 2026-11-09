@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { readAreaPageSeed, seedCache } from "../src/lib/area-page-seed";
 import { clientHeaders } from "../src/lib/evidence-service";
-import { INTERNAL_KEY_HEADER, RENDER_ID_HEADER, renderHeaders } from "../src/lib/server-render";
+import { AGENT_HEADER, INTERNAL_KEY_HEADER, RENDER_ID_HEADER, renderHeaders } from "../src/lib/server-render";
 import type { AreaSeedQuery } from "../src/lib/section-seed";
 import { TtlCache } from "../src/lib/ttl-cache";
 
@@ -80,6 +80,12 @@ test("a read that fails is left to the browser and not kept", async (t) => {
     "only the failed read is tried again");
 });
 
+test("a named team run's headers reach the API, which checks the key", () => {
+  const run = new Headers({ "x-close-knit-team-key": "key", "x-close-knit-team-user": "ck-warm" });
+  assert.deepEqual(clientHeaders(run), { "x-close-knit-team-key": "key", "x-close-knit-team-user": "ck-warm" });
+  assert.deepEqual(clientHeaders(new Headers({ "x-close-knit-team-key": "key" })), {}, "a key without a name is no run");
+});
+
 test("render headers need the key; a browser's copy is never passed on", (t) => {
   const saved = process.env.CLOSE_KNIT_INTERNAL_KEY;
   t.after(() => { if (saved === undefined) delete process.env.CLOSE_KNIT_INTERNAL_KEY; else process.env.CLOSE_KNIT_INTERNAL_KEY = saved; });
@@ -92,4 +98,18 @@ test("render headers need the key; a browser's copy is never passed on", (t) => 
   assert.deepEqual(renderHeaders(null), {}, "no render, nothing sent");
   const own = new Headers({ [INTERNAL_KEY_HEADER]: KEY, [RENDER_ID_HEADER]: "render-1" });
   assert.deepEqual(clientHeaders(own), { [INTERNAL_KEY_HEADER]: KEY, [RENDER_ID_HEADER]: "render-1" }, "the seed's own reads");
+});
+
+test("a bot's user agent reaches the API beside the key, so its pages share the bot's budget from every address", async (t) => {
+  const bot = "Mozilla/5.0 (compatible; Amazonbot/0.1; +https://developer.amazon.com/support/amazonbot)";
+  const reads = stubApi(t);
+  await readAreaPageSeed(QUERY, new Headers({ "x-forwarded-for": "52.70.0.1", "user-agent": bot }));
+  assert.ok(reads.length > 0);
+  for (const read of reads) assert.equal(read.headers[AGENT_HEADER], bot, read.url);
+  const viewer = new Headers({ "x-forwarded-for": "52.70.0.2", "user-agent": bot });
+  assert.deepEqual(clientHeaders(viewer), { "x-forwarded-for": "52.70.0.2", [INTERNAL_KEY_HEADER]: KEY, [AGENT_HEADER]: bot });
+  const person = new Headers({ "x-forwarded-for": "203.0.113.5", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0" });
+  assert.deepEqual(clientHeaders(person), { "x-forwarded-for": "203.0.113.5" }, "a person's user agent is not passed on");
+  delete process.env.CLOSE_KNIT_INTERNAL_KEY;
+  assert.deepEqual(clientHeaders(viewer), { "x-forwarded-for": "52.70.0.2" }, "no key: the API would not believe it");
 });

@@ -18,6 +18,14 @@ export interface NextLink {
   reload?: boolean;
 }
 
+/** The MCP server's page, from a data page's actions ("Use in AI assistant"). */
+export const AGENTS_LINK: NextLink = { label: "Use in AI assistant", href: "/agents", testId: "next-agents" };
+
+/** AGENTS_LINK for one place: its area id, sector or postcode rides along, so /agents asks about it. */
+export function agentsLink(about: string): NextLink {
+  return { ...AGENTS_LINK, href: `${AGENTS_LINK.href}?area=${encodeURIComponent(about)}` };
+}
+
 export interface NextColumns { up: string; inside: string; nearby: string; act: string }
 
 export const NEXT_COLUMNS: readonly { id: keyof NextColumns; title: string }[] = [

@@ -26,13 +26,13 @@ test("only the map modules import MapLibre itself, and the explorer loads them o
     .map((path) => path.slice(SRC.length + 1))
     .sort();
   // street-trees-map.ts is area-map's own (Street trees, Green streets): it loads with the map and uses only the type.
-  assert.deepEqual(importers, ["components/area-map.tsx", "components/home-mini-map-canvas.tsx", "components/match/match-overlays.tsx", "components/my-places-overlay.tsx", "components/ranking-top.tsx", "components/saved-overlay.tsx"]);
+  assert.deepEqual(importers, ["components/area-map.tsx", "components/home-mini-map-canvas.tsx", "components/match/match-overlays.tsx", "components/my-places-overlay.tsx", "components/ranking-top.tsx", "components/reach-panel.tsx", "components/saved-overlay.tsx"]);
   // The home page's mini map: its canvas loads after the page, never on the server.
   assert.match(read("components/home-mini-map.tsx"), /dynamic\(\(\) => import\("\.\/home-mini-map-canvas"\)[^\n]*\{ ssr: false \}/);
   assert.doesNotMatch(read("components/home-page.tsx"), /home-mini-map-canvas/);
   assert.doesNotMatch(read("components/close-knit.tsx"), /street-trees-map/);
   const explorer = read("components/close-knit.tsx");
-  for (const module of ["area-map", "match/match-overlays", "match/zone-draw", "my-places-overlay", "ranking-top", "saved-overlay"]) {
+  for (const module of ["area-map", "match/match-overlays", "match/zone-draw", "my-places-overlay", "ranking-top", "reach-panel", "saved-overlay"]) {
     assert.doesNotMatch(explorer, new RegExp(`^import [^;]* from "\\./${module}";`, "m"), `${module} is imported statically`);
     assert.match(explorer, new RegExp(`dynamic\\(\\(\\) => import\\("\\./${module}"\\)[^\\n]*\\{ ssr: false[ ,]`));
   }

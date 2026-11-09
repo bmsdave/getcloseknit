@@ -17,11 +17,14 @@ BOROUGH = {"id": "uk:lad:E09000007", "name": "Camden", "article4_areas": 21, "co
 
 class Loaded:
     def __init__(self, **rows):
-        self.rows = {"restriction": RESTRICTION, "broadband": BROADBAND, "settled": SETTLED, "borough": BOROUGH, **rows}
+        self.rows = {"restriction": RESTRICTION, "broadband": BROADBAND, "settled": SETTLED, "borough": BOROUGH,
+                     "article4-other": [], **rows}
 
     def execute(self, sql, params=()):
         part = sql.split("\n", 1)[0].removeprefix("-- evidence:area-home-")
         row = self.rows[part]
+        if isinstance(row, list):
+            return row
         return [row] if row else []
 
 
@@ -49,6 +52,44 @@ class HomeValueTests(unittest.TestCase):
         self.assertEqual(value["extend"]["article4Data"], "not-published")
         self.assertIn("No conservation area or householder Article 4 direction mapped here", value["notes"])
         self.assertIn("Islington has not published Article 4 data: check the council's map", value["notes"])
+
+    def test_other_article4_directions_are_said_never_read_as_none(self):
+        """r5 listing-check: E17 4PP read "no Article 4 direction recorded"; planning.data has three directions
+        (A4D768-770, change of use) over the whole of Lloyd Park's LSOA, none of them on householder works."""
+        restriction = {**RESTRICTION, "conservation_m2": 13_570.0, "article4_m2": 0.0, "restricted_m2": 13_570.0,
+                       "share": 0.1357}
+        other = [{"id": "pd:7010006756", "reference": "A4D768", "share": 1.0},
+                 {"id": "pd:7010006757", "reference": "A4D769", "share": 1.0},
+                 {"id": "pd:7010006758", "reference": "A4D770", "share": 0.9999},
+                 {"id": "pd:7010006477", "reference": "A4D481", "share": 0.0012}]  # an edge sliver: not counted
+        value = home.home_value(Loaded(restriction=restriction, **{"article4-other": other}), "uk:lsoa:E01004460")
+        extend = value["extend"]
+        self.assertEqual(extend["article4Share"], 0.0)
+        self.assertEqual(extend["otherArticle4"]["count"], 3)
+        self.assertEqual(extend["otherArticle4"]["share"], 1.0)
+        self.assertEqual(extend["otherArticle4"]["directions"][0],
+                         {"reference": "A4D768", "share": 1.0,
+                          "verifyUrl": "https://www.planning.data.gov.uk/entity/7010006756"})
+        self.assertIn("3 other Article 4 directions (not on householder works) cover 100% of the land: "
+                      "check what each restricts at its planning.data page", value["notes"])
+        # Two directions on 40% and 30%: the share is the largest one's, so the note says "at least" (their union
+        # may be larger), never a figure the directions together could exceed.
+        partly = [{"id": "pd:1", "reference": "A", "share": 0.4}, {"id": "pd:2", "reference": "B", "share": 0.3}]
+        notes = home.home_value(Loaded(restriction=restriction, **{"article4-other": partly}), "uk:lsoa:E01004460")
+        self.assertIn("2 other Article 4 directions (not on householder works) cover at least 40% of the land: "
+                      "check what each restricts at its planning.data page", notes["notes"])
+        self.assertEqual(home.home_value(Loaded(), "uk:lsoa:E01000842")["extend"]["otherArticle4"],
+                         {"share": 0.0, "count": 0, "directions": []})
+
+    def test_gets_home_headline_keeps_every_article4_fact(self):
+        from area_api import data_sections, data_select
+        other = [{"id": "pd:7010006756", "reference": "A4D768", "share": 1.0}]
+        value = home.home_value(Loaded(**{"article4-other": other}), "uk:lsoa:E01004460")
+        facts = data_select.headline({"available": True, **value}, data_sections.REGISTRY["home"].headline)
+        self.assertEqual(facts["extend.article4Data"], "published")
+        self.assertEqual(facts["extend.otherArticle4.count"], 1)
+        self.assertEqual(facts["extend.otherArticle4.directions"][0]["verifyUrl"],
+                         "https://www.planning.data.gov.uk/entity/7010006756")
 
     def test_outside_london_compares_with_the_region_and_unpublished_conservation_is_unknown(self):
         restriction = {**RESTRICTION, "region_code": "E12000002", "conservation_release_id": None,

@@ -140,13 +140,23 @@ test("stated needs name budgets, bedrooms, weights, and destinations", () => {
   const needs = brief.sections.find((section) => section.id === "needs")!;
   const text = needs.lines.map((line) => line.text).join("\n");
   const assumed = brief.sections.find((section) => section.id === "assumed")!;
-  // The default comfortable budget is an assumption, never a stated need.
-  assert.match(assumed.lines.map((line) => line.text).join("\n"), /£500,000/);
-  assert.doesNotMatch(text, /£500,000/);
-  assert.match(text, /£650,000/);
-  assert.match(text, /2 bedrooms/);
+  // Nothing entered: the default pair and bedrooms are never stated as the household's own.
+  assert.match(text, /Budget not set\./);
+  assert.match(text, /Bedrooms not set\./);
+  assert.doesNotMatch(text, /£650,000|£500,000|2 bedrooms/);
+  assert.doesNotMatch(assumed.lines.map((line) => line.text).join("\n"), /£500,000/);
   assert.match(text, /City office/);
   assert.match(text, /transit/);
+  for (const verdict of brief.verdicts) assert.doesNotMatch(verdict.price, /limit/);
+
+  // A typed maximum: the derived comfortable budget is an assumption, never a stated need.
+  Object.assign(input.profile, budgetsFor(700_000));
+  const typed = buildDecisionBrief(input);
+  const typedNeeds = typed.sections.find((section) => section.id === "needs")!.lines.map((line) => line.text).join("\n");
+  const typedAssumed = typed.sections.find((section) => section.id === "assumed")!.lines.map((line) => line.text).join("\n");
+  assert.match(typedNeeds, /up to £700,000/);
+  assert.match(typedNeeds, /2 bedrooms/);
+  assert.match(typedAssumed, /comfortable budget/);
 });
 
 test("your must-haves list utility bounds and unmet limits per area", () => {

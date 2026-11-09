@@ -7,14 +7,16 @@ Sources (OGL v3.0):
     register (URN, name, phase, type, ages, faith, admissions policy, postcode),
     report-card grades (inspections from November 2025) and the last graded
     overall effectiveness under the previous framework.
-  * DfE key stage 4 performance 2024/25 (provisional), school level:
-    $AE_WORK/202425_performance_tables_schools_provisional.csv, extracted from
-    $AE_DATA/schools/ks4_2024-25_all_data.zip. Attainment 8 and grade 5+ in
-    English and maths. Progress 8 is not published for 2024/25.
-  * Progress 8, latest year published (2023/24: there is none for 2024/25), from
-    the final school performance table inside the same zip
-    (data/202425_performance_tables_schools_final.csv, read in place). Load it
-    alone into schools already loaded with: python3 etl_schools.py progress8 <url>
+  * DfE key stage 4 performance 2024/25 (final), school level: the final school performance table
+    inside $AE_DATA/schools/ks4_2024-25_all_data.zip (data/202425_performance_tables_schools_final.csv,
+    read in place). Attainment 8 and grade 5+ in English and maths, source release
+    src-dfe-ks4-2024-25-final.
+  * Progress 8, latest year published (2023/24: there is none for 2024/25 or 2025/26), from the same
+    table. Load it alone into schools already loaded with: python3 etl_schools.py progress8 <url>
+  * The newest KS4 year: once the active release holds a newer year in school_observation
+    (etl_school_performance.py, etl_ks4_schools.py), python3 etl_schools.py ks4 <url> puts it in the
+    attributes (the map card's school list and REST getSchoolRanking read them), labelled with that
+    year's own release, touching nothing else. Run it after the release with the new year is activated.
   * Inspection observations (overall grade, every judgement of the last graded inspection, the
     last ungraded outcome) can be rewritten alone with: python3 etl_schools.py inspections <url>
   * Location: the school's postcode centre ($AE_DATA/boundaries/onspd-london-grid.csv); a school whose
@@ -56,7 +58,6 @@ import school_history_common as common  # noqa: E402
 
 DATA = os.environ.get("AE_DATA", os.path.expanduser("~/data"))
 WORK = os.environ.get("AE_WORK", os.path.join(DATA, "aework", "schools"))
-KS4_FILE = os.path.join(WORK, "202425_performance_tables_schools_provisional.csv")
 GRID = os.path.join(DATA, "boundaries", "onspd-london-grid.csv")
 ETL_VERSION = "close-knit-schools-1"
 OFSTED_URL = ("https://www.gov.uk/government/statistical-data-sets/"
@@ -66,6 +67,13 @@ KS4_ZIP = os.path.join(DATA, "schools", "ks4_2024-25_all_data.zip")
 KS4_FINAL_MEMBER = "data/202425_performance_tables_schools_final.csv"
 PROGRESS8_RELEASE = "src-dfe-ks4-2024-25-final-progress8"
 PROGRESS8_MEASURE = "Progress 8"
+KS4_PERIOD, KS4_YEAR, KS4_RELEASE = "202425", "2024/25", "src-dfe-ks4-2024-25-final"
+# GCSE measures in the attributes, by the labels api/area_api/schools.PERFORMANCE_AXES ranks on:
+# (label, final-table column, school_observation kind)
+KS4_MEASURES = (("Attainment 8", "attainment8_average", "ks4-attainment8"),
+                ("Grade 5+ in English and maths (%)", "engmath_95_percent", "ks4-em-grade5"))
+KS4_FINAL_ATTRIBUTION = ("Department for Education, key stage 4 performance ({what}). Contains public sector "
+                         "information licensed under the Open Government Licence v3.0.")
 # Ofsted's own per-school link (column "Web Link"); this search URL is the fallback.
 REPORT_URL = "https://reports.ofsted.gov.uk/search?q={urn}"
 
@@ -189,24 +197,106 @@ def observations(row: dict, ofsted_release: str) -> list[dict]:
     # A later ungraded inspection confirms (or flags) the last grade, including
     # grades from before the September 2019 framework that carry no OEIF row.
     ungraded = row.get("Ungraded inspection overall outcome")
-    ungraded_day = row.get("Ungraded inspection publication date") or row.get("Date of latest ungraded inspection")
-    if present(ungraded) and ungraded_day and ungraded_day != "NULL":
+    # The year it took place: a July visit is published in the next academic year.
+    ungraded_day = next((day for day in (row.get("Date of latest ungraded inspection"),
+                                         row.get("Ungraded inspection publication date")) if day and day != "NULL"), None)
+    if present(ungraded) and ungraded_day:
         out.append({"kind": "inspection-legacy", "academicYear": academic_year(ungraded_day),
                     "measure": "Ungraded inspection", "value": ungraded,
                     "sourceUrl": link, "sourceRelease": ofsted_release})
     return out
 
 
-def ks4_results() -> dict[str, dict]:
-    if not os.path.exists(KS4_FILE):
-        return {}
-    results = {}
-    with open(KS4_FILE, newline="", encoding="utf-8-sig") as handle:
-        for row in csv.DictReader(handle):
-            if row["breakdown_topic"] != "Total" or row["breakdown"] != "Total":
-                continue
-            results[row["school_urn"]] = row
-    return results
+def final_rows() -> list[dict]:
+    """The whole-cohort rows of the final school performance table, every year it holds; [] without the zip."""
+    if not os.path.exists(KS4_ZIP):
+        return []
+    with zipfile.ZipFile(KS4_ZIP) as archive, archive.open(KS4_FINAL_MEMBER) as raw:
+        return [row for row in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline=""))
+                if row["breakdown_topic"] == "Total" and row["breakdown"] == "Total"]
+
+
+def ks4_results(rows: Iterable[dict]) -> dict[str, dict]:
+    """URN -> the school's whole-cohort row of KS4_YEAR in the final table."""
+    return {row["school_urn"]: row for row in rows
+            if row["time_period"] == KS4_PERIOD and row["breakdown_topic"] == "Total" and row["breakdown"] == "Total"}
+
+
+def ks4_observations(result: dict) -> list[dict]:
+    cohort = int(number(result.get("pupil_count")) or 0)
+    observations = []
+    for measure, column, _ in KS4_MEASURES:
+        value = number(result.get(column))
+        observations.append({"kind": "performance", "academicYear": KS4_YEAR, "measure": measure, "value": value,
+                             "cohortSize": cohort, "suppressed": value is None, "sourceUrl": KS4_URL,
+                             "sourceRelease": KS4_RELEASE})
+    return observations
+
+
+# The newest KS4 year of the active release, from school_observation (value {value, suppressed[, code]}).
+LATEST_KS4_SQL = """SELECT o.urn, o.observation_kind, o.academic_year, o.value, o.cohort_size, o.source_release_id,
+  s.source_url
+FROM school_observation o JOIN source_release s ON s.id = o.source_release_id
+WHERE o.observation_kind = ANY(%(kinds)s) AND o.source_release_id IN (
+  SELECT source_release_id FROM product_release_member
+  WHERE release_id = (SELECT release_id FROM active_product_release))"""
+
+
+def latest_ks4(rows: Iterable[dict]) -> tuple[str | None, dict[str, dict[str, dict]]]:
+    """(newest academic year, URN -> kind -> its row) from LATEST_KS4_SQL rows."""
+    rows = list(rows)
+    year = max((row["academic_year"] for row in rows), default=None)
+    results: dict[str, dict[str, dict]] = {}
+    for row in rows:
+        if row["academic_year"] == year:
+            results.setdefault(row["urn"], {})[row["observation_kind"]] = row
+    return year, results
+
+
+def progress8_note(shown_year: str | None) -> str:
+    if shown_year:
+        return f"Progress 8 for 2024/25 and 2025/26 (not published; {shown_year} shown)"
+    return "Progress 8 (not published for 2024/25 or 2025/26)"
+
+
+def with_ks4(attributes: dict, results: dict[str, dict], academic_year: str) -> dict:
+    """School attributes with the GCSE observations replaced by the given year's school_observation rows and
+    the 'GCSE results' and 'Progress 8' missing notes rewritten; everything else kept."""
+    labels = {measure for measure, _, _ in KS4_MEASURES}
+    observations = [o for o in attributes.get("observations", [])
+                    if not (o.get("kind") == "performance" and o.get("measure") in labels)]
+    for measure, _, kind in KS4_MEASURES:
+        if kind in results:
+            row = results[kind]
+            observations.append({"kind": "performance", "academicYear": academic_year, "measure": measure,
+                                 "value": row["value"].get("value"), "cohortSize": row["cohort_size"],
+                                 "suppressed": bool(row["value"].get("suppressed")),
+                                 "sourceUrl": row["source_url"], "sourceRelease": row["source_release_id"]})
+    shown = next((o.get("academicYear") for o in observations if o.get("measure") == PROGRESS8_MEASURE), None)
+    missing = [m for m in attributes.get("missingObservations", [])
+               if not m.startswith(("GCSE results", "Progress 8"))]
+    if not results:
+        missing.append(f"GCSE results {academic_year} (no published school-level figures)")
+    missing.append(progress8_note(shown))
+    return {**attributes, "observations": observations, "missingObservations": missing}
+
+
+def load_ks4(url: str) -> None:
+    """The newest KS4 year of the active release into secondary schools' attributes, touching nothing else."""
+    import psycopg
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(url) as conn, conn.cursor(row_factory=dict_row) as cur:
+        year, results = latest_ks4(cur.execute(LATEST_KS4_SQL, {"kinds": [kind for _, _, kind in KS4_MEASURES]}))
+        if year is None:
+            raise SystemExit("ks4: the active release holds no KS4 results in school_observation")
+        schools = list(cur.execute("SELECT urn, attributes FROM school WHERE phase = 'secondary'"))
+        cur.executemany("UPDATE school SET attributes = %s WHERE urn = %s",
+                        [(json.dumps(with_ks4(row["attributes"], results.get(row["urn"], {}), year)), row["urn"])
+                         for row in schools])
+        releases = sorted({r["source_release_id"] for kinds in results.values() for r in kinds.values()})
+    print(f"ks4: {sum(1 for row in schools if row['urn'] in results)} of {len(schools)} secondary schools with "
+          f"KS4 {year} ({', '.join(releases)})")
 
 
 def progress8_results(rows: Iterable[dict]) -> dict[str, dict]:
@@ -237,20 +327,12 @@ def with_progress8(attributes: dict, result: dict | None) -> dict:
     missing = [m for m in attributes.get("missingObservations", []) if not m.startswith("Progress 8")]
     if result:
         observations.append(progress8_observation(result))
-        missing.append(f"Progress 8 for 2024/25 (not published; {result['year']} shown)")
-    else:
-        missing.append("Progress 8 (not published for 2024/25)")
+    missing.append(progress8_note(result["year"] if result else None))
     return {**attributes, "observations": observations, "missingObservations": missing}
 
 
-def read_progress8() -> dict[str, dict]:
-    if not os.path.exists(KS4_ZIP):
-        return {}
-    with zipfile.ZipFile(KS4_ZIP) as archive, archive.open(KS4_FINAL_MEMBER) as raw:
-        return progress8_results(csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig", newline="")))
-
-
-def register_progress8(cur) -> None:
+def register_final(cur, release: str, attribution: str, caveats: list[str]) -> None:
+    """A source release read from the KS4 zip (its sha256; release date = the date it was retrieved)."""
     digest = hashlib.sha256()
     with open(KS4_ZIP, "rb") as handle:
         while chunk := handle.read(1 << 20):
@@ -261,21 +343,28 @@ def register_progress8(cur) -> None:
              attribution, transformation_version, geography_vintage, validation_status, caveats)
            VALUES (%s, %s, now(), %s, %s, 'OGL-3.0', %s, %s, '2021', 'passed', %s)
            ON CONFLICT (id) DO NOTHING""",
-        (PROGRESS8_RELEASE, KS4_URL, retrieved, digest.hexdigest(),
-         "Department for Education, key stage 4 performance (final school tables, Progress 8). Contains "
-         "public sector information licensed under the Open Government Licence v3.0.", ETL_VERSION,
-         ["Progress 8 is not published for 2024/25 or 2025/26 (no key stage 2 baseline); the latest "
-          "published year (2023/24) is shown.",
-          "Progress 8 compares pupils with others nationally who had similar primary results: 0 is "
-          "average, +0.5 is half a grade better per subject.",
-          "Release date is the date the zip was retrieved."]))
+        (release, KS4_URL, retrieved, digest.hexdigest(), attribution, ETL_VERSION,
+         caveats + ["Release date is the date the zip was retrieved."]))
+
+
+def register_progress8(cur) -> None:
+    register_final(cur, PROGRESS8_RELEASE, KS4_FINAL_ATTRIBUTION.format(what="final school tables, Progress 8"),
+                   ["Progress 8 is not published for 2024/25 or 2025/26 (no key stage 2 baseline); the latest "
+                    "published year (2023/24) is shown.",
+                    "Progress 8 compares pupils with others nationally who had similar primary results: 0 is "
+                    "average, +0.5 is half a grade better per subject."])
+
+
+def register_ks4(cur) -> None:
+    register_final(cur, KS4_RELEASE, KS4_FINAL_ATTRIBUTION.format(what=f"{KS4_YEAR}, final school tables"),
+                   [f"Final {KS4_YEAR} figures; Progress 8 is not published for 2024/25 or 2025/26."])
 
 
 def load_progress8(url: str) -> None:
     """Adds Progress 8 to schools already loaded, touching nothing else."""
     import psycopg
 
-    results = read_progress8()
+    results = progress8_results(final_rows())
     with psycopg.connect(url) as conn, conn.cursor() as cur:
         register_progress8(cur)
         schools = list(cur.execute("SELECT urn, attributes FROM school WHERE phase = 'secondary'"))
@@ -347,11 +436,11 @@ def main(url: str, add_missing: bool = False) -> None:
             if row["easting"] and row["northing"]:
                 grid[row["postcode"]] = (float(row["easting"]), float(row["northing"]))
     points = gias_points()
-    ks4 = ks4_results()
-    progress8 = read_progress8()
+    final = final_rows()
+    ks4 = ks4_results(final)
+    progress8 = progress8_results(final)
     as_of = os.path.basename(path).rsplit("_", 1)[-1].removesuffix(".csv")
     ofsted_release = "src-ofsted-latest-inspections-" + datetime.strptime(as_of, "%d%b%Y").strftime("%Y-%m")
-    ks4_release = "src-dfe-ks4-2024-25-provisional"
 
     staged, unplaced = [], 0
     for row in rows:
@@ -365,17 +454,10 @@ def main(url: str, add_missing: bool = False) -> None:
         missing = []
         phase = PHASES[row["Ofsted phase"]]
         result = ks4.get(row["URN"]) if phase == "secondary" else None
-        cohort = int(number(result["pupil_count"]) or 0) if result else None
         if result:
-            for measure, column in (("Attainment 8", "attainment8_average"),
-                                    ("Grade 5+ in English and maths (%)", "engmath_95_percent")):
-                value = number(result.get(column))
-                out = {"kind": "performance", "academicYear": "2024/25", "measure": measure,
-                       "value": value, "cohortSize": cohort, "suppressed": value is None,
-                       "sourceUrl": KS4_URL, "sourceRelease": ks4_release}
-                obs.append(out)
+            obs.extend(ks4_observations(result))
         elif phase == "secondary":
-            missing.append("GCSE results 2024/25 (no published school-level figures)")
+            missing.append(f"GCSE results {KS4_YEAR} (no published school-level figures)")
         else:
             missing.append("Key stage 2 results (not loaded yet)")
         if not any(o["kind"].startswith("inspection") for o in obs):
@@ -397,25 +479,20 @@ def main(url: str, add_missing: bool = False) -> None:
     with psycopg.connect(url) as conn, conn.cursor() as cur:
         if progress8:
             register_progress8(cur)
-        for source_id, source_url, release_date, attribution, caveats in (
-            (ofsted_release, OFSTED_URL, datetime.strptime(as_of, "%d%b%Y").date().isoformat(),
+        if ks4:
+            register_ks4(cur)
+        cur.execute(
+            """INSERT INTO source_release (id, source_url, retrieved_at, release_date, sha256, licence,
+                 attribution, transformation_version, geography_vintage, validation_status, caveats)
+               VALUES (%s, %s, now(), %s, %s, 'OGL-3.0', %s, %s, '2021', 'passed', %s)
+               ON CONFLICT (id) DO NOTHING""",
+            (ofsted_release, OFSTED_URL, datetime.strptime(as_of, "%d%b%Y").date().isoformat(), checksum,
              "Ofsted state-funded schools inspections and outcomes. Contains public sector information "
-             "licensed under the Open Government Licence v3.0.",
+             "licensed under the Open Government Licence v3.0.", ETL_VERSION,
              ["Report-card grades (from November 2025) and legacy overall judgements are different scales and are never combined.",
               "Schools are placed at their postcode centre (GIAS's point beyond the London postcode grid); "
               "state schools up to 2 km beyond the covered area are included (attribute outsideLondon: "
-              "beyond every London borough)."]),
-            (ks4_release, KS4_URL, "2025-10-16",
-             "Department for Education, key stage 4 performance 2024/25 (provisional). Contains public "
-             "sector information licensed under the Open Government Licence v3.0.",
-             ["Provisional figures; Progress 8 is not published for 2024/25."]),
-        ):
-            cur.execute(
-                """INSERT INTO source_release (id, source_url, retrieved_at, release_date, sha256, licence,
-                     attribution, transformation_version, geography_vintage, validation_status, caveats)
-                   VALUES (%s, %s, now(), %s, %s, 'OGL-3.0', %s, %s, '2021', 'passed', %s)
-                   ON CONFLICT (id) DO NOTHING""",
-                (source_id, source_url, release_date, checksum, attribution, ETL_VERSION, caveats))
+              "beyond every London borough)."]))
         if not add_missing:
             cur.execute("DELETE FROM school_observation")
             cur.execute("UPDATE school SET predecessor_urn = NULL, successor_urn = NULL")
@@ -446,6 +523,8 @@ def main(url: str, add_missing: bool = False) -> None:
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "progress8":
         load_progress8(sys.argv[2])
+    elif len(sys.argv) == 3 and sys.argv[1] == "ks4":
+        load_ks4(sys.argv[2])
     elif len(sys.argv) == 3 and sys.argv[1] == "inspections":
         load_inspections(sys.argv[2])
     elif len(sys.argv) == 3 and sys.argv[1] == "add-missing":

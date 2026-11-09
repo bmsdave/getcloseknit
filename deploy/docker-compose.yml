@@ -65,11 +65,20 @@ services:
       CLOSE_KNIT_API_URL: http://api:8080
       # The same value as the api's: a server render's reads carry it and count as one page view.
       CLOSE_KNIT_INTERNAL_KEY: ${CLOSE_KNIT_INTERNAL_KEY:-}
+      # The owner's preview link (web/src/app/preview/route.ts) checks this key before it sets the cookie.
+      CLOSE_KNIT_PREVIEW_KEY: ${CLOSE_KNIT_PREVIEW_KEY:-}
       CLOSE_KNIT_PUBLIC_URL: ${CLOSE_KNIT_PUBLIC_URL:-http://localhost:4180}
       # Meta robots (web/src/lib/seo.ts): pages are indexable only with CLOSE_KNIT_ACCESS=public set
       # explicitly; unset stays noindex, so a missing .env line never lists the site by accident.
       # Caddy keeps its own default (public, no login: docker-compose.prod.yml).
       CLOSE_KNIT_ACCESS: ${CLOSE_KNIT_ACCESS:-private}
+      # robots.txt and the proxy's 403 (web/src/lib/ai-crawlers.ts): unset keeps AI training, refused search and SEO data
+      # crawlers out of a public site; "1" lets them in.
+      CLOSE_KNIT_AI_TRAINING_CRAWL: ${CLOSE_KNIT_AI_TRAINING_CRAWL:-}
+      CLOSE_KNIT_REFUSED_SEARCH_CRAWL: ${CLOSE_KNIT_REFUSED_SEARCH_CRAWL:-}
+      CLOSE_KNIT_SEO_CRAWL: ${CLOSE_KNIT_SEO_CRAWL:-}
+      # IndexNow's key, served at /indexnow-key.txt (deploy/tools/indexnow.py pings after each release); unset: 404.
+      CLOSE_KNIT_INDEXNOW_KEY: ${CLOSE_KNIT_INDEXNOW_KEY:-}
       # Shown on /privacy; see docs/legal/ico-registration.md
       CLOSE_KNIT_CONTROLLER: ${CLOSE_KNIT_CONTROLLER:-}
       CLOSE_KNIT_CONTACT_EMAIL: ${CLOSE_KNIT_CONTACT_EMAIL:-}
@@ -118,10 +127,25 @@ services:
       # Assistant egress CIDRs (comma-separated) whose MCP sessions get their own budgets; empty = the
       # published Claude and ChatGPT ranges (api/area_api/assistant_ranges.py), "none" = off.
       CLOSE_KNIT_ASSISTANT_RANGES: ${CLOSE_KNIT_ASSISTANT_RANGES:-}
-      # Search crawler CIDRs charged to the crawler class; empty = Google's and Bing's published ranges
-      # (api/area_api/crawler_ranges.py), "none" = off.
+      # Search crawler CIDRs charged to the crawler class; empty = Google's, Bing's, OpenAI's and Perplexity's published
+      # ranges (api/area_api/crawler_ranges.py), "none" = off. Claude-SearchBot and Claude-User join it by user agent AND
+      # address (crawler_ranges.VERIFIED_AGENTS); empty = Anthropic's published list, "none" = off.
       CLOSE_KNIT_RATE_CRAWLER: ${CLOSE_KNIT_RATE_CRAWLER:-}
       CLOSE_KNIT_CRAWLER_RANGES: ${CLOSE_KNIT_CRAWLER_RANGES:-}
+      CLOSE_KNIT_CLAUDE_SEARCHBOT_RANGES: ${CLOSE_KNIT_CLAUDE_SEARCHBOT_RANGES:-}
+      CLOSE_KNIT_CLAUDE_USER_RANGES: ${CLOSE_KNIT_CLAUDE_USER_RANGES:-}
+      # Every address of one named bot shares this ceiling too (ratelimit.py "bot").
+      CLOSE_KNIT_RATE_BOT: ${CLOSE_KNIT_RATE_BOT:-}
+      # The crawler trap's 24 h bans (api/area_api/crawler_trap.py): one file on the bans tmpfs volume, shared by the api
+      # workers and the mcp process. CLOSE_KNIT_TRAP_FREE_CRAWL "1" never bans (FLAGS.md); unset bans once public.
+      CLOSE_KNIT_BAN_STORE: /run/close-knit-bans/bans.sqlite3
+      # The live TfL check's 7-day answers and token bucket (api/area_api/live_tfl.py) on the same volume: one cache
+      # for the api workers and the mcp process, kept across a production redeploy (docker-compose.prod.yml), so the
+      # first find_areas after a deploy does not ask TfL again about every row.
+      CLOSE_KNIT_LIVE_CACHE: /run/close-knit-bans/live-tfl.sqlite3
+      CLOSE_KNIT_TRAP_FREE_CRAWL: ${CLOSE_KNIT_TRAP_FREE_CRAWL:-}
+      # Token from OpenAI's plugin portal (MCPs → Connect), served at /.well-known/openai-apps-challenge.
+      CLOSE_KNIT_OPENAI_APPS_CHALLENGE: ${CLOSE_KNIT_OPENAI_APPS_CHALLENGE:-}
       # Legacy single rates: the minute window of default and bulk.
       CLOSE_KNIT_RATE_LIMIT: ${CLOSE_KNIT_RATE_LIMIT:-}
       CLOSE_KNIT_TILE_RATE_LIMIT: ${CLOSE_KNIT_TILE_RATE_LIMIT:-}
@@ -152,16 +176,41 @@ services:
       CLOSE_KNIT_COUNCIL_TAX_BAND: ${CLOSE_KNIT_COUNCIL_TAX_BAND:-}
       CLOSE_KNIT_OWNERSHIP: ${CLOSE_KNIT_OWNERSHIP:-}
       CLOSE_KNIT_CENSUS_RANKED: ${CLOSE_KNIT_CENSUS_RANKED:-}
+      CLOSE_KNIT_SCHOOL_PUPIL_MIX_RANKED: ${CLOSE_KNIT_SCHOOL_PUPIL_MIX_RANKED:-}
       CLOSE_KNIT_ENGLAND: ${CLOSE_KNIT_ENGLAND:-}
+      CLOSE_KNIT_FLIGHTS_CAA: ${CLOSE_KNIT_FLIGHTS_CAA:-}
+      CLOSE_KNIT_CRIME_PARTIAL_YEAR: ${CLOSE_KNIT_CRIME_PARTIAL_YEAR:-}
+      CLOSE_KNIT_CRIME_LAST_KNOWN: ${CLOSE_KNIT_CRIME_LAST_KNOWN:-}
+      CLOSE_KNIT_GOOGLE_ROUTE_EMBED: ${CLOSE_KNIT_GOOGLE_ROUTE_EMBED:-}
+      # Maps Embed API key (referrer-restricted browser key); used only while CLOSE_KNIT_GOOGLE_ROUTE_EMBED is on.
+      CLOSE_KNIT_GOOGLE_EMBED_KEY: ${CLOSE_KNIT_GOOGLE_EMBED_KEY:-}
       CLOSE_KNIT_SCHOOL_LINKS_GSG: ${CLOSE_KNIT_SCHOOL_LINKS_GSG:-}
       CLOSE_KNIT_SCHOOL_LINKS_LOCRATING: ${CLOSE_KNIT_SCHOOL_LINKS_LOCRATING:-}
       # Open /mcp tools answer "coming soon" unless this is "1" (never follows CLOSE_KNIT_ACCESS).
       CLOSE_KNIT_MCP_DATA: ${CLOSE_KNIT_MCP_DATA:-}
       # "1": /mcp tools take intent + rate_previous and answers carry a callId (call_notes.py, FLAGS.md).
       CLOSE_KNIT_MCP_REQUEST_NOTES: ${CLOSE_KNIT_MCP_REQUEST_NOTES:-}
+      # Live TfL Journey Planner check (live_tfl.py, FLAGS.md): only "1" turns it on; the key lifts the quota.
+      CLOSE_KNIT_LIVE_TFL: ${CLOSE_KNIT_LIVE_TFL:-}
+      CLOSE_KNIT_TFL_APP_KEY: ${CLOSE_KNIT_TFL_APP_KEY:-}
+      # Reach map and the two bands the timetable covers badly (reach.py, FLAGS.md).
+      CLOSE_KNIT_REACH_MAP: ${CLOSE_KNIT_REACH_MAP:-}
+      CLOSE_KNIT_REACH_WEAK_BANDS: ${CLOSE_KNIT_REACH_WEAK_BANDS:-}
+      CLOSE_KNIT_REACH_ALL_TRANSPORT: ${CLOSE_KNIT_REACH_ALL_TRANSPORT:-}
+      CLOSE_KNIT_REACH_STREET_MODES: ${CLOSE_KNIT_REACH_STREET_MODES:-}
+      CLOSE_KNIT_REACH_EXACT_PINS: ${CLOSE_KNIT_REACH_EXACT_PINS:-}
+      CLOSE_KNIT_REACH_ENGLAND: ${CLOSE_KNIT_REACH_ENGLAND:-}
+      # The owner's preview (FLAGS.md): the key's own requests see these flags on, and nobody else's do.
+      CLOSE_KNIT_PREVIEW_KEY: ${CLOSE_KNIT_PREVIEW_KEY:-}
+      CLOSE_KNIT_PREVIEW_FLAGS: ${CLOSE_KNIT_PREVIEW_FLAGS:-}
+      # Our persona runs and checks: a run named in X-Close-Knit-Team-User gets one person's budget (ratelimit.py).
+      CLOSE_KNIT_TEAM_KEY: ${CLOSE_KNIT_TEAM_KEY:-}
+      # A page view keeps its visitor's country (from the IP address, which is not kept; migration 141). Only "1" is on.
+      CLOSE_KNIT_VISITOR_COUNTRY: ${CLOSE_KNIT_VISITOR_COUNTRY:-}
       # RFC 8594 Sunset of the deprecated field names (YYYY-MM-DD; unset: no Sunset header). RELEASE-CHECKLIST.md 6zm.
       CLOSE_KNIT_ALIAS_SUNSET: ${CLOSE_KNIT_ALIAS_SUNSET:-}
     ports: ["127.0.0.1:8080:8080"]
+    volumes: ["close-knit-bans:/run/close-knit-bans"]
     depends_on:
       database:
         condition: service_healthy
@@ -180,10 +229,20 @@ services:
     environment:
       <<: *api-environment
       WEB_CONCURRENCY: "1"
+      # A few typical find_areas calls in the background at start-up (api/area_api/warm_up.py, TfL never asked), so
+      # the first person after a deploy does not wait for this process's caches.
+      CLOSE_KNIT_WARM_UP: "1"
+      # Whole answers of read-only tools in this process's memory, up to 64 MB (api/area_api/answer_cache.py): MCP
+      # replies echo their call's id, so nothing in front of this service can hold them.
+      CLOSE_KNIT_ANSWER_CACHE: "1"
     ports: ["127.0.0.1:8081:8080"]
+    volumes: ["close-knit-bans:/run/close-knit-bans"]
     depends_on:
       database:
         condition: service_healthy
 
 volumes:
   close-knit-postgres:
+  # The crawler trap's bans and the live TfL cache: in memory only (gone on a reboot), owned by the api image's user.
+  close-knit-bans:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=64m,uid=65532,gid=65532,mode=0700"}

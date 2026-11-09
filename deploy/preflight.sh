@@ -80,6 +80,45 @@ else
     done <<< "$data_checks"
 fi
 
+if [ "$mode" = "prod" ]; then
+    echo "== Crawler trap bans (docker-compose.prod.yml: /run/close-knit-bans, kept across redeploys)"
+    if [ "$(stat -c %u:%a /run/close-knit-bans 2>/dev/null)" = "65532:700" ]; then pass "/run/close-knit-bans is the api user's"
+    else fail "/run/close-knit-bans is missing or not the api user's (65532, 0700): run the tmpfiles.d step of bootstrap-host.sh as root"; fi
+fi
+
+echo "== Disk (tools/server-cleanup.sh log)"
+# Cleanup runs daily and after each ship. A WARN here means cleaning no longer keeps the disk under 85%: buy more
+# disk (one-click VPS upgrade first; an additional disk is slower and outside the daily backup).
+if [ "$mode" = "prod" ]; then
+    cleanup_log="${CLOSE_KNIT_CLEANUP_LOG:-/srv/backups/cleanup.log}"
+    disk_now="$(df --output=pcent / | tail -1 | tr -dc '0-9')"
+    if [ -f "$cleanup_log" ]; then
+        since="$(date -u -d '14 days ago' +%Y-%m-%d)"
+        recent="$(awk -v since="$since" '$1 >= since' "$cleanup_log")"
+        runs="$(printf '%s\n' "$recent" | grep -c 'before=')"
+        high="$(printf '%s\n' "$recent" | sed -n 's/.*before=\([0-9]*\).*/\1/p' | awk '$1 >= 85' | wc -l | tr -d ' ')"
+        last_after="$(tail -1 "$cleanup_log" | sed -n 's/.*after=\([0-9]*\).*/\1/p')"
+        if [ "${last_after:-0}" -ge 85 ]; then
+            warn "disk ${last_after}% used after cleanup: buy more disk (VPS upgrade recommended)"
+        elif [ "$runs" -ge 7 ] && [ $((high * 2)) -ge "$runs" ]; then
+            warn "cleanup started above 85% in $high of $runs runs (14 days): buy more disk (VPS upgrade recommended)"
+        else
+            pass "disk ${disk_now}% used; cleanup started above 85% in $high of $runs runs (14 days)"
+        fi
+    else
+        warn "no cleanup log at $cleanup_log (ship.sh installs the daily cleanup); disk ${disk_now}% used"
+    fi
+fi
+
+echo "== Crawler ranges (tools/crawler_ranges_check.py)"
+# Only a warning: an operator's list moving is the owner's to read, and a source being down says nothing about it.
+if ranges_report="$(python3 -I "$deploy_dir/tools/crawler_ranges_check.py" --timeout 10 2>&1)"; then
+    pass "crawler ranges match the operators' lists"
+else
+    warn "crawler ranges differ from the operators' lists, or a source could not be read:"
+    printf '%s\n' "$ranges_report"
+fi
+
 echo "== Notification channels (python -m area_api.notify test)"
 probe="${CLOSE_KNIT_CONTACT_EMAIL:-preflight@example.invalid}"
 if "${compose[@]}" exec -T api python -m area_api.notify test "$probe"; then
@@ -152,15 +191,10 @@ if printf '%s' "$codes" | grep -q ' 429'; then
 else
     fail "no 429 in a burst of $burst requests ($codes)"
 fi
-# Right after the burst the bucket is still empty: a 429 must carry Retry-After through the web.
-retry=""
-for _ in 1 2 3 4 5; do
-    head="$(curl -s -i -o /dev/null -D - -m 15 "$web_url/api/v1/stations?q=bank" | tr -d '\r')"
-    if printf '%s' "$head" | head -1 | grep -q ' 429'; then
-        retry="$(printf '%s\n' "$head" | grep -i '^retry-after:' | tr '\n' ' ')"
-        break
-    fi
-done
+# A 429 must carry Retry-After through the web. The bucket refills as this runs (5 tokens a second at 300/minute), so a
+# few requests in a row can each find a token: these go in parallel to empty it again.
+retry="$(seq 40 | xargs -P 20 -I{} curl -s -i -o /dev/null -D - -m 15 "$web_url/api/v1/stations?q=bank" 2>/dev/null \
+    | tr -d '\r' | grep -i '^retry-after:' | head -1)"
 if [ -n "$retry" ]; then pass "a 429 through the web carries Retry-After ($retry)"; else
     fail "no 429 with Retry-After on the web response after the burst"; fi
 

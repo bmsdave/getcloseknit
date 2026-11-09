@@ -7,7 +7,9 @@ import { areaDisplayName } from "@/lib/area-labels";
 import { demoFriendlyFields } from "@/lib/area-labels-fixture";
 import { loadAreaPages, loadAreaProfile } from "@/lib/area-pages-data";
 import { serverDefaults, serverStandouts } from "@/lib/deployment";
-import { homesTable, parseCompareQuery, placesTable, schoolsTable, type CompareKind, type CompareTable } from "@/lib/compare-table";
+import {
+  homesTable, parseCompareQuery, placesTable, schoolCompareInput, schoolsTable, type CompareKind, type CompareTable, type SchoolCompareInput,
+} from "@/lib/compare-table";
 import type { GeographyId } from "@/lib/contracts";
 import { REAL_PILOT_RELEASE, type DataMode } from "@/lib/map-state";
 import { loadPropertyProfile } from "@/lib/property-profile-server";
@@ -20,10 +22,12 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-async function loadTable(kind: CompareKind, ids: string[]): Promise<{ table: CompareTable; mode: DataMode }> {
+async function loadTable(kind: CompareKind, ids: string[]): Promise<{ table: CompareTable; mode: DataMode; schools?: SchoolCompareInput[] }> {
   if (kind === "schools") {
     const loaded = await Promise.all(ids.map(async (urn) => ({ urn, ...(await loadSchoolCard(urn)) })));
-    return { table: schoolsTable(loaded), mode: loaded[0]?.mode ?? "demo" };
+    // The browser gets the slim inputs and adds the home rows from a postcode kept on the device.
+    const schools = loaded.map(({ urn, card }) => schoolCompareInput(urn, card));
+    return { table: schoolsTable(schools), mode: loaded[0]?.mode ?? "demo", schools };
   }
   if (kind === "homes") {
     const loaded = await Promise.all(ids.map(async (uprn) => ({ uprn, ...(await loadPropertyProfile(uprn)) })));
@@ -58,10 +62,10 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
       </AreaPageShell>
     );
   }
-  const { table, mode } = await loadTable(kind, ids);
+  const { table, mode, schools } = await loadTable(kind, ids);
   return (
     <AreaPageShell testId="compare-page">
-      <CompareView table={table} source={kind === "places" ? { mode, release: (await serverDefaults()).release ?? (mode === "real" ? REAL_PILOT_RELEASE : "demo") } : undefined} />
+      <CompareView table={table} schools={schools} source={kind === "places" ? { mode, release: (await serverDefaults()).release ?? (mode === "real" ? REAL_PILOT_RELEASE : "demo") } : undefined} />
       <DemoNote mode={mode} />
     </AreaPageShell>
   );

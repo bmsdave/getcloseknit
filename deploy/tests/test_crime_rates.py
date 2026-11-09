@@ -97,7 +97,7 @@ class FallbackRowTests(unittest.TestCase):
             return etl_crime_release.build("2026-08", self._GEOGRAPHY)
 
     def test_fallback_row_carries_the_carriers_count_and_breakdown_scaled(self):
-        values, breakdown, _, _, record, _ = self._build()
+        values, breakdown, _, _, record, _, _ = self._build()
         msoa_rate = round(104 / 3000 * 1000, 2)  # 34.67
         row = next(v for v in values if v[0] == "uk:lsoa:E01000001" and v[2] == "2026-08-01")
         self.assertEqual(row[3], msoa_rate)
@@ -108,7 +108,7 @@ class FallbackRowTests(unittest.TestCase):
         self.assertEqual(record["lsoa_snap_gap_fallbacks_latest"], 1)
 
     def test_the_carriers_own_rows_are_unchanged(self):
-        values, breakdown, _, _, _, _ = self._build()
+        values, breakdown, _, _, _, _, _ = self._build()
         row = next(v for v in values if v[0] == "uk:msoa:E02000001" and v[2] == "2026-08-01")
         self.assertEqual(row[6], "observed")
         self.assertEqual(row[5], 104)
@@ -187,7 +187,7 @@ class EtlBuildTests(unittest.TestCase):
             return etl_crime_release.build("2026-08", geography)
 
     def test_build_keeps_013a_observed_at_its_own_rate(self):
-        values, _, _, _, record, _ = self._build()
+        values, _, _, _, record, _, _ = self._build()
         msoa = next(v for v in values if v[0] == "uk:msoa:E02000972" and v[2] == "2026-08-01")
         self.assertEqual(msoa[3], _WESTMINSTER_013_MSOA_RATE)  # sanity: matches the live release
         row = next(v for v in values if v[0] == "uk:lsoa:E01004715" and v[2] == "2026-08-01")
@@ -293,7 +293,7 @@ class EnglandForceTests(unittest.TestCase):
         all_forces = {"city-of-london": 10, "west-yorkshire": 100, "cleveland": 5}
         forces = {m: dict(all_forces) for m in crime_rates.month_list("2026-08", 23)}
         del forces["2026-08"]["cleveland"]  # Cleveland misses the latest month
-        values, _, utility, latest, record, _ = self._build(forces)
+        values, _, utility, latest, record, _, _ = self._build(forces)
         latest_rows = {v[0]: v for v in values if v[2] == "2026-08-01"}
         # Each region ranks on its own: the higher LSOA of each region is its 100th percentile.
         self.assertEqual(latest_rows["uk:lsoa:LE090000011"][4], 100)

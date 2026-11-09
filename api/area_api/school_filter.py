@@ -134,7 +134,7 @@ def text(value: Mapping[str, Any]) -> str:
     return "_".join(segments) or "on"
 
 
-def _gender(point: Mapping[str, Any]) -> str:
+def point_gender(point: Mapping[str, Any]) -> str:
     intake = str(point.get("intake") or "")
     return "girls" if intake.startswith("Girls") else "boys" if intake.startswith("Boys") else "mixed"
 
@@ -146,7 +146,7 @@ def matches(point: Mapping[str, Any], value: Mapping[str, Any]) -> bool:
     phase = "private" if independent else point.get("stage") or point.get("phase")
     if phase not in value["phases"]:
         return False
-    if value.get("gender") and _gender(point) != value["gender"]:
+    if value.get("gender") and point_gender(point) != value["gender"]:
         return False
     if value.get("faith"):
         has_faith = bool(str(point.get("faith") or "").strip()) and not _NO_FAITH.match(str(point.get("faith")).strip())

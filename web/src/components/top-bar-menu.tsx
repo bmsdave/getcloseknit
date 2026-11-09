@@ -80,7 +80,7 @@ export function TopBarMenu(props: TopBarMenuProps) {
   const menu = useDisclosure();
   return (
     <div className="top-menu" ref={menu.wrap}>
-      <button {...menu.buttonProps} className="top-menu-toggle" data-testid="top-menu-toggle" aria-label="Menu">
+      <button {...menu.buttonProps} className="top-menu-toggle" data-control="site.menu" data-testid="top-menu-toggle" aria-label="Menu">
         <KnitIcon name="menu" colour="var(--icon-yarn, currentColor)" className="top-menu-knit" style={{ width: 18, height: 18 }} />
       </button>
       {menu.open && (

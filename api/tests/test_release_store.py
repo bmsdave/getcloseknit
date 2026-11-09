@@ -163,6 +163,26 @@ class PresetPackTests(unittest.TestCase):
             reader.preset_pack("gyms", lambda: {}, level="borough")
 
 
+class BuildTimeoutTests(unittest.TestCase):
+    def test_the_build_replaces_the_request_timeout_with_its_own(self):
+        environ = {"CLOSE_KNIT_DB_STATEMENT_TIMEOUT_MS": "20000"}
+        release_build.use_build_timeout(environ)
+        self.assertEqual(environ["CLOSE_KNIT_DB_STATEMENT_TIMEOUT_MS"], "300000")
+
+    def test_the_build_timeout_can_be_set(self):
+        environ = {"CLOSE_KNIT_DB_STATEMENT_TIMEOUT_MS": "20000", "CLOSE_KNIT_BUILD_STATEMENT_TIMEOUT_MS": "600000"}
+        release_build.use_build_timeout(environ)
+        self.assertEqual(environ["CLOSE_KNIT_DB_STATEMENT_TIMEOUT_MS"], "600000")
+
+    def test_main_sets_it_before_the_first_connection(self):
+        with mock.patch.dict(release_build.os.environ, {"CLOSE_KNIT_DB_STATEMENT_TIMEOUT_MS": "20000"}), \
+                mock.patch.object(release_store, "raise_errors", release_store.raise_errors), \
+                mock.patch("area_api.repository._database_url", side_effect=RuntimeError("stop")):
+            with self.assertRaises(RuntimeError):
+                release_build.main(["--tiers", "0"])
+            self.assertEqual(release_build.os.environ["CLOSE_KNIT_DB_STATEMENT_TIMEOUT_MS"], "300000")
+
+
 class BuildPlanTests(unittest.TestCase):
     def reader(self):
         reader = mock.Mock()
@@ -204,9 +224,11 @@ class BuildPlanTests(unittest.TestCase):
 
     def test_tier_0_builds_what_the_warm_threads_did(self):
         labels = [label for tier, label, _ in release_build.plan(self.reader(), lambda: {}, {0})]
-        self.assertEqual(labels[:7], ["periods", "map chunks", "area tree", "school pools",
-                                      "borough and MSOA standouts", "ready-made criteria", "sections"])
-        self.assertEqual(labels[7:], [f"lens {preset}" for preset in custom_criteria.LENS_PRESETS])
+        self.assertEqual(labels[:6], ["periods", "map chunks", "area tree", "school pools", "school points",
+                                      "place area points"])
+        self.assertEqual(labels[-(2 + len(custom_criteria.LENS_PRESETS)):],
+                         ["ready-made criteria", "sections"] + [f"lens {preset}" for preset in custom_criteria.LENS_PRESETS])
+        self.assertIn("nearest pool", labels)  # tests/test_release_build.py lists every nearest-place task
 
     def test_sections_read_one_neighbourhood_per_region(self):
         from area_api import safety, standouts

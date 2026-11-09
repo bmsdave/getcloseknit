@@ -41,7 +41,11 @@ DEPRECATED: dict[str, str] = {
     "regionRate": "londonRate",
     "regionRent": "londonRent",
     "regionShare": "londonShare",
+    # get_rent_levels: the figure is the borough's average, not a median; one release of overlap.
+    "averageMonthlyRent": "medianMonthlyRent",
 }
+# The byte prefixes of every new name above (AliasedJSONResponse's fast path).
+ALIAS_PREFIXES = (b'"region', b'"country', b'"average')
 # RFC 9745: the time the old names were deprecated (2026-10-26T00:00:00Z) as a structured-field date.
 DEPRECATION_HEADER = "@1792972800"
 SUNSET_ENV = "CLOSE_KNIT_ALIAS_SUNSET"
@@ -118,9 +122,9 @@ class AliasedJSONResponse(JSONResponse):
         # A route may return this response with its payload as built (the 22 MB England match pack skips FastAPI's
         # jsonable_encoder walk): a value json cannot write (a database Decimal, a date) goes through it here.
         body = _dumps(content)
-        # Every new name starts "region" or "country": a body without either key needs no alias, so a big answer
-        # (the England match pack, ~2 million values) skips the walk (0.2 s locally) for two scans of its bytes.
-        if b'"region' not in body and b'"country' not in body:
+        # Every new name starts "region", "country" or "average": a body without any needs no alias, so a big answer
+        # (the England match pack, ~2 million values) skips the walk (0.2 s locally) for a few scans of its bytes.
+        if not any(prefix in body for prefix in ALIAS_PREFIXES):
             return body
         content, self._deprecated_names = has_aliases(content)
         return _dumps(content) if self._deprecated_names else body

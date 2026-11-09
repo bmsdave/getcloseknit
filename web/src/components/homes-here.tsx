@@ -6,10 +6,11 @@ import { formatPrice } from "@/lib/brief-model";
 import type { GeographyId, PreferenceProfile } from "@/lib/contracts";
 import { DEFAULT_PROFILE } from "@/lib/fixtures";
 import { areaListingLinks, districtSoldPricesUrl, type AreaListingFilter } from "@/lib/listing-links";
+import { goListingsHref, portalFilter } from "@/lib/portal-zones";
 import { findLikeHref, isUnsetProfile, loadLocalProfile } from "@/lib/profile-state";
 import { track } from "@/lib/usage";
 
-type From = "shortlist" | "area_page" | "postcode_page";
+type From = "shortlist" | "area_page" | "postcode_page" | "borough_page";
 
 interface HomesHereProps {
   geographyId: GeographyId;
@@ -37,7 +38,10 @@ export function HomesHere({ geographyId, from, outcodes: all, profile: givenProf
   const filter: AreaListingFilter = saved
     ? { market: saved.market, maxPrice: saved.maximumBudget, minBedrooms: saved.bedrooms }
     : { market: openMarket, maxPrice: null, minBedrooms: null };
-  const links = areaListingLinks(outcode, filter);
+  // With the search's ceiling and bedrooms, each link goes through /go (from=web: validated, counted here by track).
+  // An open search has no ceiling for /go to carry, so it opens the portal's own district search.
+  const links = areaListingLinks(outcode, filter)
+    .map((link) => ({ ...link, href: (saved && goListingsHref(link.portal, outcode, portalFilter(saved))) || link.href }));
   const sold = districtSoldPricesUrl(outcode);
   const click = (portal: string, kind: "listings" | "sold") =>
     track("portal_click", { portal, kind, from, market: filter.market, outcode, area: geographyId });

@@ -12,9 +12,10 @@ CLOSE_KNIT_ENGLAND off, scoped() keeps every listing to London's schools, exactl
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any, Iterable, Mapping
 
-from . import coverage
+from . import coverage, school_links
 from .scope import current as current_scope
 from .search_text import NAME_KEY_SQL
 
@@ -106,7 +107,7 @@ IN_ACTIVE_RELEASE = """source_release_id IN (SELECT member.source_release_id FRO
 # Factored out: the map's points and the evidence pack's nearest[] share this rule.
 STANDING_INSPECTION_CTE = f"""SELECT DISTINCT ON (urn) urn,
     framework AS standing_framework, overall AS standing_overall,
-    to_char(start_date, 'YYYY-MM-DD') AS standing_date
+    to_char(start_date, 'YYYY-MM-DD') AS standing_date, source_release_id AS standing_release
   FROM school_inspection
   WHERE {IN_ACTIVE_RELEASE}
     AND (starts_with(framework, 'report-card') OR overall IS NOT NULL
@@ -114,9 +115,19 @@ STANDING_INSPECTION_CTE = f"""SELECT DISTINCT ON (urn) urn,
       OR jsonb_path_exists(judgements, '$.keyvalue() ? (@.key like_regex "^safeguarding" flag "i" && @.value == "No")'))
   ORDER BY urn, start_date DESC NULLS LAST, inspection_number DESC"""
 
-# The standing inspection of the given URNs, for the evidence pack's nearest[].
+# The standing inspection of the given URNs, for the evidence pack's nearest[], and the newest inspection after it
+# (an ungraded visit, "School remains Good"): its date and outcome, so a 2012 grade a 2023 visit kept reads as such.
 STANDING_INSPECTIONS_SQL = f"""-- evidence:standing-inspections
-SELECT * FROM ({STANDING_INSPECTION_CTE}) AS standing WHERE urn = ANY(%s)"""
+SELECT standing.*, latest.latest_date, latest.latest_outcome FROM ({STANDING_INSPECTION_CTE}) AS standing
+LEFT JOIN LATERAL (
+  SELECT to_char(i.start_date, 'YYYY-MM-DD') AS latest_date,
+    coalesce((SELECT j.value FROM jsonb_each_text(i.judgements) j WHERE j.key ILIKE 'outcomes for%%' LIMIT 1),
+             i.inspection_type) AS latest_outcome
+  FROM school_inspection i
+  WHERE i.urn = standing.urn AND i.{IN_ACTIVE_RELEASE} AND i.start_date > standing.standing_date::date
+  ORDER BY i.start_date DESC, i.inspection_number DESC LIMIT 1
+) latest ON true
+WHERE standing.urn = ANY(%s)"""
 
 LEGACY_GRADE_WORDS = {1: "Outstanding", 2: "Good", 3: "Requires improvement", 4: "Inadequate"}
 
@@ -290,24 +301,41 @@ def _present(**fields: Any) -> dict:
 LEGACY_OVERALL = {1: "outstanding", 2: "good", 3: "requires-improvement", 4: "inadequate"}
 
 
-def standing_inspections(connection: Any, urns: list[str]) -> dict[str, dict]:
-    """urn -> the standing inspection: {grade, framework, year}. grade is a legacy overall
-    grade word ("Good"), "report card" for the new framework, or None (2024-25 graded areas, a
-    safeguarding "No", or no inspection row). An ungraded visit never appears: it leaves the earlier
-    grade in place. Report-card and legacy grades are never combined."""
+# A report card (from November 2025) has no single grade; a legacy grade this many years old may have been replaced
+# by a report the loaded Ofsted MI does not hold yet (round 3 m16: Greenleaf's July 2022 "Good").
+NO_OVERALL_GRADE = "no overall grade (report card)"
+OLD_GRADE_YEARS = 3
+OLD_GRADE_NOTE = "graded over 3 years ago: check the newest report"
+
+
+def standing_inspections(connection: Any, urns: list[str], today: date | None = None) -> dict[str, dict]:
+    """urn -> the standing inspection: {grade, framework, year, inspectionDate, verifyUrl, note, latestVisitDate?,
+    latestVisitOutcome?}; latestVisit* is the newest inspection after the grade's (an ungraded visit). grade is a legacy
+    overall grade word ("Good"), or None (a report card, 2024-25 graded areas, a safeguarding "No"). note says why a
+    report card has no grade, or that a grade over OLD_GRADE_YEARS old needs the newest report checked; verifyUrl is
+    the school's Ofsted page. An ungraded visit never replaces the grade, it only dates it. Report-card and
+    legacy grades are never combined."""
     if not urns:
         return {}
+    today = today or date.today()
+    cutoff = f"{today.year - OLD_GRADE_YEARS}{today.isoformat()[4:]}"
     out = {}
     for row in connection.execute(STANDING_INSPECTIONS_SQL, (list(urns),)):
         framework = row["standing_framework"] or ""
         if framework.startswith("report-card"):
-            grade, kind = "report card", "report-card"
+            grade, kind = None, "report-card"
         elif row["standing_overall"] is not None:
             grade, kind = LEGACY_GRADE_WORDS.get(row["standing_overall"]), "legacy-overall"
         else:
             grade, kind = None, "graded-areas"
-        year = (row["standing_date"] or "")[:4] or None
-        out[row["urn"]] = {"grade": grade, "framework": kind, "year": year}
+        when, latest = row["standing_date"], row.get("latest_date")
+        newest = max(filter(None, (when, latest)), default=None)
+        note = (NO_OVERALL_GRADE if kind == "report-card"
+                else OLD_GRADE_NOTE if grade and newest and newest < cutoff else None)
+        out[row["urn"]] = {"grade": grade, "framework": kind, "year": (when or "")[:4] or None, "inspectionDate": when,
+                           "verifyUrl": school_links.destination("ofsted", row), "note": note}
+        if latest:
+            out[row["urn"]].update(latestVisitDate=latest, latestVisitOutcome=row.get("latest_outcome"))
     return out
 
 
@@ -332,8 +360,8 @@ def standing_from_observations(observations: list[Mapping[str, Any]]) -> dict | 
         if is_ungraded_visit(observation.get("measure"), observation.get("value")):
             continue
         if kind == "inspection-current":
-            return {"grade": "report card", "framework": "report-card",
-                    "year": observation.get("academicYear")}
+            return {"grade": None, "framework": "report-card", "year": observation.get("academicYear"),
+                    "note": NO_OVERALL_GRADE}
         text = str(observation.get("value", ""))
         for grade in LEGACY_GRADE_WORDS.values():
             if grade.lower() in text.lower():
@@ -359,14 +387,34 @@ def report_card(observations: list[Mapping[str, Any]]) -> dict | None:
     return {"year": year, "areas": areas, "safeguarding": safeguarding}
 
 
+def academic_year(day: str) -> str:
+    """2024-07-03 -> 2023/24 (academic years start in September)."""
+    start = int(day[:4]) - (int(day[5:7]) < 9)
+    return f"{start}/{str(start + 1)[2:]}"
+
+
 def newest_ungraded(observations: list[Mapping[str, Any]]) -> dict | None:
-    """The newest ungraded visit as detail: {year, outcome}. None when there is none."""
-    for observation in observations or []:
-        if not str(observation.get("kind", "")).startswith("inspection"):
-            continue
-        if is_ungraded_visit(observation.get("measure"), observation.get("value")):
-            return {"year": observation.get("academicYear"), "outcome": observation.get("value")}
-    return None
+    """The newest ungraded visit as detail: {year, outcome}. None when there is none or an inspection in a later year
+    superseded it. The fallback for a school with no school_inspection row: visit_after_standing dates a visit exactly."""
+    inspections = [o for o in observations or [] if str(o.get("kind", "")).startswith("inspection")]
+    visits = [o for o in inspections if is_ungraded_visit(o.get("measure"), o.get("value"))]
+    if not visits:
+        return None
+    visit = max(visits, key=lambda o: o.get("academicYear") or "")
+    if any((o.get("academicYear") or "") > (visit.get("academicYear") or "") for o in inspections if o not in visits):
+        return None
+    return {"year": visit.get("academicYear"), "outcome": visit.get("value")}
+
+
+def visit_after_standing(standing: Mapping[str, Any], observations: list[Mapping[str, Any]]) -> dict | None:
+    """The ungraded visit after a standing_inspections row, in the academic year it took place (its publication can
+    fall in the next one). Without a later row, the school's own observations; None when the standing inspection
+    is the newest, as it superseded any earlier visit."""
+    day = standing.get("latestVisitDate")
+    if day:
+        return {"year": academic_year(day), "outcome": standing.get("latestVisitOutcome")}
+    visit, since = newest_ungraded(observations), standing.get("inspectionDate")
+    return None if visit and since and (visit["year"] or "") <= academic_year(since) else visit
 
 
 def ofsted_mark(row: Mapping[str, Any]) -> str | None:

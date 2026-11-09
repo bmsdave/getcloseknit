@@ -59,4 +59,7 @@
 .map-legend-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-weight: 600; color: var(--muted); }
 .map-legend-keys > span { display: inline-flex; align-items: center; gap: 5px; }
 .map-legend-key { display: inline-block; flex: none; width: 12px; height: 10px; border-radius: 2px; }
+/* Renovation's outlines (lib/map-planning-controls.ts): conservation areas dashed, Article 4 dotted, in --ink. */
+.map-legend-outline { display: inline-block; flex: none; width: 18px; border-top: 1.6px dashed var(--ink); }
+.map-legend-outline--dotted { border-top-style: dotted; }
 

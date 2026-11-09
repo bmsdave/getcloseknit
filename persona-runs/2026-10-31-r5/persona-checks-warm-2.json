@@ -1,0 +1,83 @@
+{
+  "plan": "persona-runs/2026-10-30-r4/PLAN.md",
+  "base": "https://getcloseknit.com",
+  "client": "ck-persona-checks",
+  "cold": false,
+  "finishedAt": "2026-10-31T07:18:51Z",
+  "passed": 0,
+  "failed": [
+    "M2-one-commute",
+    "M3-budget-fit-typed",
+    "m16-ofsted-dated",
+    "m11-puregym-seven-sisters",
+    "B3-house-intent",
+    "L-live-musts",
+    "V-verify-urls"
+  ],
+  "skipped": [],
+  "results": [
+    {
+      "id": "M2-one-commute",
+      "ws": "R3-WS-B",
+      "line": "find_areas \u00a31m 3-bed house, Aquatics Centre transit 30: each area's minutes (Lea Bridge and the first 6) within 1 of get_commute's headline; R4 WS3 3d: Lea Bridge's get_commute shows one headline (a transit mode that differs says 'National Rail not modelled')",
+      "status": "FAIL",
+      "seconds": 5.22,
+      "limitSeconds": null,
+      "detail": "two answers to one question: ['Newham 004B: find_areas 33.0, get_commute 36', 'Bexley 005A: find_areas 40.9, get_commute 62', 'Newham 010E: find_areas 33.0, get_commute 39', 'Newham 017A: find_areas 32.0, get_commute 28']"
+    },
+    {
+      "id": "M3-budget-fit-typed",
+      "ws": "R4b-F2",
+      "line": "find_areas B&D 3-bed house \u00a3400k: a within-budget row's budget factor never reads 'out' (its fit is on the same-type figure), and no caveat says the budget has no fit",
+      "status": "FAIL",
+      "seconds": 8.09,
+      "limitSeconds": null,
+      "detail": "within budget but the factor says out: ['Barking and Dagenham 018B out on 400000']"
+    },
+    {
+      "id": "m16-ofsted-dated",
+      "ws": "R4-WS1",
+      "line": "rank_schools(Waltham Forest primaries): Greenleaf (URN 103054) has inspectionDate and an Ofsted verifyUrl, and either no overall grade or 'check the newest report'",
+      "status": "FAIL",
+      "seconds": 0.49,
+      "limitSeconds": null,
+      "detail": "Greenleaf has no inspectionDate"
+    },
+    {
+      "id": "m11-puregym-seven-sisters",
+      "ws": "R4-WS1",
+      "line": "find_areas near Seven Sisters, place PureGym (gym, walk 10): Tottenham Green West reaches a PureGym in <= 10 min (PureGym Seven Sisters, N15 5JT)",
+      "status": "FAIL",
+      "seconds": 6.18,
+      "limitSeconds": null,
+      "detail": "Tottenham Green West \u00b7 N15: PureGym 11.8 min"
+    },
+    {
+      "id": "B3-house-intent",
+      "ws": "R4-WS2",
+      "line": "family turn 1 (\u00a3750k 3-bed house, Liverpool St 40 must): no Homerton South, Hackney Wick or Lea Bridge, every houseMarketShare >= 1/3, one of Highams Park, Woodford, Chingford, Wanstead or South Woodford in the top 20; swim turn 1: no Carpenters or Hackney Wick",
+      "status": "FAIL",
+      "seconds": 9.25,
+      "limitSeconds": null,
+      "detail": "none of Highams Park, Woodford, Chingford, Wanstead, South Woodford in the top 20"
+    },
+    {
+      "id": "L-live-musts",
+      "ws": "R4-WS2",
+      "line": "CLOSE_KNIT_LIVE_TFL on: find_areas KX 25 must lists only measured musts at or under 25 and the answer carries TfL's OS/Geomni line; the Aquatics Centre 30 must list has no Lea Bridge (TfL 32); skipped while no must is measured (--live fails instead)",
+      "status": "FAIL",
+      "seconds": 12.75,
+      "limitSeconds": null,
+      "detail": "KX 25 musts not measured or over: ['Camden 011D modelled 17.1', 'Islington 009C modelled 24.1', 'Islington 012D modelled 21.1', 'Islington 018D modelled 21.1']"
+    },
+    {
+      "id": "V-verify-urls",
+      "ws": "R4-WS3",
+      "line": "find_areas \u00a3750k 3-bed house, Liverpool St 40 must, top 3: the commute (TfL API), price (Land Registry PPD) and crime (police.uk) verifyUrls, plus the first area's overview crime and nearest school (Ofsted), each answer HTTP 200 and read as their source (one GET each, no team header)",
+      "status": "FAIL",
+      "seconds": 14.47,
+      "limitSeconds": null,
+      "detail": "verifyUrl not on its primary source: ['Redbridge 029C school 137418: None']"
+    }
+  ]
+}

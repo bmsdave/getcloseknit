@@ -32,6 +32,7 @@ import "../styles/area-card.css";
 import "../styles/area-v3.css";
 import "../styles/home-actions.css";
 import "../styles/knit-ui.css";
+import "../styles/guided-search.css";
 import "../styles/knit-tables.css";
 import "../styles/knit-menu.css";
 import "../styles/knit-legend.css";
@@ -46,6 +47,7 @@ import "../styles/brand-lockup.css";
 import "../styles/status-pages.css";
 // Last: the one page width wins over any older per-page width.
 import "../styles/page-shell.css";
+import { CrawlerTrapLink } from "@/components/crawler-trap-link";
 import { HydrationMark } from "@/components/hydration-mark";
 import { PwaRegistration } from "@/components/pwa-registration";
 import { SiteFooter } from "@/components/site-footer";
@@ -54,6 +56,7 @@ import { ScopeProvider } from "@/components/scope-context";
 import { serverCoversEngland, serverScope } from "@/lib/deployment";
 import { searchIndexable, siteDescription, SITE_NAME, siteOrigin, siteRobots, siteTitle } from "@/lib/seo";
 import { AREA_ID_BOOT } from "@/lib/area-id-boot";
+import { CHUNK_RECOVERY_BOOT } from "@/lib/chunk-recovery-boot";
 import { UI_THEME_BOOT } from "@/lib/ui-themes";
 import { InlineScript } from "@/components/inline-script";
 
@@ -101,8 +104,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const scope = await serverScope();
   return (
     <html lang="en-GB" className={bricolage.variable} suppressHydrationWarning>
-      <head><InlineScript html={UI_THEME_BOOT} /><InlineScript html={AREA_ID_BOOT} /></head>
-      <body><ScopeProvider scope={scope}><PwaRegistration /><UsageTracker />{children}<SiteFooter /><HydrationMark /></ScopeProvider></body>
+      <head><InlineScript html={CHUNK_RECOVERY_BOOT} /><InlineScript html={UI_THEME_BOOT} /><InlineScript html={AREA_ID_BOOT} /></head>
+      <body><ScopeProvider scope={scope}><PwaRegistration /><UsageTracker />{children}<SiteFooter /><HydrationMark /><CrawlerTrapLink /></ScopeProvider></body>
     </html>
   );
 }

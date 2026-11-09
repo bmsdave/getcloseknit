@@ -386,7 +386,7 @@ function comparison(value: number, london: number): string {
 }
 
 export interface FaqItem {
-  id: "safety" | "price" | "schools" | "deprivation";
+  id: "safety" | "price" | "schools" | "deprivation" | "station" | "green" | "flood";
   question: string;
   answer: string;
 }
@@ -441,7 +441,7 @@ export function buildFaq(facts: AreaFacts, london: AreaFacts | null): FaqItem[] 
 }
 
 /** schema.org FAQPage, serialised safely for a <script type="application/ld+json">. */
-export function faqJsonLd(items: FaqItem[]): string {
+export function faqJsonLd(items: readonly (Omit<FaqItem, "id"> & { id: string })[]): string {
   return JSON.stringify({
     "@context": "https://schema.org",
     "@type": "FAQPage",

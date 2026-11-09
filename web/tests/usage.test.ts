@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { HomesHere } from "../src/components/homes-here";
 import type { GeographyId } from "../src/lib/contracts";
 import { DEFAULT_PROFILE } from "../src/lib/fixtures";
-import { analyticsMode, automatedBrowser, coarseView, deviceClass, isEuTimeZone, pagePath, sharedKind, TEAM_STORAGE_KEY, teamBrowser, trafficSource } from "../src/lib/usage";
+import { analyticsMode, automatedBrowser, campaignTags, coarseView, deviceClass, isEuTimeZone, pagePath, sharedKind, TEAM_STORAGE_KEY, teamBrowser, trafficSource } from "../src/lib/usage";
 import { layerUsage, zoneUsage } from "../src/lib/usage-layers";
 import { CUSTOM_PRESETS } from "../src/lib/custom-presets";
 
@@ -51,6 +51,25 @@ test("a visit's source is an invite, a utm_source or the referring site, never a
   assert.equal(trafficSource("not a url", "", ORIGIN), null);
 });
 
+test("each AI engine has one source name, from its referrer or its utm_source", () => {
+  for (const [referrer, search, name] of [
+    ["https://chatgpt.com/", "", "chatgpt"], ["https://chat.openai.com/c/1", "", "chatgpt"],
+    ["", "?utm_source=chatgpt.com", "chatgpt"], ["https://gemini.google.com/app", "", "gemini"],
+    ["https://www.perplexity.ai/search/x", "", "perplexity"], ["", "?utm_source=perplexity", "perplexity"],
+    ["https://copilot.microsoft.com/", "", "copilot"], ["https://claude.ai/new", "", "claude"],
+    ["https://chat.deepseek.com/", "", "deepseek"], ["", "?utm_source=mcp&utm_medium=claude", "mcp"],
+    ["https://www.google.com/", "", "google"],
+  ]) {
+    assert.equal(trafficSource(referrer, search, ORIGIN), name, `${referrer}${search}`);
+  }
+});
+
+test("campaign tags keep utm_medium and utm_campaign as short slugs only", () => {
+  assert.deepEqual(campaignTags("?utm_source=reddit&utm_medium=Comment&utm_campaign=HousingUK-2026"), { medium: "comment", campaign: "housinguk-2026" });
+  assert.deepEqual(campaignTags("?utm_medium=a%20b<script>"), { medium: "abscript", campaign: null });
+  assert.deepEqual(campaignTags("?q=hackney"), { medium: null, campaign: null });
+});
+
 test("device class is by width only", () => {
   assert.deepEqual([375, 800, 1440].map(deviceClass), ["mobile", "tablet", "desktop"]);
 });
@@ -62,7 +81,9 @@ test("homes here filters the portals by the search and offers the other district
     { geographyId: AREA, from: "shortlist", outcodes: ["E8", "E5"], profile: DEFAULT_PROFILE }));
   assert.match(html, /Homes for sale here/);
   assert.match(html, /Up to £650k · 2\+ beds/);
-  assert.match(html, /property-for-sale\/E8\.html\?maxPrice=650000&amp;minBedrooms=2/);
+  // With a search, every portal link goes through /go (from=web), as the brief's and Compare's do.
+  assert.match(html, /href="\/go\/rightmove\?kind=listings&amp;outcode=E8&amp;market=buy&amp;max_price=650000&amp;beds=2&amp;from=web"/);
+  assert.match(html, /href="\/go\/zoopla\?kind=listings&amp;outcode=E8/);
   assert.match(html, /aria-label="Postcode district"/);
   assert.match(html, /house-prices\/e8\.html/);
 });

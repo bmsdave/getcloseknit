@@ -42,12 +42,12 @@ for (const { name, size } of viewports) {
     await expect(panel.getByTestId("metric-freshness")).toHaveCount(0);
     await expect(panel.getByTestId("correction-report-open")).toBeVisible();
 
-    // The full page: a verdict and tags lead; no "Read as text", no income or deprivation tile, no quick answers.
+    // The full page: a verdict and tags lead; no "Read as text", no income or deprivation tile; the FAQ sits at its foot.
     const full = await openAreaPage(page);
     await expect(full.getByTestId("area-verdict-line")).toContainText("more crime than most of London");
     await expect(full.getByTestId("area-tag-con").first()).toHaveText(/More crime than 92% of London/);
     await expect(full.getByTestId("area-summary-text")).toHaveCount(0);
-    await expect(full.getByTestId("area-faq")).toHaveCount(0);
+    await expect(full.getByTestId("area-faq")).toHaveCount(1);
     await expect(full.getByTestId("area-tiles").locator("[data-testid^=area-tile-]")).toHaveCount(12);
     for (const id of ["income", "deprivation", "social-renting", "people"]) await expect(full.getByTestId(`area-tile-${id}`)).toHaveCount(0);
     // Safety: the rate in the title row with London in words, offence types against London's tick.

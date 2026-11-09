@@ -11,18 +11,20 @@ client from X-Forwarded-For (first hop; the web BFF and Caddy set it).
 
 Classes (classify(path) -> (class, cost)); each has layered windows, and a request
 must find `cost` tokens in every window or it is a 429 and nothing is taken:
-  default    everything else under /api, MCP tools/call 120/minute,2000/hour,10000/day
+  default    everything else under /api, MCP tools/call 300/minute,3000/hour,15000/day
+             (query costs QUERY_FIRST_PAGE for page 1 and QUERY_NEXT_PAGE for each later page)
   discovery  /mcp messages inside a session other than tools/call: tools/list, ping, notifications,
              prompts and resources (directories poll them often; none reads data). initialize, GET and
              DELETE stay on default: each initialize holds a server session for 30 minutes
                                                      600/minute,6000/hour,30000/day
   bulk      tiles below z15, place tiles, value packs, price scale, area geometry
                                                      600/minute,6000/hour
-  hizoom     property and sale tiles z15+ (one point per home; a /64 needs 4.5+ days
-             for London at z15)                     200/minute,600/hour,1000/day
+  hizoom     property and sale tiles z15+ (one point per home; a /64 needs about 4 hours
+             for London at z15)                     300/minute,1200/hour,6000/day
   detail     properties/{uprn} 1, .../profile 5, addresses/*/history 1, .../nearby-sales 1,
-             postcodes/*/homes 5, areas/*/recent-sales 1; tools in TOOL_POLICY
-                                                     30/minute,300/hour,1000/day
+             postcodes/*/homes 5, areas/*/recent-sales 1; tools in TOOL_POLICY; get 1 per
+             id it reads per-home data for (uprn: ids; any id with homes or recent-sales)
+                                                     60/minute,600/hour,3000/day
   expensive  not a class: cost 10 in default (custom-criteria/evaluate, matches, listing-card, listing-badges and
              the search/ranking tools in TOOL_POLICY)
   assistant_init
@@ -36,16 +38,38 @@ must find `cost` tokens in every window or it is a 429 and nothing is taken:
              CLOSE_KNIT_INTERNAL_KEY and a render id (X-Close-Knit-Internal,
              X-Close-Knit-Render); the first read of each id costs 1, the rest of
              that render 0 (ids are remembered RENDER_ID_TTL)
-                                                     30/minute,600/hour,3000/day
-             Detail paths keep their own class inside a render (per-home data), but one
-             render reading the same detail path again (the page and its metadata) pays once.
+                                                     200/minute,1200/hour,6000/day
+             Detail reads inside a render keep the detail class (per-home data, its anti-scrape
+             caps), but one render pays RENDER_DETAIL_COST (2) there whatever homes and paths it reads:
+             about 300 home pages an hour and 1,500 a day on one address (a home's page read its profile at cost 5, so a
+             person ran out of detail after about 3 homes a minute; at 1 a scraper reads twice as many).
              The key is compared in constant time; with it unset, or a wrong or
              missing one sent, the headers are ignored and the read is classed as above.
-  crawler    a search crawler's address (crawler_ranges: Google's and Bing's published ranges):
-             its default, discovery, bulk, hizoom, detail and render reads, at their usual
-             costs; report and download stay as they are. A person's budget turned a crawl of
-             ~1,140 sitemaps and ~300,000 pages into 429s. CLOSE_KNIT_CRAWLER_RANGES replaces
-             the ranges ("none" turns this off)          1200/minute,30000/hour,300000/day
+  crawler    a verified good bot: an address in a search crawler's published ranges (crawler_ranges:
+             Google, Bing, OpenAI's OAI-SearchBot and ChatGPT-User, Perplexity), or a user agent whose
+             token and address both match (crawler_ranges.VERIFIED_AGENTS: Claude-SearchBot and Claude-User,
+             as Anthropic's one list does not say which bot uses which address). Its default, discovery, bulk,
+             hizoom, detail and render reads, at their usual costs, never MCP or /api/v2/tools
+             (Claude-User's extra block is the Claude.ai connector's, whose sessions keep the assistant
+             budgets); report and download stay as they are. No per-person limits: one minute window
+             only, a capacity ceiling whose 429 a page turns into a brief 503 (never a 403: a search
+             engine drops pages that keep failing). A person's budget turned a crawl of ~1,140
+             sitemaps and ~300,000 pages into 429s.
+             CLOSE_KNIT_CRAWLER_RANGES replaces the ranges, CLOSE_KNIT_CLAUDE_SEARCHBOT_RANGES and
+             CLOSE_KNIT_CLAUDE_USER_RANGES the verified blocks ("none" turns each off)
+                                                     1200/minute
+  bot        not a class of its own: a request whose user agent names a bot (bot_name: a product
+             token ending in "bot" or holding crawl, spider or slurp) is charged, in the classes the
+             crawler class covers, to a bucket keyed by that name as well as to its address, so a crawl
+             spread over many addresses has one ceiling (Amazonbot read ~24,000 pages a day from 433
+             addresses, each under a person's budget). A verified agent's token from any other address
+             (a spoofer) is named by it too. Not for the crawler class, a client inside an assistant
+             range or a team run. A page render's reads carry the visitor's user agent in
+             X-Close-Knit-Agent, trusted only beside CLOSE_KNIT_INTERNAL_KEY (as the render headers);
+             any other request is named by its own User-Agent    60/minute,1000/hour,6000/day
+Crawler trap (crawler_trap.py, flag CLOSE_KNIT_TRAP_FREE_CRAWL): a client the trap banned gets a 403 with
+Retry-After on every limited path for 24 hours, except the web server's own reads (its proxy checks the visitor);
+the trap and its check (TRAP_API_PATH) cost nothing.
 Tools are classed by name through TOOL_POLICY, both on /api/v2/tools/{name} and for
 MCP tools/call: a POST /mcp body (at most 64 KB, else 413) is read, classed and
 replayed; a JSON-RPC batch gets a 400 so one charge always covers one call.
@@ -60,6 +84,14 @@ issues them only on initialize, which stays keyed by address (class assistant_in
 is found as for every other request, so X-Forwarded-For is trusted no further than above. Outside the
 ranges a session id changes nothing. CLOSE_KNIT_ASSISTANT_RANGES: comma-separated CIDRs replacing the
 published ranges in assistant_ranges.DEFAULT; "none" turns this off.
+
+Team runs: persona runs and checks call production from one laptop, many users at once, so one address budget
+turned their calls into 429s. A request carrying CLOSE_KNIT_TEAM_KEY in
+X-Close-Knit-Team-Key (compared in constant time) and a name in X-Close-Knit-Team-User is keyed by that name
+(cut to MAX_TEAM_USER characters): each named run gets one person's budgets above, no more. Unset, a wrong key or
+no name: the headers are ignored. The page cache's warm-up (run WARM_RUN, deploy/tools/warm-cache.py) is the exception:
+no budgets at all. It renders 70,000 pages in a run, it has its own brake on the site's speed and the host's load, and
+every page it stores is one no visitor has to wait for.
 
 Configuration (env): CLOSE_KNIT_RATE_<CLASS>="200/minute,600/hour,1000/day"
 (periods second, minute, hour, day). Legacy CLOSE_KNIT_RATE_LIMIT and
@@ -91,7 +123,7 @@ from typing import Any, Callable, Mapping
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from . import assistant_ranges, crawler_ranges, feature_flags
+from . import assistant_ranges, crawler_ranges, crawler_trap, feature_flags
 
 log = logging.getLogger(__name__)
 
@@ -104,21 +136,34 @@ STORE_FILE = "close-knit-ratelimit.sqlite3"
 # A shared store drops buckets that refilled and render ids that expired every this many charges.
 SWEEP_EVERY = 2000
 EXEMPT_PATHS = ("/health",)
+# For people: the hour stops a fast scraper, about 20 times the busiest visitor measured, and the day, five full hours,
+# stops a patient one, so a person never meets it.
 DEFAULT_LIMITS = {
-    "default": "120/minute,2000/hour,10000/day",
+    "default": "300/minute,3000/hour,15000/day",
     "discovery": "600/minute,6000/hour,30000/day",
     "bulk": "600/minute,6000/hour",
-    "hizoom": "200/minute,600/hour,1000/day",
-    "detail": "30/minute,300/hour,1000/day",
+    "hizoom": "300/minute,1200/hour,6000/day",
+    "detail": "60/minute,600/hour,3000/day",
     "assistant_init": "300/minute,3000/hour,30000/day",
     "report": "5/minute,20/day",
     "download": "2/minute,4/hour,10/day",
-    "render": "30/minute,600/hour,3000/day",
+    "render": "200/minute,1200/hour,6000/day",
 }
-# A search crawler's class (module docstring): apart from DEFAULT_LIMITS, which /about#teams publishes for people.
-CRAWLER_LIMITS = {"crawler": "1200/minute,30000/hour,300000/day"}
-# The classes a search crawler's reads are charged to "crawler" instead (module docstring).
+# A search crawler's class and a bot's name bucket (module docstring): apart from DEFAULT_LIMITS, which /about#teams
+# publishes for people. A bot's day is a quarter of what Amazonbot read in a day.
+CRAWLER_LIMITS = {"crawler": "1200/minute", "bot": "60/minute,1000/hour,6000/day"}
+# The classes a search crawler's reads are charged to "crawler" instead, and a bot's to its name too (module docstring).
 CRAWLER_CLASSES = ("default", "discovery", "bulk", "hizoom", "detail", "render")
+# The env replacing each verified agent's blocks (crawler_ranges.VERIFIED_AGENTS; "none" turns one off).
+VERIFIED_AGENT_ENV = {"claude-searchbot": "CLOSE_KNIT_CLAUDE_SEARCHBOT_RANGES", "claude-user": "CLOSE_KNIT_CLAUDE_USER_RANGES"}
+# A product token naming a bot, as deploy/tools/crawler_daily.py counts them: one ending in "bot" or holding crawl,
+# spider or slurp, a whole token (letters, digits, - _ .) so a word inside another never matches.
+BOT_TOKEN = re.compile(r"(?:^|[^a-z0-9_.-])([a-z0-9_.-]*?(?:bot(?![a-z])|crawl|spider|slurp)[a-z0-9_.-]*)",
+                       re.IGNORECASE)
+# Tokens that name a phone, not a bot (Android user agents carry the model: "CUBOT X30").
+NOT_BOTS = frozenset({"cubot"})
+MAX_BOT_NAME = 64
+AGENT_HEADER = b"x-close-knit-agent"
 LEGACY_ENV = {"default": "CLOSE_KNIT_RATE_LIMIT", "bulk": "CLOSE_KNIT_TILE_RATE_LIMIT"}
 # Day windows of these classes are charged to the IPv6 /48 as well as the /64;
 # the /48 gets WIDE_DAY_FACTOR times the allowance.
@@ -129,7 +174,14 @@ MAX_TRACKED_BUCKETS = 100_000
 MAX_MCP_BODY = 64 * 1024
 INTERNAL_KEY_HEADER = b"x-close-knit-internal"
 RENDER_ID_HEADER = b"x-close-knit-render"
+TEAM_KEY_HEADER = b"x-close-knit-team-key"
+TEAM_USER_HEADER = b"x-close-knit-team-user"
+MAX_TEAM_USER = 64
+WARM_RUN = "ck-warm"
 RENDER_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+# What one page render's detail reads cost together: detail's day then holds about 500 pages a person on one address
+# (at 1 a scraper of one address read 1,000 homes a day, five times the cost-5 profile's 200).
+RENDER_DETAIL_COST = 2
 # A render's reads arrive within seconds (the web server gives each up after 2.5 s);
 # after this an id costs again, so a leaked one cannot read for free for long.
 RENDER_ID_TTL = 120.0
@@ -139,6 +191,10 @@ Policy = tuple[str, int]
 DEFAULT: Policy = ("default", 1)
 DISCOVERY: Policy = ("discovery", 1)
 EXPENSIVE: Policy = ("default", 10)
+# query reads one page of a precomputed table: page 1 plans and counts it, later pages read on from it. At the
+# expensive cost a 37-page export of the South East's rents took a person 3 minutes of 429s.
+QUERY_FIRST_PAGE: Policy = ("default", 5)
+QUERY_NEXT_PAGE: Policy = ("default", 2)
 # Agent tools by name (tools.py), shared by /api/v2/tools/{name} and MCP tools/call.
 TOOL_POLICY: dict[str, Policy] = {
     "get_address_history": ("detail", 1),
@@ -149,7 +205,15 @@ TOOL_POLICY: dict[str, Policy] = {
     "evaluate_custom_criterion": EXPENSIVE,
     "find_similar_areas": EXPENSIVE,
     "rank_areas_by_metric": EXPENSIVE,
+    "rank_schools": EXPENSIVE,
+    "query": QUERY_FIRST_PAGE,
 }
+# `get` (the data API) reads per-home data for a uprn: id, and a postcode's homes or an area's recent sales when a
+# call asks for them: the detail class then, one token per id it reads so (a call holds up to 10 ids), as
+# get_home_prices and the property routes are charged. Its other reads stay in default.
+DETAIL_GET_SECTIONS = frozenset({"homes", "recent-sales"})
+# REST tools whose class depends on their arguments: the body (at most MAX_MCP_BODY) is read, classed and replayed.
+BODY_TOOLS = frozenset({"get", "query"})
 # Cacheable map data the browser pulls in bursts (a timeline play fetches a
 # value pack per step): the bulk budget, not the per-request evidence budget.
 BULK_PREFIXES = ("/api/v1/tiles/", "/api/v1/value-packs/", "/api/v1/metric-values/", "/api/v1/price-scale",
@@ -163,7 +227,7 @@ DETAIL_PATHS: list[tuple[re.Pattern[str], int]] = [
     (re.compile(r"^/api/v1/areas/[^/]+/recent-sales$"), 1),
 ]
 EXPENSIVE_PATHS = ("/api/v1/custom-criteria/evaluate", "/api/v1/matches", "/api/v1/listing-card",
-                   "/api/v1/listing-badges")
+                   "/api/v1/listing-badges", "/api/v1/schools/rank", "/api/v2/query.csv")
 TOOL_PATH = re.compile(r"^/api/v2/tools/([^/]+)$")
 ASSISTANT_INIT: Policy = ("assistant_init", 1)
 SESSION_HEADER = b"mcp-session-id"
@@ -239,6 +303,32 @@ def crawler_ranges_from_env(env: Mapping[str, str]) -> tuple[Network, ...]:
     return parse_ranges(configured) if configured else parse_ranges(",".join(crawler_ranges.DEFAULT))
 
 
+def verified_agents_from_env(env: Mapping[str, str]) -> dict[str, tuple[Network, ...]]:
+    """Each verified agent's token -> its address blocks: crawler_ranges.VERIFIED_AGENTS, or its env's CIDRs."""
+    return {name: parse_ranges(env.get(variable, "").strip() or ",".join(crawler_ranges.VERIFIED_AGENTS[name]))
+            for name, variable in VERIFIED_AGENT_ENV.items()}
+
+
+def claimed_agent(agent: str, names: Mapping[str, Any]) -> str | None:
+    """Which of `names` the user agent claims as a whole product token ("Claude-SearchBot/1.0" -> claude-searchbot)."""
+    for name in names:
+        if re.search(rf"(?<![a-z0-9-]){re.escape(name)}(?![a-z0-9-])", agent, re.IGNORECASE):
+            return name
+    return None
+
+
+def bot_name(agent: str) -> str | None:
+    """The bot a user agent names, by its product token lowercased without the version ("Amazonbot/0.1" ->
+    "amazonbot"); None for a browser, a phone, a script or our own runs (an agent starting ck-)."""
+    if agent[:3].lower() == "ck-":
+        return None
+    for match in BOT_TOKEN.finditer(agent):
+        name = match.group(1).lower()
+        if re.split(r"[_.-]", name)[0] not in NOT_BOTS:
+            return name[:MAX_BOT_NAME]
+    return None
+
+
 def assistant_range(key: str, ranges: tuple[Network, ...]) -> str | None:
     """The assistant range holding a client key (an address or an IPv6 /64); None outside them."""
     try:
@@ -253,6 +343,11 @@ def assistant_range(key: str, ranges: tuple[Network, ...]) -> str | None:
 
 def is_mcp(path: str) -> bool:
     return path == "/mcp" or path.startswith("/mcp/")
+
+
+def page_read(path: str) -> bool:
+    """A read the crawler class may cover: neither MCP nor the tools (module docstring "crawler")."""
+    return not is_mcp(path) and not TOOL_PATH.match(path)
 
 
 def normalise_client(value: str) -> str:
@@ -325,11 +420,40 @@ def classify_mcp(body: bytes, assistant: bool = False) -> Policy | None:
             return DEFAULT  # every data tool answers "coming soon": no detail or expensive read happens
         params = message.get("params")
         name = params.get("name") if isinstance(params, dict) else None
-        return TOOL_POLICY.get(name, DEFAULT) if isinstance(name, str) else DEFAULT
+        return tool_policy(name, params.get("arguments")) if isinstance(name, str) else DEFAULT
     if isinstance(message, dict) and message.get("method") == "initialize":
         # Opens a session that the server keeps for 30 minutes.
         return ASSISTANT_INIT if assistant else DEFAULT
     return DISCOVERY
+
+
+def tool_policy(name: str, arguments: Any) -> Policy:
+    """(class, cost) of one tool call: TOOL_POLICY by name, and `get` by the ids and sections it reads."""
+    if name == "get" and (cost := _get_detail_reads(arguments)):
+        return ("detail", cost)
+    if name == "query" and isinstance(arguments, dict) and _later_page(arguments.get("page")):
+        return QUERY_NEXT_PAGE
+    return TOOL_POLICY.get(name, DEFAULT)
+
+
+def _later_page(page: Any) -> bool:
+    return isinstance(page, int) and not isinstance(page, bool) and page > 1
+
+
+def _get_detail_reads(arguments: Any) -> int:
+    """How many of a `get` call's ids read per-home data: every uprn: id, and every id when the call asks for
+    homes or recent sales (sections "all", a section name or a select path under one)."""
+    if not isinstance(arguments, dict) or not isinstance(arguments.get("ids"), list):
+        return 0
+    sections, select = arguments.get("sections"), arguments.get("select")
+    asked = set(DETAIL_GET_SECTIONS) if sections == "all" else set()
+    if isinstance(sections, list):
+        asked |= {name for name in sections if isinstance(name, str)}
+    if isinstance(select, list):
+        asked |= {path.split(".")[0] for path in select if isinstance(path, str)}
+    every = bool(asked & DETAIL_GET_SECTIONS)
+    return sum(1 for ref in arguments["ids"]
+               if isinstance(ref, str) and (every or ref.strip().lower().startswith("uprn:")))
 
 
 @dataclass
@@ -560,6 +684,52 @@ def render_id(scope: Scope, internal_key: bytes | None) -> str | None:
     return text if RENDER_ID.match(text) else None
 
 
+def from_web(scope: Scope, internal_key: bytes | None) -> bool:
+    """The request carries the internal key: the web server reading for a visitor (compared in constant time)."""
+    sent = dict(scope.get("headers", [])).get(INTERNAL_KEY_HEADER)
+    return bool(internal_key) and sent is not None and hmac.compare_digest(_digest(sent), _digest(internal_key or b""))
+
+
+def visitor_agent(scope: Scope, internal_key: bytes | None) -> str:
+    """The user agent a request is named by: X-Close-Knit-Agent when it carries the internal key (the web server
+    reading for a visitor, whose own User-Agent is the server's), its own User-Agent otherwise."""
+    headers = dict(scope.get("headers", []))
+    sent = headers.get(INTERNAL_KEY_HEADER)
+    if internal_key and sent is not None and hmac.compare_digest(_digest(sent), _digest(internal_key)):
+        return headers.get(AGENT_HEADER, b"").decode("latin-1")
+    return headers.get(b"user-agent", b"").decode("latin-1")
+
+
+VISITOR_FETCH_PREFIX = b"x-close-knit-visitor-sec-fetch-"
+
+
+def visitor_browser(scope: Scope, internal_key: bytes | None) -> bool:
+    """Whether the visitor is a browser that did not follow the hidden trap link: it sent fetch metadata (Sec-Fetch-*)
+    and its Sec-Fetch-Site is not same-origin. People never see or follow the link, so a same-origin navigation to it
+    is a crawler running a browser; a typed URL or a bookmark (none) and another site's page (cross-site, same-site)
+    are people. Beside the internal key the metadata is the web server's X-Close-Knit-Visitor-Sec-Fetch-* copy: the
+    server's own fetch adds Sec-Fetch-Mode to every request."""
+    prefix = VISITOR_FETCH_PREFIX if from_web(scope, internal_key) else b"sec-fetch-"
+    sent = {name[len(prefix):]: value for name, value in scope.get("headers", []) if name.startswith(prefix)}
+    return bool(sent) and sent.get(b"site", b"").strip().lower() != b"same-origin"
+
+
+def team_user(scope: Scope, team_key: bytes | None) -> str | None:
+    """The run name of a request that carries the team key; None otherwise (no key configured, no or a wrong
+    key sent, or no name). The key is compared in constant time."""
+    if not team_key:
+        return None
+    sent = user = None
+    for name, value in scope.get("headers", []):
+        if name == TEAM_KEY_HEADER:
+            sent = value
+        elif name == TEAM_USER_HEADER:
+            user = value.decode("latin-1").strip()[:MAX_TEAM_USER]
+    if sent is None or not user or not hmac.compare_digest(_digest(sent), _digest(team_key)):
+        return None
+    return user
+
+
 @dataclass
 class RateLimiter:
     """Configuration + buckets; attributes are read per request so tests can swap them."""
@@ -573,17 +743,27 @@ class RateLimiter:
     assistant_ranges: tuple[Network, ...] = ()
     # Search crawlers' published ranges, charged to the crawler class (module docstring).
     crawler_ranges: tuple[Network, ...] = ()
+    # CLOSE_KNIT_TEAM_KEY: a named team run gets its own budgets (module docstring); None turns this off.
+    team_key: bytes | None = None
+    # Bots verified by token and address together (module docstring).
+    verified_agents: dict[str, tuple[Network, ...]] = field(default_factory=dict)
+    # Clients the crawler trap banned (crawler_trap.py); None: no trap.
+    bans: "crawler_trap.MemoryBans | crawler_trap.SharedBans | None" = None
 
     @classmethod
     def from_env(cls) -> "RateLimiter":
         key = os.environ.get("CLOSE_KNIT_INTERNAL_KEY", "").strip()
+        team = os.environ.get("CLOSE_KNIT_TEAM_KEY", "").strip()
         store = shared_store(os.environ)
         shared = {"buckets": store, "renders": store} if store else {}
         return cls(limits=limits_from_env(os.environ, shared=store is not None),
                    trust_proxy=os.environ.get("CLOSE_KNIT_TRUST_PROXY") == "1",
                    internal_key=key.encode() if key else None,
                    assistant_ranges=assistant_ranges_from_env(os.environ),
-                   crawler_ranges=crawler_ranges_from_env(os.environ), **shared)
+                   crawler_ranges=crawler_ranges_from_env(os.environ),
+                   team_key=team.encode() if team else None,
+                   verified_agents=verified_agents_from_env(os.environ),
+                   bans=crawler_trap.bans_from_env(os.environ), **shared)
 
     def reset(self) -> None:
         """Forget every bucket and render id (tests: each starts with a full allowance)."""
@@ -597,7 +777,9 @@ class RateLimiter:
         return assistant_range(self.client(scope), self.assistant_ranges)
 
     def bucket_key(self, scope: Scope, name: str, client: str) -> str:
-        """(range, session id) for an MCP session from an assistant range; the client otherwise."""
+        """A named team run; (range, session id) for an MCP session from an assistant range; the client otherwise."""
+        if (user := team_user(scope, self.team_key)) is not None:
+            return f"team:{user}"
         if name == "assistant_init" or not is_mcp(scope.get("path", "")):
             return client
         session = next((value for header, value in scope.get("headers", []) if header == SESSION_HEADER), b"")
@@ -621,21 +803,42 @@ class RateLimiter:
         return decision
 
     def charge_render_detail(self, scope: Scope, render: str, policy: Policy) -> Decision:
-        """A detail read inside a render: its own class and cost, once per path and render (a
-        page's metadata and body read one home's profile; charging both made the next view a 429)."""
-        seen = f"{self.client(scope)}|{render}|{scope.get('path', '')}"
+        """A detail read inside a render: its own class, RENDER_DETAIL_COST for the render whatever homes and paths it
+        reads (at each path's own cost a person ran out after about 3 homes a minute)."""
+        seen = f"{self.client(scope)}|{render}|detail"
         now = self.buckets.clock()
         known = self.renders.fresh(seen, now)
-        decision = self.charge(scope, (policy[0], 0 if known else policy[1]))
+        decision = self.charge(scope, (policy[0], 0 if known else RENDER_DETAIL_COST))
         if decision.allowed and not known:
             self.renders.add(seen, now)
         return decision
 
+    def verified_crawler(self, scope: Scope, client: str) -> bool:
+        """A verified good bot (module docstring "crawler"): its address in a published range, or its user agent's
+        token and its address both in a verified agent's block."""
+        if assistant_range(client, self.crawler_ranges) is not None:
+            return True
+        token = claimed_agent(visitor_agent(scope, self.internal_key), self.verified_agents)
+        return token is not None and assistant_range(client, self.verified_agents[token]) is not None
+
+    def bot(self, scope: Scope, client: str) -> str | None:
+        """The bot a request names, for its name's bucket: a verified agent's token claimed from elsewhere, or
+        bot_name; None for a team run or a client inside an assistant range (their own budgets hold), or no bot."""
+        if team_user(scope, self.team_key) is not None or assistant_range(client, self.assistant_ranges) is not None:
+            return None
+        agent = visitor_agent(scope, self.internal_key)
+        return claimed_agent(agent, self.verified_agents) or bot_name(agent)
+
     def charge(self, scope: Scope, policy: Policy) -> Decision:
         name, cost = policy
+        if team_user(scope, self.team_key) == WARM_RUN:
+            return Decision(True, 0, 0, 0.0)
         client = self.client(scope)
-        if name in CRAWLER_CLASSES and assistant_range(client, self.crawler_ranges) is not None:
+        bot = None
+        if name in CRAWLER_CLASSES and page_read(scope.get("path", "")) and self.verified_crawler(scope, client):
             name = "crawler"
+        elif name in CRAWLER_CLASSES:
+            bot = self.bot(scope, client)
         key = self.bucket_key(scope, name, client)
         rates = self.limits[name]
         windows = [(f"{name}:{key}", rate) for rate in rates]
@@ -643,7 +846,65 @@ class RateLimiter:
         if wide:
             windows += [(f"{name}:{wide}", Rate(rate.requests * WIDE_DAY_FACTOR, rate.period_seconds))
                         for rate in rates if rate.period_seconds >= PERIODS["day"]]
+        if bot:  # every address of one bot shares one ceiling (module docstring)
+            windows += [(f"bot:{bot}", rate) for rate in self.limits["bot"]]
         return self.buckets.charge(windows, cost)
+
+    def banned(self, scope: Scope) -> float | None:
+        """Seconds left of the crawler trap's ban on this client (crawler_trap.ban_key); None when it is not banned or
+        the trap is off."""
+        if self.bans is None or not crawler_trap.active():
+            return None
+        key = crawler_trap.ban_key(self.client(scope), visitor_agent(scope, self.internal_key))
+        return self.bans.left(key, self.bans.clock())
+
+    def spring_trap(self, scope: Scope) -> bool:
+        """Ban the client of a request that followed the crawler trap; False when the trap is off or the client is
+        never banned (crawler_trap's docstring): team traffic, a verified good bot, an assistant's range, our own
+        network, a browser that did not follow the hidden link (fetch metadata from a typed URL, a bookmark or another
+        site), or a user agent naming a bot unless it claims a verified agent's token from outside its block. Every
+        visit is logged with why, the user agent and the address's network (crawler_trap.visit_line), never the
+        address itself, and counted by outcome and address family (crawler_trap.OUTCOMES)."""
+        if self.bans is None:
+            return False
+        client = self.client(scope)
+        now, network = self.bans.clock(), crawler_trap.network_kind(client)
+        if not crawler_trap.active():
+            self.bans.tally("trap-off", network, now)
+            return False
+        agent = visitor_agent(scope, self.internal_key)
+        spared = self._spared(scope, client, agent)
+        if spared:
+            crawler_trap.log.info("crawler trap: not banned (%s) %s", spared, crawler_trap.visit_line(client, agent))
+            self.bans.tally(spared.replace(" ", "-"), network, now)
+            return False
+        key = crawler_trap.ban_key(client, agent)
+        again = self.bans.left(key, now) is not None
+        count = self.bans.ban(key, now)
+        crawler_trap.log.info("crawler trap: banned for 24 h (%d banned now) %s", count,
+                              crawler_trap.visit_line(client, agent))
+        self.bans.tally("banned-again" if again else "banned", network, now)
+        return True
+
+    def _spared(self, scope: Scope, client: str, agent: str) -> str | None:
+        """Why a trap visit is never banned (spring_trap), or None."""
+        headers = dict(scope.get("headers", []))
+        sent_key = headers.get(TEAM_KEY_HEADER)
+        if headers.get(crawler_trap.TEAM_HEADER, b"").strip() == b"1" or (
+                self.team_key and sent_key is not None and hmac.compare_digest(_digest(sent_key), _digest(self.team_key))):
+            return "team"
+        if self.verified_crawler(scope, client):
+            return "verified crawler"
+        if assistant_range(client, self.assistant_ranges) is not None:
+            return "assistant range"
+        if crawler_trap.own_network(client):
+            return "own network"
+        if visitor_browser(scope, self.internal_key):
+            return "browser"
+        if claimed_agent(agent, self.verified_agents) is None and (
+                bot_name(agent) is not None or crawler_trap.named_fetcher(agent)):
+            return "named bot"
+        return None
 
 
 class RateLimitMiddleware:
@@ -652,9 +913,16 @@ class RateLimitMiddleware:
         self.limiter = limiter or RateLimiter.from_env()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("path") == crawler_trap.TRAP_API_PATH:
+            await self._trap(scope, send)
+            return
         policy = classify(scope.get("path", "")) if scope["type"] == "http" else None
         if policy is None:
             await self.app(scope, receive, send)
+            return
+        # The web server's own reads: its proxy checked the visitor (web/src/lib/crawler-trap.ts).
+        if not from_web(scope, self.limiter.internal_key) and (left := self.limiter.banned(scope)) is not None:
+            await _banned(send, left)
             return
         render = self.limiter.render_id(scope)
         if render is not None and policy[0] != "detail":
@@ -683,11 +951,34 @@ class RateLimitMiddleware:
                                         b'"message":"batch requests are not supported; send one message per request"}}')
                 return
             receive = _replay(body, receive)
+        elif (tool := TOOL_PATH.match(scope["path"])) and tool.group(1) in BODY_TOOLS \
+                and scope.get("method") == "POST":
+            body = await _read_body(receive, MAX_MCP_BODY)
+            if body is None:
+                await _reply(send, 413, b'{"detail":{"error":"payload-too-large","message":"tool arguments are '
+                                        b'limited to 64 KB"}}')
+                return
+            try:
+                arguments = json.loads(body)
+            except ValueError:
+                arguments = None  # the route answers the parse error
+            policy = tool_policy(tool.group(1), arguments)
+            receive = _replay(body, receive)
         decision = self.limiter.charge(scope, policy)
         if not decision.allowed:
             await _too_many(send, decision)
             return
         await self.app(scope, receive, _with_headers(send, decision))
+
+    async def _trap(self, scope: Scope, send: Send) -> None:
+        """The web server's call for the crawler trap: POST when a client followed it (banned: 403, never banned:
+        404), GET to ask whether a client is banned (403, else 204). Neither costs a token."""
+        if scope.get("method") == "POST":
+            self.limiter.spring_trap(scope)
+        if (left := self.limiter.banned(scope)) is not None:
+            await _banned(send, left)
+        else:
+            await _reply(send, 404 if scope.get("method") == "POST" else 204, b"")
 
 
 async def _read_body(receive: Receive, limit: int) -> bytes | None:
@@ -737,7 +1028,15 @@ async def _reply(send: Send, status: int, body: bytes, headers: tuple[tuple[byte
     await send({"type": "http.response.body", "body": body})
 
 
+async def _banned(send: Send, left: float) -> None:
+    retry = max(1, int(left + 0.999))
+    body = json.dumps({"detail": {"error": "banned", "retryAfter": retry, "message": (
+        "this address followed a link robots.txt disallows for every crawler and is blocked for 24 hours")}}).encode()
+    await _reply(send, 403, body, ((b"retry-after", str(retry).encode()),))
+
+
 async def _too_many(send: Send, decision: Decision) -> None:
     retry = max(1, int(decision.wait + 0.999))
-    body = b'{"detail":{"error":"too-many-requests","message":"rate limit exceeded; retry later"}}'
+    body = json.dumps({"detail": {"error": "too-many-requests", "retryAfter": retry,
+                                  "message": f"rate limit exceeded; retry in {retry} s"}}).encode()
     await _reply(send, 429, body, ((b"retry-after", str(retry).encode()), *_headers(decision)))

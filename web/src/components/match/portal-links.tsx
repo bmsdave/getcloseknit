@@ -53,7 +53,7 @@ export function PortalLink({ href, label, portal, from, filter, kind, shape, out
   kind: "zone" | "listings"; shape?: string; outcode?: string; testId?: string;
 }) {
   return (
-    <a className="portal-links__link" href={href} target="_blank" rel="noopener" data-testid={testId}
+    <a className="portal-links__link" href={href} target="_blank" rel="noopener" data-control={from === "match" || from === "zone" ? "match.portal" : "area.portal"} data-control-value={portal} data-testid={testId}
       onClick={() => track("portal_click", { portal, kind, shape, from, market: filter.market, outcode })}>
       {label}<span aria-hidden="true"> ↗</span>
     </a>
@@ -134,7 +134,7 @@ export function ZonePortalChips({ profile }: { profile: PreferenceProfile }) {
       <ul className="search-chips">
         {zones.map((zone: MatchZone, index) => (
           <li key={`${index}-${describeZone(zone)}`}>
-            <button type="button" className="search-chip" aria-expanded={chosen === index} data-testid="zone-chip"
+            <button type="button" className="search-chip" aria-expanded={chosen === index} data-control="match.zone-chip" data-testid="zone-chip"
               onClick={() => setOpen(chosen === index ? null : index)}>
               {describeZone(zone)} <span aria-hidden="true">▸</span>
             </button>

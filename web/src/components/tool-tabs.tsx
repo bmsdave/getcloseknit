@@ -12,7 +12,7 @@ function Tabs({ current, price }: { current: ToolSlug | null; price: number | nu
       <Link href="/tools" className="tools-nav__home" aria-current={current === null ? "page" : undefined}>Tools</Link>
       {TOOLS.map((tool) => (
         <Link key={tool.slug} href={toolHref(tool.slug, { price })} aria-current={current === tool.slug ? "page" : undefined}
-          data-testid={`tool-tab-${tool.slug}`}>
+          data-control="site.tool-tab" data-control-value={tool.slug} data-testid={`tool-tab-${tool.slug}`}>
           {tool.label}
         </Link>
       ))}

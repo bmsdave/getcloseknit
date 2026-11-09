@@ -14,7 +14,10 @@ import {
   type RankingDefinition, type SchoolRanking,
 } from "@/lib/area-pages";
 import { loadAreaPages, type LoadedAreaPages } from "@/lib/area-pages-data";
+import { matchRankingBySlug, matchRankingPath } from "@/lib/match-rankings";
 import { pageMetadata } from "@/lib/seo";
+
+import { MatchRankingPage } from "./match-ranking";
 
 import { RankingList, type RankingListRow } from "./ranking-list";
 import { RANKING_BAR_COLOUR, rankingTakeaway, typicalNeighbourhood } from "./ranking-view";
@@ -26,16 +29,24 @@ interface RankingPageProps {
 }
 
 export async function generateMetadata({ params }: RankingPageProps): Promise<Metadata> {
-  const ranking = rankingBySlug((await params).slug);
+  const slug = (await params).slug;
+  const combined = matchRankingBySlug(slug);
+  if (combined) return pageMetadata({ title: combined.title, description: combined.description, path: matchRankingPath(combined) });
+  const ranking = rankingBySlug(slug);
   return ranking ? pageMetadata({ title: `${ranking.title} in London`, description: ranking.lead, path: `/rankings/${ranking.slug}` }) : {};
 }
 
 export default async function RankingPage({ params }: RankingPageProps) {
-  const ranking = rankingBySlug((await params).slug);
-  if (!ranking) notFound();
+  const slug = (await params).slug;
+  const combined = matchRankingBySlug(slug);
+  const ranking = rankingBySlug(slug);
+  if (!ranking && !combined) notFound();
   await connection();
   const loaded = await loadAreaPages();
   if (!loaded) return <AreaUnavailable />;
+  // Several measures at once, scored by My match (lib/match-rankings.ts).
+  if (combined) return <MatchRankingPage ranking={combined} loaded={loaded} />;
+  if (!ranking) notFound();
   // A lens, school list or school count without data has no page (and is left out of the sitemap and the lists).
   if (!availableRankings(loaded.index).includes(ranking)) notFound();
   if (ranking.kind === "school") return <SchoolRankingPage ranking={ranking} loaded={loaded} />;
@@ -101,7 +112,7 @@ function RankingSwitch({ slug, available }: { slug: string; available: readonly 
   return (
     <nav className="ranking-switch" aria-label={`${pair.label}: order`} data-testid="ranking-switch">
       {shown.map((option) => (
-        <Link key={option.slug} href={`/rankings/${option.slug}`} aria-current={option.current ? "page" : undefined}>{option.label}</Link>
+        <Link key={option.slug} href={`/rankings/${option.slug}`} data-control="rankings.board" data-control-value={option.slug} aria-current={option.current ? "page" : undefined}>{option.label}</Link>
       ))}
     </nav>
   );
@@ -116,7 +127,7 @@ function LevelSwitch({ boroughs }: { boroughs: string | null }) {
   return (
     <nav className="ranking-switch" aria-label="Areas or boroughs" data-testid="ranking-level-switch">
       <Link href="#ranking-list" aria-current="page">Areas</Link>
-      <Link href={boroughs} data-testid="ranking-boroughs">Boroughs</Link>
+      <Link href={boroughs} data-control="rankings.boroughs" data-testid="ranking-boroughs">Boroughs</Link>
     </nav>
   );
 }
@@ -137,12 +148,12 @@ function RankingHeader({ ranking, onMap = null }: { ranking: RankingDefinition; 
       <div className="ranking-title">
         <h1>{ranking.title}</h1>
         {onMap && ranking.kind !== "school" && (
-          <Link className="ranking-title__map" href={onMap} data-testid="ranking-top-on-map">
+          <Link className="ranking-title__map" href={onMap} data-control="rankings.on-map" data-testid="ranking-top-on-map">
             On map <span aria-hidden="true">↗</span>
           </Link>
         )}
         {onMap && ranking.kind === "school" && (
-          <a className="ranking-title__map" href={onMap} data-testid="ranking-top-on-map">
+          <a className="ranking-title__map" href={onMap} data-control="rankings.on-map" data-testid="ranking-top-on-map">
             On map <span aria-hidden="true">↗</span>
           </a>
         )}

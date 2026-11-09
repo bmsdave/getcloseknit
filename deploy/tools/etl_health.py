@@ -18,6 +18,13 @@ rebuild_area_health() after any stage:
   AE_WORK=~/data/aework/health python3 etl_health.py air-sql <database-url> <out.sql.gz>
   AE_WORK=~/data/aework/health python3 etl_health.py load-heat <database-url>
   AE_WORK=~/data/aework/health python3 etl_health.py load-gp <database-url>
+  AE_WORK=~/data/aework/health python3 etl_health.py download-ods
+  AE_WORK=~/data/aework/health python3 etl_health.py load-gp-sites <database-url>
+
+download-ods reads NHS ODS (the ORD API, OGL v3) for every GP practice (role RO177 with RO76) and branch surgery
+(RO96), active or not; load-gp-sites places them at their postcode centre into `nhs_gp_site` (migration 147) and
+runs rebuild_place_closed(): a doctors place named like an inactive NHS site with no active namesake near it is
+never listed or measured to (Hardwick Surgery, Banbury).
 
 load-air also writes the `air-no2` map layer (each LSOA's mean NO2, its own source release
 `src-gla-laei-layer-*`) and stages a release with both; air-sql writes the same load as one psql
@@ -64,6 +71,11 @@ PAGES = {
     "gp": "https://digital.nhs.uk/data-and-information/publications/statistical/patients-registered-at-a-gp-practice",
 }
 OGL = "Contains public sector information licensed under the Open Government Licence v3.0."
+ODS_API = "https://directory.spineservices.nhs.uk/ORD/2-0-0/organisations"
+ODS_PAGE = "https://digital.nhs.uk/services/organisation-data-service"
+ODS_ROLES = {"practice": "PrimaryRoleId=RO177&NonPrimaryRoleId=RO76", "branch": "PrimaryRoleId=RO96"}
+ODS_LIMIT = 1000  # the API's page size limit
+ODS_FILE = "ods-gp-sites.json"
 
 
 def path(key: str) -> str:
@@ -531,11 +543,87 @@ def load_gp(url: str) -> None:
         rebuild(cur, "gp", len(rows))
 
 
+def download_ods() -> None:
+    """Every ODS GP practice and branch surgery, page by page, into WORK/ODS_FILE ({role: [organisation]})."""
+    os.makedirs(WORK, exist_ok=True)
+    found: dict[str, list[dict]] = {}
+    for role, query in ODS_ROLES.items():
+        found[role] = []
+        while True:
+            offset = f"&Offset={len(found[role])}" if found[role] else ""  # Offset=0 answers 406
+            request = urllib.request.Request(f"{ODS_API}?{query}&Limit={ODS_LIMIT}{offset}",
+                                             headers={"User-Agent": "close-knit-etl"})
+            with urllib.request.urlopen(request, timeout=120) as response:
+                page = json.load(response).get("Organisations") or []
+            found[role] += page
+            if len(page) < ODS_LIMIT:
+                break
+        print(f"download-ods: {len(found[role])} {role} sites", flush=True)
+    target = os.path.join(WORK, ODS_FILE)
+    with open(target + ".tmp", "w") as handle:
+        json.dump({"retrieved": date.today().isoformat(), "sites": found}, handle)
+    os.replace(target + ".tmp", target)
+
+
+def ods_site_rows(sites: Mapping[str, list[Mapping]], grid: Mapping[str, tuple[float, float]]) -> list[tuple]:
+    """(code, name, role, status, postcode, easting, northing, last change) for the ODS sites whose postcode is in
+    the grid, a code once (a practice wins over a branch row of the same code)."""
+    rows: dict[str, tuple] = {}
+    for role in ("branch", "practice"):
+        for org in sites.get(role) or ():
+            postcode = normalise_postcode(org.get("PostCode") or "")
+            if postcode not in grid or not org.get("OrgId") or not org.get("Name"):
+                continue
+            status = "active" if (org.get("Status") or "").lower() == "active" else "inactive"
+            east, north = grid[postcode]
+            rows[org["OrgId"]] = (org["OrgId"], org["Name"].strip(), role, status, postcode, east, north,
+                                  org.get("LastChangeDate") or None)
+    return list(rows.values())
+
+
+def load_gp_sites(url: str) -> None:
+    import psycopg
+
+    source = os.path.join(WORK, ODS_FILE)
+    with open(source) as handle:
+        bundle = json.load(handle)
+    cov = coverage.from_env()
+    wanted = {normalise_postcode(org.get("PostCode") or "") for orgs in bundle["sites"].values() for org in orgs}
+    rows = ods_site_rows(bundle["sites"], read_grid(GRID, wanted, cov))
+    if not rows:
+        raise SystemExit(f"gp-sites: no ODS site placed in {cov.name}: check {source}")
+    scope = "" if cov.name == "london" else f"-{cov.name}"
+    source_id = f"src-nhs-ods-gp-sites-{bundle['retrieved']}{scope}"
+    with psycopg.connect(url) as conn, conn.cursor() as cur:
+        upsert_release(cur, source_id, ODS_PAGE, bundle["retrieved"], sha256(source), "OGL-3.0",
+                       "NHS England Organisation Data Service (ODS). Contains information from NHS England, licenced "
+                       "under the current version of the Open Government Licence.",
+                       ["GP practices and branch surgeries at their postcode centre; status as ODS lists it on the "
+                        "day it was read."])
+        cur.execute("CREATE TEMP TABLE ods_stage (code text, name text, role text, status text, postcode text, "
+                    "east float8, north float8, last_change date) ON COMMIT DROP")
+        with cur.copy("COPY ods_stage FROM STDIN") as copy:
+            for row in rows:
+                copy.write_row(row)
+        cur.execute("DELETE FROM nhs_gp_site")
+        cur.execute(
+            """INSERT INTO nhs_gp_site (code, name, role, status, postcode, location, last_change, source_release_id)
+               SELECT code, name, role, status, postcode,
+                      ST_Transform(ST_SetSRID(ST_MakePoint(east, north), 27700), 4326), last_change, %s
+               FROM ods_stage""", (source_id,))
+        closed = cur.execute("SELECT rebuild_place_closed()").fetchone()[0]
+        active = sum(1 for row in rows if row[3] == "active")
+        print(f"gp-sites: {len(rows)} ODS sites placed ({active} active, {cov.name}); {closed} places closed",
+              flush=True)
+
+
 if __name__ == "__main__":
     stage = sys.argv[1] if len(sys.argv) > 1 else ""
-    stages = {"load-air": load_air, "load-heat": load_heat, "load-gp": load_gp}
+    stages = {"load-air": load_air, "load-heat": load_heat, "load-gp": load_gp, "load-gp-sites": load_gp_sites}
     if stage == "download":
         download()
+    elif stage == "download-ods":
+        download_ods()
     elif stage == "air-sql" and len(sys.argv) == 4:
         air_bundle(sys.argv[2], sys.argv[3])
     elif stage in stages and len(sys.argv) == 3:

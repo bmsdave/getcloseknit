@@ -29,7 +29,7 @@ HPI_TABLE_SQL = """-- evidence:hpi-table
 SELECT to_regclass('borough_hpi') IS NOT NULL AS t"""
 
 HPI_SERIES_SQL = """-- evidence:hpi-series
-SELECT h.borough, h.month, h.property_type, h.average_price, h.index, h.source_release_id,
+SELECT h.borough, h.month, h.property_type, h.average_price, h.index, h.change_12m, h.source_release_id,
   s.source_url, s.licence, s.attribution, s.transformation_version, s.release_date
 FROM borough_hpi h
 JOIN source_release s ON s.id = h.source_release_id
@@ -44,24 +44,34 @@ FROM metric_value v
 WHERE v.geography_id = %s AND v.metric_id IN ('hpi-change-5y', 'hpi-change-10y')"""
 
 
-def change_pct(series: Mapping[date, float], latest: date, years: int) -> float | None:
-    """Percent change of the index from the same month `years` earlier (etl_uk_hpi.change_pct)."""
+# month -> (average price, index, published 12-month change or None)
+Point = tuple[int, float, float | None]
+
+
+def change_pct(series: Mapping[date, Point], latest: date, years: int) -> float | None:
+    """Percent change from the same month `years` earlier: HMLR's own 12-month change for one year where the
+    file has it, else from the average prices. The file's index is rounded to one decimal (94.7 -> 81.7 reads
+    -13.7 where HMLR publishes -13.8); its average price is the unrounded index times a fixed base price."""
     then, now = series.get(latest.replace(year=latest.year - years)), series.get(latest)
-    return None if not then or now is None else round(100 * (now / then - 1), 1)
+    if now is not None and years == 1 and now[2] is not None:
+        return round(now[2], 1)
+    return None if not then or now is None else round(100 * (now[0] / then[0] - 1), 1)
 
 
-def _changes(series: Mapping[date, float], latest: date) -> dict:
+def _changes(series: Mapping[date, Point], latest: date) -> dict:
     return {f"{years}y": change_pct(series, latest, years) for years in YEARS}
 
 
 def hpi_payload(area_id: str, borough: Mapping[str, Any], rows: list[Mapping[str, Any]],
                 ranks: list[Mapping[str, Any]]) -> dict:
     code = borough["id"].split(":")[-1]
-    index: dict[tuple[str, str], dict[date, float]] = {}
+    index: dict[tuple[str, str], dict[date, Point]] = {}
     price: dict[tuple[str, str], dict[date, int]] = {}
     for row in rows:
         key = (row["borough"], row["property_type"])
-        index.setdefault(key, {})[row["month"]] = float(row["index"])
+        published = row.get("change_12m")
+        index.setdefault(key, {})[row["month"]] = (int(row["average_price"]), float(row["index"]),
+                                                   None if published is None else float(published))
         price.setdefault(key, {})[row["month"]] = int(row["average_price"])
     own = [kind for kind in TYPES if (code, kind) in index]
     # The comparison is the area's region (London for London): the one E12 code the SQL returns.

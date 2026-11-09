@@ -49,6 +49,18 @@ class NotifyTests(unittest.TestCase):
             self.assertEqual(notify.deliver({"kind": "publisher-error"}), [])
         self.assertTrue(any("webhook" in line for line in logs.output))
 
+    def test_an_alert_from_a_deploy_tool_reaches_the_owners_channels(self):
+        with mock.patch.dict(os.environ, {"CLOSE_KNIT_CORRECTIONS_WEBHOOK": "https://hook.example/x"}, clear=True), \
+                mock.patch.object(notify, "_post_json") as post, mock.patch("sys.stdin", io.StringIO("CHANGED Bing\n  + 1.2.3.0/24\n")):
+            self.assertEqual(notify.main(["alert", "crawler-ranges"]), 0)
+        sent = json.loads(post.call_args.args[1])
+        self.assertEqual(sent["kind"], "crawler-ranges")
+        self.assertEqual(sent["message"], "CHANGED Bing\n  + 1.2.3.0/24\n")
+
+    def test_an_alert_with_no_channel_says_so(self):
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch("sys.stdin", io.StringIO("x")):
+            self.assertEqual(notify.main(["alert", "crawler-ranges"]), 1)
+
     def test_confirmation_mail_goes_to_the_requester_with_the_link(self):
         env = {"CLOSE_KNIT_SMTP_HOST": "smtp.example", "CLOSE_KNIT_SMTP_FROM": "noreply@example.test",
                "CLOSE_KNIT_SMTP_TO": "privacy@example.test"}

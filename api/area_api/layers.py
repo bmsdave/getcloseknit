@@ -33,9 +33,13 @@ SCOPES = ("all", "overview")
 # metric_definition.direction says "higher-is-more" for both a worse thing (crime) and a neutral one
 # (price): the flipped layers are the home search's "lower is better" priorities, road collisions and the
 # walks to the nearest supermarket and GP (Layers v5 batch 2).
+# police.uk's categories as crime-<category> metrics (migration 148, crime_type_slug): fewer is better, as crime.
+CRIME_TYPES = ("anti-social-behaviour", "bicycle-theft", "burglary", "criminal-damage-and-arson", "drugs",
+               "other-crime", "other-theft", "possession-of-weapons", "public-order", "robbery", "shoplifting",
+               "theft-from-the-person", "vehicle-crime", "violence-and-sexual-offences")
 LOWER_IS_BETTER = frozenset(
     {factor for factor, direction in matching.DEFAULT_DIRECTION.items() if direction == "lower"}
-    | {"road-collisions", "supermarket-walk", "gp-walk"})
+    | {"road-collisions", "supermarket-walk", "gp-walk"} | {f"crime-{category}" for category in CRIME_TYPES})
 FLAT_PERCENT = 0.5  # a change smaller than this reads as flat, as AreaTiles draws no arrow under it
 
 # The Overview's ranked layers under their short names, in the one topic order (Price, Getting around,
@@ -48,8 +52,9 @@ OVERVIEW_LAYERS = (
 TOP_PRESETS = 3
 PAIRED_FORMULAS = ("balance", "share")  # "X vs Y": never an Overview tile (ruling, task 8 round 2)
 
-# The area, its parent and grandparent; each metric read at the one of its carrier's kind, at its
-# newest period, with the value 12 months before for the trend. metrics null: every metric.
+# The area, its parent and grandparent; each metric read at the one of its carrier's kind, or at the area itself
+# when the metric holds rows of the area's kind (definition.storedLevels, migration 148: crime's own LAD rate, not
+# its LSOAs'), at its newest period, with the value 12 months before for the trend. metrics null: every metric.
 VALUES_SQL = """-- layers:values
 WITH lineage AS (
   SELECT g.id, g.kind FROM area_geography g WHERE g.id = %(area)s
@@ -65,7 +70,7 @@ WITH lineage AS (
   FROM active_product_release active
   JOIN product_release_member member ON member.release_id = active.release_id
   JOIN metric_definition m ON m.source_release_id = member.source_release_id
-  JOIN lineage l ON l.kind = m.carrier
+  JOIN lineage l ON l.kind = m.carrier OR (l.id = %(area)s AND m.definition->'storedLevels' ? l.kind::text)
   -- Any member release of the metric: a national build may add its rows under its own release beside the one
   -- the definition names (flood-risk and noise outside London), as the map reads them.
   JOIN metric_value v ON v.metric_id = m.id AND v.geography_id = l.id AND v.source_release_id IN (

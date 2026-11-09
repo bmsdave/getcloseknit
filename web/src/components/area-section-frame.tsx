@@ -62,6 +62,8 @@ export interface KeyRow {
   term: string; value: ReactNode; testId?: string; mine?: boolean;
   /** The block the value is (area360's audit ids on a home page): set on the value itself. */
   valueTestId?: string;
+  /** Under the value, inside its cell: a trip row's Google route. */
+  after?: ReactNode;
 }
 
 /** A row left out (unknown, or not for this area). */
@@ -84,7 +86,7 @@ export function KeyNumbers({ rows, testId }: { rows: readonly MaybeRow[]; testId
       {shown.map((row, index) => (
         <div key={`${row.mine ? "mine" : "row"}-${index}-${row.term}`} data-testid={row.testId} data-mine={row.mine ? "" : undefined}>
           <dt>{row.mine && <span className="key-numbers__mark" aria-label="For you">▸ </span>}{row.term}</dt>
-          <dd data-testid={row.valueTestId}>{row.value}</dd>
+          <dd data-testid={row.valueTestId}>{row.value}{row.after}</dd>
         </div>
       ))}
     </dl>

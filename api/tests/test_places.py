@@ -420,5 +420,60 @@ class PlacesHttpTests(unittest.TestCase):
         self.assertEqual(malformed.status_code, 400)
 
 
+
+class _Rows:
+    """A connection that answers each query with fixed rows and records what it was asked."""
+
+    def __init__(self, rows):
+        self.rows, self.calls = rows, []
+
+    def execute(self, sql, params=()):
+        self.calls.append((sql, params))
+        return list(self.rows)
+
+
+class VenueSearchTests(unittest.TestCase):
+    """search_places venues: named places by name, exact names first."""
+
+    def test_venues_by_name_inside_the_scope(self):
+        from area_api import repository, scope
+
+        connection = _Rows([
+            {"id": "osm:w1", "name": "London Aquatics Centre", "kind": "pool", "sport": "swimming",
+             "latitude": 51.5404, "longitude": -0.0109},
+            {"id": "osm:w2", "name": "Aquatics Centre Leeds", "kind": "pool", "sport": None,
+             "latitude": 53.80, "longitude": -1.55}])
+        found = repository.venues(connection, "London  Aquatics_Centre%", served=scope.LONDON)
+        self.assertEqual([venue["id"] for venue in found], ["osm:w1"])
+        sql, params = connection.calls[0]
+        self.assertIn("evidence:venue-search", sql)
+        self.assertEqual(params["pattern"], "%london aquatics\\_centre%")
+        self.assertEqual(repository.venues(connection, "ab"), [])
+
+    def test_a_venue_says_its_facilities_are_unverified_and_closed_ones_are_dropped(self):
+        # Round 2: Crystal Palace NSC (a sports centre with no sport tag) came back as a plain swimming venue.
+        from area_api import personal_places, repository, scope
+
+        connection = _Rows([
+            {"id": "w1364508412", "name": "Crystal Palace National Sports Centre", "kind": "sports-centre",
+             "sport": None, "latitude": 51.420085, "longitude": -0.069464, "length": None},
+            {"id": "n1", "name": "Crystal Palace Lido", "kind": "pool", "sport": "swimming",
+             "latitude": 51.42, "longitude": -0.07, "length": "50 m"}])
+        found = repository.venues(connection, "Crystal Palace", served=scope.LONDON)
+        self.assertEqual([(v["facilitiesVerified"], v["poolLengthM"]) for v in found], [(False, None), (True, 50)])
+        sql = connection.calls[0][0]
+        self.assertIn("LEFT JOIN place_poi t", sql)
+        self.assertIn("NOT " + personal_places.closed_sql("t"), sql)
+
+    def test_type_levels_only_for_a_house_or_flat(self):
+        from area_api import repository, scope
+
+        connection = _Rows([{"geography_id": AREA, "ppm": 7123.4, "sales": 30}])
+        self.assertEqual(repository.type_price_levels(connection, "any"), {})
+        self.assertEqual(repository.type_price_levels(connection, "house", scope.LONDON), {AREA: 7123.4})
+        levels = next(params for sql, params in connection.calls if "type-price-levels" in sql)
+        self.assertEqual(levels, (["D", "S", "T"], repository.TYPE_LEVEL_MIN_SALES))
+
+
 if __name__ == "__main__":
     unittest.main()

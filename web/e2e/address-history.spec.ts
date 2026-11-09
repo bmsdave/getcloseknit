@@ -17,7 +17,7 @@ test("building search shows the last sale in the brief and the per-building hist
   await expect(listings.getByRole("heading", { name: "View listing photos" })).toBeVisible();
   const portals = listings.getByRole("link");
   await expect(portals).toHaveText([/Rightmove/, /Zoopla/, /OnTheMarket/]);
-  await expect(portals.first()).toHaveAttribute("href", "https://www.rightmove.co.uk/house-prices/sw1a-1ab.html");
+  await expect(portals.first()).toHaveAttribute("href", "/go/rightmove?kind=home&postcode=SW1A+1AB&from=home");
   for (const link of await portals.all()) {
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", /noopener/);

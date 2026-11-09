@@ -903,10 +903,43 @@ export function schoolTitle(card: SchoolCard, max = 60): string {
   return variants.find((title) => title.length <= max) ?? variants[2];
 }
 
+/** "Westminster, London"; "Leeds, Yorkshire and The Humber"; the region alone when the council is unknown. */
+export function schoolPlace(card: Pick<SchoolCard, "details" | "rankScope">): string {
+  const region = scopeName(card);
+  const council = card.details.localAuthority?.trim();
+  return council && council !== region ? `${council}, ${region}` : region;
+}
+
+/** The newest inspection's date (the day it started), graded or not; null when never inspected. */
+export function latestInspectionDate(inspections: readonly SchoolInspection[]): string | null {
+  return inspections.map((inspection) => inspection.startDate ?? inspection.publicationDate)
+    .filter((date): date is string => !!date).sort().at(-1) ?? null;
+}
+
+/**
+ * The page's opening sentence, facts only and each dated: where the school is, its Ofsted standing and the newest
+ * inspection, and its headline result. "Secondary school in Islington, London. Ofsted Good, inspected May 2023.
+ * Attainment 8 61.5 in 2024/25."
+ */
+export function schoolLead(card: SchoolCard): string {
+  const standing = ofstedStanding(card.history.inspections);
+  const latest = latestInspectionDate(card.history.inspections);
+  const name = !standing ? null : standing.kind === "legacy" ? `Ofsted ${standing.grade}`
+    : standing.framework === "report-card" ? "Ofsted report card" : "Ofsted area grades";
+  const since = standing?.date && standing.date !== latest ? ` (${formatMonthYear(standing.date)})` : "";
+  const ofsted = latest ? `${name ?? "Ofsted, no grade yet"}${since}, inspected ${formatMonthYear(latest)}` : "Not inspected by Ofsted yet";
+  const kpi = card.kpis.find((item) => item.value !== null && item.year && !item.missingReason);
+  return [
+    `${card.school.phase === "primary" ? "Primary" : "Secondary"} school in ${schoolPlace(card)}`,
+    ofsted,
+    kpi ? `${kpi.label} ${kpi.valueText} in ${kpi.year}` : null,
+  ].filter(Boolean).join(". ") + ".";
+}
+
 /** The page's description: the facts a search result can show, no adjectives. */
 export function schoolDescription(card: SchoolCard): string {
   const parts = [
-    `${card.school.phase === "primary" ? "Primary" : "Secondary"} school in ${card.details.localAuthority ?? "London"}${card.details.postcode ? ` (${card.details.postcode})` : ""}`,
+    `${card.school.phase === "primary" ? "Primary" : "Secondary"} school in ${schoolPlace(card)}${card.details.postcode ? ` (${card.details.postcode})` : ""}`,
     card.topBadge.isTop && card.topBadge.line ? card.topBadge.line : null,
     ...card.kpis.filter((kpi) => kpi.percentile !== null).slice(0, 2).map((kpi) => `${kpi.label} ${kpi.valueText} (${kpi.year})`),
   ];
@@ -915,7 +948,7 @@ export function schoolDescription(card: SchoolCard): string {
   const kept = parts.filter((part): part is string => !!part);
   while (kept.length > 1 && `${kept.join(". ")}.`.length > 155) kept.pop();
   const facts = `${kept.join(". ")}.`;
-  const more = " Ofsted, exam results by year against London, and last distance offered.";
+  const more = ` Ofsted, exam results by year against ${scopeName(card)}, and last distance offered.`;
   return facts.length + more.length <= 155 ? `${facts}${more}` : facts;
 }
 
@@ -927,6 +960,11 @@ export function schoolSchemaType(phase: SchoolSummary["phase"] | string): "Eleme
 /** "/school/101912", with ?from= when an area list opened it. */
 export function schoolPath(urn: string, from?: string | null): string {
   return `/school/${encodeURIComponent(urn)}${from ? `?from=${encodeURIComponent(from)}` : ""}`;
+}
+
+/** An independent school has no page here: its GIAS details page (as on the map's popup). */
+export function independentSchoolHref(urn: string): string {
+  return `https://get-information-schools.service.gov.uk/Establishments/Establishment/Details/${encodeURIComponent(urn)}`;
 }
 
 /** The latest figure of a series (pupils on roll, sixth-form students). */

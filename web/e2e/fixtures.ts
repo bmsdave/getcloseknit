@@ -96,6 +96,12 @@ export const test = base.extend<{ traceCap: void }>({
     await use();
   }, { auto: true }],
   page: async ({ page, javaScriptEnabled }, use, testInfo) => {
+    // The wand's first-time hint is its own spec's (guided-search.spec.ts): elsewhere it would sit over the map's cards.
+    await page.addInitScript(() => {
+      try {
+        if (window.location.pathname === "/") window.localStorage.setItem("close-knit.guided-hint.v1", "1");
+      } catch { /* a page with no storage */ }
+    });
     if (javaScriptEnabled !== false) {
       for (const method of ["goto", "reload"] as const) {
         const navigate = page[method].bind(page) as (...args: unknown[]) => ReturnType<Page["goto"]>;

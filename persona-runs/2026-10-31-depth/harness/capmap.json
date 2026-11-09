@@ -1,0 +1,122 @@
+{
+  "needs": [
+    {"need": "a shortlist of areas to live in for a household", "keys": ["where should", "where to live", "shortlist", "areas", "neighbourhood", "where?", "look"],
+     "call": "find_areas(market, max_budget, bedrooms, property_type, priorities=[{factor, importance, must?}], places=[...], ranges=[...], custom=[...])",
+     "inputs": {"market": "buy or rent", "max_budget": "the most they will pay", "bedrooms": "bedrooms", "property_type": "house or flat (for buying)"},
+     "why": "scores every area in scope at once; must = filter, the rest ranks with soft edges"},
+    {"need": "a commute or trip limit to a place (work, station, pool, gym, school)", "keys": ["commute", "min to", "minutes", "door-to-door", "liverpool street", "king's cross", "canary wharf", "trip", "drive", "car"],
+     "call": "search_places(q) for the pin, then find_areas(places=[{label, latitude, longitude, mode: transit|car|walk|bike, max_minutes, must: true}]); get_commute(area_id, places) for a favourite",
+     "inputs": {"place": "where they go", "max_minutes": "the longest trip they accept", "mode": "how they travel"},
+     "why": "find_areas measures shortlisted rows on TfL for transit musts; get_commute gives line, changes and live disruption"},
+    {"need": "the nearest of a kind: park, cafe, supermarket brand, gym brand, pool, sports club", "keys": ["park", "gym", "puregym", "waitrose", "m&s", "supermarket", "pool", "club", "swimming", "café", "cafe"],
+     "call": "find_areas(places=[{label, category|brand|sport, mode: walk, max_minutes, must}]); get_places(area|near, category, brand) to list them with walking minutes",
+     "inputs": {"max_minutes": "how far is fine"},
+     "why": "a named brand or category becomes a criterion; get_places walks along streets in London"},
+    {"need": "near a top school", "keys": ["school", "primary", "secondary", "ofsted", "top-100", "catchment", "reception"],
+     "call": "find_areas(places=[{label, top_school: N, school_phase, must}]); get(ids, sections=['schools']) for Ofsted dates and admissions (last distance offered); rank_schools(criteria, pool) for a school league",
+     "inputs": {"school_phase": "primary or secondary", "top_school": "how high it must rank"},
+     "why": "top-N schools narrow hard; admissions show whether a place is realistic"},
+    {"need": "a high street or vibe the person describes (independent cafés, nightlife, quiet, food variety)", "keys": ["independent", "chains", "high street", "lively", "vibe", "nightlife", "kebab", "food", "social scene"],
+     "call": "list_custom_presets(); evaluate_custom_criterion(preset_id|criterion); then find_areas(custom=[{preset_id, importance}])",
+     "inputs": {},
+     "why": "counts places on OpenStreetMap inside each area, so it shows where the high streets are"},
+    {"need": "any other layer as a hard or soft range (gigabit broadband, green share, noise level, flood)", "keys": ["gigabit", "broadband", "green", "trees", "noise", "quiet", "flood", "mobile"],
+     "call": "find_areas(ranges=[{layer, scale: 'value'|'percentile', min|max, must?}]); describe_data(query) to find the layer id",
+     "inputs": {"min": "the level they need"},
+     "why": "any map layer can filter or rank the shortlist"},
+    {"need": "the person likes or rejects some areas", "keys": ["not what we pictured", "dodgy", "far out", "like", "don't like", "rather", "cheaper", "similar"],
+     "call": "find_areas(liked_area_ids, exclude_area_ids) and find_similar_areas(area_id, cheaper=true)",
+     "inputs": {},
+     "why": "rejected areas never come back; 'like X but cheaper' has its own tool"},
+    {"need": "compare favourites side by side", "keys": ["top two", "focus", "compare", "deep dive", "drill", "day to day", "all of it"],
+     "call": "get(ids=[both], sections=['safety','noise','schools','market-by-type','hpi','flood','planning','nature','health'])",
+     "inputs": {},
+     "why": "one call returns the same sections for each id; nav lists the next calls"},
+    {"need": "a ranking across England, a region or a council (where is X highest or lowest)", "keys": ["rank", "which councils", "highest", "lowest", "worst", "best", "top", "leading", "england", "region", "where in england"],
+     "call": "describe_data(query) for the metric id, then query(level, scope, fields, filters, sort={metric, dir}, standouts)",
+     "inputs": {"level": "lsoa, msoa, lad or rgn", "scope": "england, a region or ids"},
+     "why": "one call ranks the whole scope with England and region references; filters replace paging"},
+    {"need": "a change over time (rising or falling)", "keys": ["going up", "change", "fallen", "trend", "last five years", "three or four years", "moved"],
+     "call": "query(filters=[{metric, change: {years}}], sort) or get(ids, sections=['hpi'])",
+     "inputs": {"years": "over how many years"},
+     "why": "change filters exist where the metric has several periods"},
+    {"need": "rates per resident rather than counts", "keys": ["per resident", "raw counts", "per 1,000", "rate"],
+     "call": "describe_data(kind='metric', query) shows each metric's unit and denominator",
+     "inputs": {},
+     "why": "crime is per 1,000 residents; the caveats say where footfall distorts it"},
+    {"need": "several measures together", "keys": ["together", "on several", "and have", "also", "mix"],
+     "call": "query(fields=[...], filters=[...], group_filters=[{stat: 'value', metric, min}], sort={standing: [metrics]})",
+     "inputs": {},
+     "why": "group_filters filter councils on their own figure; standing sorts on several metrics"},
+    {"need": "what an area is like on rent or price levels, and what a budget buys", "keys": ["rent", "price", "afford", "typical", "what do i get", "distribution", "overpriced", "ripped off"],
+     "call": "get(ids, sections=['rents','market-by-type','recent-sales']) and get_rent_levels(area_ids, bedrooms)",
+     "inputs": {"bedrooms": "bedrooms"},
+     "why": "same-type sales and official rents, never a valuation"},
+    {"need": "real listings and whether a price is fair", "keys": ["listings", "actual flats", "houses for sale", "for sale", "to rent", "real 3", "live 1-bed", "pull"],
+     "call": "get_listing_search_links(area_ids, market, max_price, bedrooms); assess_listing(postcode, asking_price, ...) per candidate",
+     "inputs": {"max_price": "their maximum"},
+     "why": "portal links built from the shortlist; each listing checked against local sales"},
+    {"need": "keep an eye out for new homes", "keys": ["keep an eye", "alert", "watch", "notify"],
+     "call": "build_watch_spec(name, area_ids, ...) then the client's scheduler",
+     "inputs": {},
+     "why": "a saved search that can run on a schedule"},
+    {"need": "where places are inside an area (cafés, trees, parks)", "keys": ["cafés", "trees", "dog", "places", "amenities"],
+     "call": "get_places(area, category, page_size) or query(filters=[{places: ...}])",
+     "inputs": {},
+     "why": "places with names, categories and walking minutes"}
+  ],
+  "offers": [
+    "a custom criterion for the high street they describe (list_custom_presets)",
+    "find_similar_areas for an area they like, cheaper",
+    "get_commute with live disruption for their favourite",
+    "a watch for new listings (build_watch_spec)",
+    "an 'Open in Close Knit' link (briefUrl) with their whole search"
+  ],
+  "also": {
+    "find_areas": [
+      {"unless": "custom", "fact": "Custom criteria from places on the map (list_custom_presets: independent cafés, nightlife, food variety, quiet) can be passed as find_areas(custom=[...])."},
+      {"unless": "ranges", "fact": "Any map layer (gigabit broadband, green share, noise, flood) can be a range: find_areas(ranges=[{layer, scale, min|max, must}])."},
+      {"unless": "liked_area_ids", "fact": "Areas the person likes or rejects can be passed as liked_area_ids / exclude_area_ids; find_similar_areas finds cheaper look-alikes."},
+      {"always": true, "fact": "get(ids=[favourites], sections=[...]) compares favourites side by side in one call; get_commute gives line, changes and disruption."}
+    ],
+    "query": [
+      {"if": "page", "fact": "filters (value, percentile, vs reference, change) and group_filters narrow the rows instead of paging."},
+      {"unless": "standouts", "fact": "standouts=true adds the best rows from groups not on the page."},
+      {"always": true, "fact": "get(ids) on a row returns its sections; nav.up gives its MSOA, council and region for context."}
+    ],
+    "get": [
+      {"unless": "sections", "fact": "sections such as safety, noise, schools (Ofsted dates, admissions), market-by-type, hpi, flood, planning, nature, health can be asked by name."},
+      {"always": true, "fact": "nav.inside / nav.nearby / nav.act in each item list ready calls: places inside, its ranking, listing links, door-to-door times."}
+    ],
+    "get_places": [
+      {"always": true, "fact": "A place count can rank areas: query(filters=[{places: {category}, min}]) or a custom criterion."}
+    ],
+    "search_places": [
+      {"always": true, "fact": "A pinned place can be a find_areas place with mode and max_minutes, or the nearest of a kind (category, brand, sport, top_school)."}
+    ],
+    "describe_data": [
+      {"always": true, "fact": "query(level, scope, sort) ranks the whole scope by any metric listed here, with England and region references."}
+    ]
+  },
+  "elicit": {
+    "find_areas": [
+      {"param": "market", "question": "Are you buying or renting?"},
+      {"param": "max_budget", "question": "What is the most you would pay?"},
+      {"param": "bedrooms", "question": "How many bedrooms do you need?"},
+      {"param": "places", "question": "Where do you travel to regularly (work, school, a gym, a pool, friends), how, and what is the longest trip you would accept?"},
+      {"param": "priorities", "question": "What matters most to you about the area, and what is a deal-breaker?"}
+    ],
+    "query": [
+      {"param": "scope", "question": "Which part of England should the ranking cover: all of England, a region, or some councils?"},
+      {"param": "level", "question": "Should I rank councils or smaller neighbourhoods?"}
+    ],
+    "get_listing_search_links": [
+      {"param": "max_price", "question": "What is the top price for listings I should show?"}
+    ]
+  },
+  "prompts": {
+    "relocator": "find-a-home", "tech-dev": "find-a-home",
+    "family-mover": "plan-a-family-move", "tech-family-swim": "plan-a-family-move",
+    "crime-explorer": "explore-crime", "green-explorer": "explore-data", "city-ranker": "explore-data"
+  }
+}

@@ -59,6 +59,7 @@ import type { ChangeWindow } from "@/lib/price-change";
 import { DEFAULT_CHANGE_WINDOW, scaleFromQuery, withScaleQuery } from "@/lib/map-trend";
 import { AUTO_SCALE, bootLegendScales, committedLegendScale, legendScaleKey, subscribeLegendScale, withLegendScaleQuery } from "@/lib/legend-range";
 import { addressWriteDelay, onlyPeriodChanged } from "@/lib/address-writes";
+import { parseReachQuery, reachQuery, withReachQuery } from "@/lib/reach";
 import { prefetchAllBoxes } from "@/lib/area-boxes";
 import { setUsageLayer, track } from "@/lib/usage";
 import { showMapToast } from "@/lib/map-toast";
@@ -232,6 +233,11 @@ export function useExplorerController(initialState: MapState, fitSelected = fals
   }, [layer]);
   // The Cycle lanes overlay (TfL), off until asked for.
   const [cycleLanes, setCycleLanes] = useState(false);
+  // Reach's part of the address (lib/reach.ts): a link's until the panel takes over, in the address only.
+  const [reachAddress, setReachAddress] = useState(() => {
+    const opened = parseReachQuery(boot);
+    return reachQuery({ ...opened, pins: opened.pins.map((lsoaId, position) => ({ lsoaId, ...opened.settings[position] })) });
+  });
   // The Road collisions overlay (DfT STATS19) and its filters; null while off.
   const [collisions, setCollisions] = useState<CollisionView | null>(null);
   // The rest of the opening setup: the layer with its view and period, the camera, the plain
@@ -313,7 +319,7 @@ export function useExplorerController(initialState: MapState, fitSelected = fals
     // A custom layer stays in the address only while the profile carries the criterion.
     camera, cameraSettled, layer: custom.criterion || !isCustomLayerId(layer) ? layer : "personal-match", period, selected, pitch, mode: dataMode.mode, release: dataMode.release, scaleMode, changeWindow, placeView, shows,
     plain, home: uprn || addressId ? { uprn, addressId } : null, matchList,
-    extras: { cycleLanes, collisions, saleView, excludedCrime, salesBase: defaultSales, schoolFilter },
+    extras: { cycleLanes, collisions, saleView, excludedCrime, salesBase: defaultSales, schoolFilter, reachAddress },
   });
 
   // ---- Default: Show and Layers each put back their own defaults, with Undo. ----
@@ -503,6 +509,7 @@ export function useExplorerController(initialState: MapState, fitSelected = fals
     salesAvailable: dataMode.mode === "real" && propertyLayersApply(layer),
     placeView, setPlaceView,
     cycleLanes, setCycleLanes,
+    reachAddress, setReachAddress,
     shows, setShows,
     schoolFilter, setSchoolFilter,
     plain, choosePlain: () => setPlain(true),
@@ -511,7 +518,7 @@ export function useExplorerController(initialState: MapState, fitSelected = fals
     paletteId, setPaletteId: choosePalette,
     profile: profiles.profile, profileReady: profiles.ready, profileOpen: profiles.profileOpen,
     matchPack: matches.matchPack, matchKey: matches.matchKey, routeJobStatus: matches.routeJobStatus,
-    matchBusy: matches.matchBusy, retryMatch: matches.retryMatch, lastMapLayer,
+    matchBusy: matches.matchBusy, matchWorking: matches.matchWorking, retryMatch: matches.retryMatch, lastMapLayer,
     matchList, setMatchList,
     customCriterion: custom.criterion, customPack: custom.valuePack, customTooltip: custom.tooltip, customRollup: custom.rollup, showCriterion: custom.show,
     exploreCriterion: (criterion: Parameters<typeof custom.explore>[0]) => {
@@ -694,7 +701,10 @@ function useMatchPack(
 
   useEffect(() => {
     // The ranking stays live under a custom criterion's map layer: the panel keeps showing it.
-    if ((layer !== "personal-match" && !isCustomLayerId(layer)) || !isLayerAvailableInMode("personal-match", mode)) return;
+    if ((layer !== "personal-match" && !isCustomLayerId(layer)) || !isLayerAvailableInMode("personal-match", mode)) {
+      setBusy(null); // a request aborted by the switch must not leave the button working
+      return;
+    }
     setBusy(null);
     if (!key) {
       setMatched(null);
@@ -710,8 +720,16 @@ function useMatchPack(
     if (mode === "real") prefetchAllBoxes("lsoa", release);
     const attempt = async (tries: number) => {
       const target = { path: matchRequestPath(mode, release), sequence: channel.scope.issue(), scope: channel.scope };
+      // The panel and the My match button say it is working from the ask until the pack (or the refusal) comes.
+      // A retry keeps "Busy, retrying…" on the panel while it asks again.
+      setBusy((now) => (tries > 0 && now === "retrying" ? now : "computing"));
       const refused = await requestMatches(key, controller.signal, target, handlers);
-      if (!refused || controller.signal.aborted || !target.scope.isCurrent(target.sequence)) return;
+      if (controller.signal.aborted || !target.scope.isCurrent(target.sequence)) return;
+      if (!refused) {
+        // Also after a retry: a plain error (404) or a network error ends the wait; "failed" stays.
+        setBusy((now) => (now === "computing" || now === "retrying" ? null : now));
+        return;
+      }
       if (tries >= MATCH_RETRIES) {
         setBusy("failed");
         return;
@@ -728,7 +746,7 @@ function useMatchPack(
   // `matchKey` names the search the pack answers: the panel re-scores the pack on the client until the next one arrives.
   return {
     matchPack: matched?.pack ?? null, matchKey: matched?.key ?? null, routeJobStatus,
-    matchBusy: busy, retryMatch: () => setRetry((count) => count + 1),
+    matchBusy: busy, matchWorking: busy === "computing" || busy === "retrying" || routeJobStatus !== null, retryMatch: () => setRetry((count) => count + 1),
   };
 }
 
@@ -750,14 +768,14 @@ interface NavigationSnapshot {
   /** My match's Top 10 | Bottom 10 (only in the address while My match is on). */
   matchList: MatchList;
   /** Show's other items and the crime filter: in the address and the saved setup too. */
-  extras: { cycleLanes: boolean; collisions: CollisionView | null; saleView: SaleView; excludedCrime: string[]; salesBase: Omit<SaleView, "ramp">; schoolFilter: SchoolFilter };
+  extras: { cycleLanes: boolean; collisions: CollisionView | null; saleView: SaleView; excludedCrime: string[]; salesBase: Omit<SaleView, "ramp">; schoolFilter: SchoolFilter; reachAddress: string };
 }
 
 function useMapNavigation(state: NavigationSnapshot) {
   const { camera, cameraSettled, layer, period, selected, pitch, mode, release, scaleMode, changeWindow, placeView, shows, plain, matchList } = state;
   const homeUprn = state.home?.uprn ?? null;
   const homeAddress = state.home?.addressId ?? null;
-  const { cycleLanes, collisions, saleView, excludedCrime, salesBase, schoolFilter } = state.extras;
+  const { cycleLanes, collisions, saleView, excludedCrime, salesBase, schoolFilter, reachAddress } = state.extras;
   // A sale view differs only by what the setup keeps (not its colours): compare it as that string.
   const salesQuery = withSalesQuery("", saleView, salesBase);
   // The layer's own colour range once a handle is released (a drag never rewrites the address; lib/legend-range.ts).
@@ -807,8 +825,9 @@ function useMapNavigation(state: NavigationSnapshot) {
     if (salesParam) withSales.set("sales", salesParam);
     const withShows = withSchoolFilterQuery(withShowsQuery(withPlacesQuery(withScaleQuery(withSales.toString(), scaleMode, changeWindow, defaultScaleMode(layer)), placeView), shows),
       shows.schools, schoolFilter);
-    const shared = withHomeQuery(withPlainQuery(withLegendScaleQuery(withShows, legendScale), plain),
-      { uprn: homeUprn, addressId: homeAddress });
+    // Reach too (?reach=…): LSOA codes, never the pin. It stays out of the saved setup (lib/map-setup.ts LINK_ONLY).
+    const shared = withReachQuery(withHomeQuery(withPlainQuery(withLegendScaleQuery(withShows, legendScale), plain),
+      { uprn: homeUprn, addressId: homeAddress }), reachAddress);
     const write = () => {
       writes.current = { last: performance.now(), shared, timer: null };
       if (leaving.current) return;
@@ -823,7 +842,7 @@ function useMapNavigation(state: NavigationSnapshot) {
     if (wait === 0) write();
     else writes.current.timer = window.setTimeout(write, wait);
   }, [camera, cameraSettled, layer, period, pitch, selected, mode, release, scaleMode, changeWindow, placeView, shows, plain, homeUprn, homeAddress,
-    cycleLanes, collisions, salesQuery, excludedCrime, matchList, schoolFilter, legendScale]);
+    cycleLanes, collisions, salesQuery, excludedCrime, matchList, schoolFilter, legendScale, reachAddress]);
 }
 
 /** A plain same-tab click on a link to another page of this site. */

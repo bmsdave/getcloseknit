@@ -1,4 +1,5 @@
 """Call notes on /mcp: the agent's intent and its rating of an answer, behind CLOSE_KNIT_MCP_REQUEST_NOTES."""
+import json
 import os
 import unittest
 from unittest import mock
@@ -33,8 +34,17 @@ class FakeNotesConnection:
                 return []
             self.rows[call_id].update(rating=rating, good=good, bad=bad, fix=fix)
             return [{"call_id": call_id}]
+        if marker == "-- call_notes:rate_last":
+            rating, good, bad, fix, session = params
+            mine = [call_id for call_id, row in self.rows.items() if row["session"] == session]
+            if not session or not mine:
+                return []
+            self.rows[mine[-1]].update(rating=rating, good=good, bad=bad, fix=fix)
+            return [{"call_id": mine[-1]}]
         if marker == "-- call_notes:purge":
             return [{"purged": 0}]
+        if marker.startswith("-- rollups:"):  # rollups.before_purge: no raw day to count here
+            return []
         raise AssertionError(marker)
 
 
@@ -108,6 +118,14 @@ class McpCallNotesTests(McpHttpTests):
         self.assertNotIn("intent", listed["send_feedback"]["inputSchema"]["properties"])
         self.assertFalse(listed["rate_answer"]["annotations"]["readOnlyHint"])
 
+    def test_tools_list_says_what_is_stored_and_for_how_long(self):
+        listed = {tool["name"]: tool for tool in self._rpc("tools/list").json()["result"]["tools"]}
+
+        for text in ("90 days", "intent summary", "contact details and full postcodes removed", "no IP address"):
+            self.assertIn(text, listed["rate_answer"]["description"])
+        for text in ("12 months", "no reply channel"):
+            self.assertIn(text, listed["send_feedback"]["description"])
+
     def test_answers_carry_a_call_id_that_the_next_call_rates(self):
         first = self._call("search_areas", {"q": "Hackney", "intent": "Flat to rent in Hackney, near E8 3PN"})
         call_id = first["callId"]
@@ -118,15 +136,60 @@ class McpCallNotesTests(McpHttpTests):
         second = self._call("search_areas", {"q": "Dalston", "rate_previous": {
             "call_id": call_id, "rating": 2, "bad": "Only boroughs came back", "fix": "Return wards too"}})
         self.assertNotEqual(second["callId"], call_id)
+        self.assertEqual(second["ratePrevious"], "stored")
+        self.assertNotIn("ratePrevious", first, "no rating sent, nothing to report")
         self.assertEqual((self.db.rows[call_id]["rating"], self.db.rows[call_id]["fix"]), (2, "Return wards too"))
 
         rated = self._call("rate_answer", {"call_id": second["callId"], "rating": 5, "good": "Right area"})
         self.assertTrue(rated["value"]["received"])
         self.assertEqual(self.db.rows[second["callId"]]["rating"], 5)
 
+    def test_chatgpt_gets_no_call_id_and_rates_the_last_answer(self):
+        # OpenAI's submission guidelines ban request ids in answers ("Response minimization").
+        self._initialize("openai-mcp")
+        response = self._rpc("tools/call", {"name": "search_areas", "arguments": {"q": "Hackney"}}).json()
+        self.assertNotIn("callId", json.dumps(response["result"]))
+        [first_id] = self.db.rows
+
+        second = self._call("search_areas", {"q": "Dalston", "rate_previous": {"rating": 2, "bad": "Boroughs only"}})
+        self.assertNotIn("callId", second)
+        self.assertEqual(second["ratePrevious"], "stored")
+        self.assertEqual((self.db.rows[first_id]["rating"], self.db.rows[first_id]["bad"]), (2, "Boroughs only"))
+
+        rated = self._call("rate_answer", {"rating": 5, "good": "Right area"})
+        self.assertTrue(rated["value"]["received"])
+        self.assertEqual(self.db.rows[list(self.db.rows)[-1]]["rating"], 5)
+
+    def test_chatgpt_ratings_stay_in_their_conversation(self):
+        # ChatGPT sends no Mcp-Session-Id in prod (its calls got an address-based tag shared by every
+        # ChatGPT user behind one egress IP); _meta["openai/session"] names the conversation.
+        self._initialize("openai-mcp")
+
+        def call(conversation, name, arguments):
+            response = self._rpc("tools/call", {"name": name, "arguments": arguments,
+                                                "_meta": {"openai/session": conversation}}).json()
+            return response["result"]["structuredContent"]
+
+        call("v1/conv-a", "search_areas", {"q": "Hackney"})
+        call("v1/conv-b", "search_areas", {"q": "Dalston"})
+        first_a, first_b = list(self.db.rows)
+        self.assertNotEqual(self.db.rows[first_a]["session"], self.db.rows[first_b]["session"])
+
+        answer = call("v1/conv-a", "search_areas", {"q": "Hoxton", "rate_previous": {"rating": 4}})
+        self.assertEqual(answer["ratePrevious"], "stored")
+        self.assertEqual((self.db.rows[first_a]["rating"], self.db.rows[first_b]["rating"]), (4, None))
+
+    def test_other_clients_still_get_a_call_id(self):
+        for client in ("claude-ai", "cursor"):
+            self._initialize(client)
+            self.assertIn("callId", self._call("search_areas", {"q": "Hackney"}), client)
+
     def test_a_bad_rating_never_fails_the_call(self):
         answer = self._call("search_areas", {"q": "Hackney", "rate_previous": {"call_id": "unknown", "rating": 9}})
         self.assertIn("callId", answer)
+        self.assertEqual(answer["ratePrevious"], "not-stored")
+        truncated = self._call("search_areas", {"q": "Hackney", "rate_previous": {"call_id": "abc", "rating": 4}})
+        self.assertEqual(truncated["ratePrevious"], "not-stored")
 
 
 # McpHttpTests' tests run in test_mcp_http; this module adds only its own.

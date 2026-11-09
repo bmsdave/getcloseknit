@@ -8,6 +8,8 @@ import type { DataMode } from "@/lib/map-state";
 import {
   PROPERTY_TYPE_LABELS,
   RECENT_PAGE_SIZE,
+  SALES_TYPE_PARAM,
+  salesTypeParam,
   TENURE_LABELS,
   basisSentence,
   boxPlot,
@@ -26,6 +28,8 @@ import {
   type AreaMarketResponse,
   type Box,
   type MarketSeriesType,
+  type PropertyTypeCode,
+  type SalesTypeParam,
   type MarketTrendSeries,
   type RecentSalesResponse,
   type RecentSalesSort,
@@ -465,11 +469,59 @@ function recentLoad(payload: unknown, mode: DataMode): Load<RecentSalesResponse>
   return parsed ? { status: "ready", value: parsed } : { status: "unavailable" };
 }
 
+const SALES_TYPE_EVENT = "ck-sales-type";
+/** The API has no type filter: with one chosen, read its largest page (the 50 nearest) and keep that type's rows. */
+const FILTERED_PAGE_SIZE = 50;
+
+function salesTypeFromUrl(): PropertyTypeCode | null {
+  try {
+    const word = new URLSearchParams(window.location.search).get("salesType") as SalesTypeParam | null;
+    return word && Object.hasOwn(SALES_TYPE_PARAM, word) ? SALES_TYPE_PARAM[word] : null;
+  } catch { return null; }
+}
+
+/** A price's "See N flat sales" link: put ?salesType= in the address and tell the Recent sales fold to open on it. */
+export function openRecentSalesOfType(code: PropertyTypeCode): void {
+  const word = salesTypeParam(code);
+  if (!word) return;
+  const url = new URL(window.location.href);
+  url.searchParams.set("salesType", word);
+  url.hash = "recent-sales";
+  window.history.pushState(null, "", url);
+  window.dispatchEvent(new Event(SALES_TYPE_EVENT));
+}
+
 function RecentSales({ geographyId, mode, folded = false }: { geographyId: GeographyId; mode: DataMode; folded?: boolean }) {
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<RecentSalesSort>("nearest");
   const [expanded, setExpanded] = useState(false);
-  const path = recentSalesPath(geographyId, page, sort);
+  const [type, setType] = useState<PropertyTypeCode | null>(null);
+  const [open, setOpen] = useState(false);
+  const path = type ? recentSalesPath(geographyId, 1, sort, FILTERED_PAGE_SIZE) : recentSalesPath(geographyId, page, sort);
+  // ?salesType= on arrival, from a price's link, or on Back/Forward: open the fold on that type and bring it into view.
+  useEffect(() => {
+    const read = (scroll: boolean) => {
+      const next = folded ? salesTypeFromUrl() : null;
+      setType(next);
+      if (!next) return;
+      setOpen(true);
+      setPage(1);
+      if (scroll) requestAnimationFrame(() => document.getElementById("recent-sales")?.scrollIntoView({ block: "start" }));
+    };
+    read(window.location.hash === "#recent-sales");
+    const onLink = () => read(true);
+    const onPop = () => read(false);
+    window.addEventListener(SALES_TYPE_EVENT, onLink);
+    window.addEventListener("popstate", onPop);
+    return () => { window.removeEventListener(SALES_TYPE_EVENT, onLink); window.removeEventListener("popstate", onPop); };
+  }, [folded]);
+  const clearType = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("salesType");
+    window.history.replaceState(null, "", url);
+    setType(null);
+    setPage(1);
+  };
   // The area page's server read the first page (components/section-seed.tsx): start there, skip that fetch.
   const seeded = useSeed(path);
   const [list, setList] = useState<Load<RecentSalesResponse>>(() => seeded === undefined ? { status: "loading" } : recentLoad(seeded, mode));
@@ -486,11 +538,17 @@ function RecentSales({ geographyId, mode, folded = false }: { geographyId: Geogr
   if (folded) {
     // Closed by default: the count in the summary, the rows one tap away.
     return (
-      <details className="area-disclosure market-recent" data-testid="market-recent">
+      <details className="area-disclosure market-recent" data-testid="market-recent" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
         <summary>Recent sales{list.status === "ready" && !list.value.coverage ? ` (${list.value.total.toLocaleString("en-GB")})` : ""}</summary>
         {list.status === "unavailable" && <span className="market-note">Unknown for this area.</span>}
+        {type && list.status === "ready" && !list.value.coverage && (
+          <p className="sales-type-filter" data-testid="sales-type-filter">
+            <span>{list.value.sales.some((sale) => sale.propertyType === type) ? TYPE_PLURAL[type] : `No ${TYPE_PLURAL[type]!.toLowerCase()}`} among the {list.value.sales.length} nearest sales.</span>
+            <button type="button" data-testid="sales-type-clear" onClick={clearType}>Show all types</button>
+          </p>
+        )}
         {list.status === "ready" && (
-          <RecentSalesTable list={list.value} sort={sort} onSort={(next) => { setSort(next); setPage(1); }} onPage={setPage}
+          <RecentSalesTable list={type ? onlyType(list.value, type) : list.value} emptyNote={!type} sort={sort} onSort={(next) => { setSort(next); setPage(1); }} onPage={setPage}
             collapsed={!expanded} onExpand={() => setExpanded(true)} note={false} />
         )}
       </details>
@@ -509,10 +567,18 @@ function RecentSales({ geographyId, mode, folded = false }: { geographyId: Geogr
   );
 }
 
+const TYPE_PLURAL: Partial<Record<PropertyTypeCode, string>> = { F: "Flats", T: "Terraced homes", S: "Semi-detached homes", D: "Detached homes" };
+
+/** One page's sales of a single type, as one short page of its own. */
+function onlyType(list: RecentSalesResponse, type: PropertyTypeCode): RecentSalesResponse {
+  const sales = list.sales.filter((sale) => sale.propertyType === type);
+  return { ...list, sales, total: sales.length, page: 1, pageSize: Math.max(sales.length, 1) };
+}
+
 /** Rows shown before "Show all". */
 export const RECENT_PREVIEW_ROWS = 5;
 
-export function RecentSalesTable({ list, sort, onSort, onPage, collapsed = false, onExpand, note = true }: {
+export function RecentSalesTable({ list, sort, onSort, onPage, collapsed = false, onExpand, note = true, emptyNote = true }: {
   list: RecentSalesResponse;
   sort: RecentSalesSort;
   onSort: (sort: RecentSalesSort) => void;
@@ -521,6 +587,8 @@ export function RecentSalesTable({ list, sort, onSort, onPage, collapsed = false
   onExpand?: () => void;
   /** The "Last N months, nearest first" line; the area card says it in its ⓘ. */
   note?: boolean;
+  /** "No sales recorded here": off when the caller says why the list is empty itself. */
+  emptyNote?: boolean;
 }) {
   const first = list.total === 0 ? 0 : (list.page - 1) * list.pageSize + 1;
   const last = Math.min(list.total, list.page * list.pageSize);
@@ -542,7 +610,7 @@ export function RecentSalesTable({ list, sort, onSort, onPage, collapsed = false
           <button type="button" aria-pressed={sort === "newest"} onClick={() => onSort("newest")}>Newest</button>
         </div>
       )}
-      {sales.length === 0 ? <p className="market-note">No sales recorded here in this time.</p> : (<>
+      {sales.length === 0 ? (emptyNote ? <p className="market-note">No sales recorded here in this time.</p> : null) : (<>
         <StemDivider className="stem-divider table-stem" />
         <table className="market-sales" data-testid="market-sales">
           <thead><tr><th scope="col">Date</th><th scope="col">Address</th><th scope="col">Type</th><th scope="col">Tenure</th><th scope="col">Price</th></tr></thead>

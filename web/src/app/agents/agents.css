@@ -62,3 +62,22 @@
   display: flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 6px 12px; border-radius: var(--radius-md);
   background: var(--surface); box-shadow: inset 0 0 0 1px var(--wool); color: var(--ink); font-weight: 650; overflow-wrap: anywhere;
 }
+
+/* /agents only: the server's tools, three example questions, the FAQ (area-answer.tsx › FaqBlock). */
+.agents-page .subpage-card.agents-tools, .agents-page .subpage-card.agents-examples, .agents-page .subpage-card.agents-faq { margin-top: 18px; }
+.agents-tools__list { display: grid; gap: 10px; margin: 0; }
+.agents-tools__list > div { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 4px 16px; }
+.agents-tools__list dt, .agents-tools__list dd { margin: 0; min-width: 0; }
+.agents-tools__list dd { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.agents-tools code, .agents-example code { font-size: var(--fs-sm); font-weight: 700; overflow-wrap: anywhere; }
+.agents-example { margin: 0; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+.agents-example:last-child { padding-bottom: 0; border-bottom: 0; }
+.agents-example blockquote { margin: 0 0 6px; color: var(--ink); font-size: var(--fs-md); font-weight: 700; line-height: 1.45; }
+.agents-example blockquote::before { content: "“"; }
+.agents-example blockquote::after { content: "”"; }
+.subpage-card .agents-example figcaption p { margin: 0 0 6px; }
+.agents-example__tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.agents-example__tools code { padding: 2px 8px; border-radius: var(--radius-sm); background: var(--chip); }
+@media (max-width: 640px) {
+  .agents-tools__list > div { grid-template-columns: minmax(0, 1fr); }
+}

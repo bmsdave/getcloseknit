@@ -43,12 +43,13 @@ test("descriptions fit 155 characters: whole sentences first, else a word cut wi
 
 test("area titles put the place first, in the words people search with", () => {
   assert.equal(areaSearchTitle("Lambeth", "lad", "London"), "Lambeth, London: house prices, crime and schools");
-  assert.equal(areaSearchTitle("Clapham South · SW4", "msoa", "London"), "Clapham South · SW4: house prices, crime and schools");
-  assert.equal(areaSearchTitle("City of London · EC1A", "lsoa", ""), "City of London · EC1A: house prices, crime and schools");
+  // The H1 and title say the district after a comma, as the SEO board reads ("Walthamstow Central, E17").
+  assert.equal(areaSearchTitle("Clapham South · SW4", "msoa", "London"), "Clapham South, SW4: house prices, crime and schools");
+  assert.equal(areaSearchTitle("City of London · EC1A", "lsoa", ""), "City of London, EC1A: house prices, crime and schools");
   for (const name of LONG_NAMES) {
     for (const carrier of ["lad", "msoa", "lsoa"] as const) {
       const title = renderedTitle(areaSearchTitle(name, carrier, "London"));
-      assert.ok(title.startsWith(name), title);
+      assert.ok(title.startsWith(carrier === "lad" ? name : name.replace(" · ", ", ")), title);
       const description = areaSearchDescription(name, carrier, "London", carrier === "lsoa" ? "£11,100/m²" : null);
       assert.ok(description.startsWith(name), description);
       assert.ok(description.length <= DESCRIPTION_MAX, `${description.length}: ${description}`);
@@ -105,6 +106,18 @@ test("a local authority is an AdministrativeArea; a 0,0 point is never published
     type: "Place", name: "W5 1AA", path: "/postcode/W5-1AA", postcode: "W5 1AA", latitude: 0, longitude: 0, area: null,
   }));
   assert.equal("geo" in postcode, false, "the live W5 1AA page published 0,0");
+  assert.equal("subjectOf" in postcode, false, "no page date unless the release is known");
+});
+
+test("a data page's JSON-LD carries dateModified, the day its release was cut, on its WebPage", () => {
+  const day = releaseDate("rel-202610291438-planning-trends");
+  const place = JSON.parse(placeJsonLd("https://x.test", { name: "Lambeth", path: "/area/lad/E09000022", description: "d", dateModified: day }));
+  assert.equal(place.subjectOf.dateModified, "2026-10-29");
+  assert.equal("dateModified" in JSON.parse(placeJsonLd("https://x.test", { name: "L", path: "/area/lad/E09000022", description: "d", dateModified: null })).subjectOf, false);
+  const postcode = JSON.parse(addressJsonLd("https://x.test", {
+    type: "Place", name: "W5 1AA", path: "/postcode/W5-1AA", postcode: "W5 1AA", latitude: null, longitude: null, area: null, dateModified: day,
+  }));
+  assert.deepEqual(postcode.subjectOf, { "@type": "WebPage", url: "https://x.test/postcode/W5-1AA", dateModified: "2026-10-29" });
 });
 
 test("sitemap entries: absolute https URLs, a data page's lastmod the day of its release, fixed pages none", () => {
@@ -131,13 +144,35 @@ test("search and AI crawlers are told by their user agent; people are not", () =
     "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm) Chrome/116.0 Safari/537.36",
     "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
     "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.1; +https://openai.com/gptbot",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-SearchBot/1.0; +Claude-SearchBot@anthropic.com)",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+    "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; MistralAI-User/1.0; +https://docs.mistral.ai/robots)",
+    "DuckAssistBot/1.2; (+http://duckduckgo.com/duckassistbot.html)",
+    "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15 (Applebot-Extended/0.1)",
+    // Any other bot, by the word-bounded test deploy/tools/crawler_daily.py counts with: SEO crawlers got 200 error pages.
+    "Mozilla/5.0 (compatible; QlyzeBot/1.0; +https://app.qlyze.io/bot)",
+    "Mozilla/5.0 (compatible; DataForSeoBot/1.0; +https://dataforseo.com/dataforseo-bot)",
+    "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)",
+    "Sogou web spider/4.0(+http://www.sogou.com/docs/help/webmasters.htm#07)",
+    "ia-crawler/2.0",
+    "Mozilla/5.0 (compatible; Yahoo! Slurp; http://help.yahoo.com/help/us/ysearch/slurp)",
   ]) assert.ok(isCrawler(agent), agent);
-  for (const agent of [null, "", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1"]) {
+  for (const agent of [null, "", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0",
+    "Mozilla/5.0 (Linux; Android 10; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    "Mozilla/5.0 (Linux; Android 14; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0",
+    "python-requests/2.32.3", "ck-geo-impl"]) {
     assert.ok(!isCrawler(agent), String(agent));
   }
 });
 
-test("a page that did not load is a 500 for crawlers on every page type that has one", () => {
+test("a page that did not load is a 503 for crawlers on every page type that has one (RetryLater)", () => {
   for (const file of ["area/[carrier]/[code]/page.tsx", "area/[carrier]/[code]/places/page.tsx", "school/[urn]/page.tsx",
     "property/[uprn]/page.tsx", "postcode/[code]/homes/page.tsx", "postcode/[code]/page.tsx"]) {
     const source = readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8");

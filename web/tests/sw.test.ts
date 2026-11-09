@@ -206,6 +206,14 @@ test("only immutable answers are kept, and an API URL without a release is left 
   assert.deepEqual(await worker.caches.keys(), []);
 });
 
+test("a reach row's ?v= is its band's, not a release: left to the browser, so the value packs' cache stays", async () => {
+  const caches = memoryCaches({ "close-knit-data-v-rel-1": ["/api/v1/value-packs/income/2023-01?v=rel-1"] });
+  const worker = loadWorker("?v=b3", caches, [], IMMUTABLE);
+  await worker.get("/api/v1/reach/rows/uk%3Alsoa%3AE01000001?band=weekday-am&v=0123456789ab");
+  await settle();
+  assert.deepEqual(await caches.keys(), ["close-knit-data-v-rel-1"]);
+});
+
 test("a newer release drops the older release's data of its kind; a new build keeps the data", async () => {
   const caches = memoryCaches({
     "close-knit-data-v-rel-1": ["/api/v1/value-packs/income/2023-01?v=rel-1"],

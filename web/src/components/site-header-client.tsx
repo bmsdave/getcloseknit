@@ -39,7 +39,7 @@ export function SavedAreasLink({ onOpen, open }: { onOpen?: () => void; open?: b
     onOpen();
   }
   return (
-    <a href={SAVED_HREF} onClick={click} className="saved-link" data-testid="header-saved-areas" aria-label={`Saved (${count})`}
+    <a href={SAVED_HREF} onClick={click} className="saved-link" data-control="site.saved" data-testid="header-saved-areas" aria-label={`Saved (${count})`}
       aria-expanded={onOpen ? !!open : undefined}>
       <KnitIcon name="heart" colour="var(--yarn-cherry)" className="saved-link__icon" style={{ width: 18, height: 18 }} />
       <span aria-hidden="true">{count}</span>

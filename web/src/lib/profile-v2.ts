@@ -73,8 +73,12 @@ function packCriterion(item: MatchCriterion): unknown[] {
 function packTarget(target: PlaceTarget): unknown[] {
   if (target.kind === "point") return [0, target.latitude, target.longitude];
   if (target.kind === "category") return [1, target.category, target.brand ?? null, target.sport ?? null];
-  if (target.kind === "school") return [2, target.phase, target.top, target.rankBy ?? null];
+  if (target.kind === "school") {
+    const rule = target.selective !== undefined || target.gender ? [target.selective ?? null, target.gender ?? null] : [];
+    return [2, target.phase, target.top, target.rankBy ?? null, ...rule];
+  }
   if (target.kind === "school-filter") return [4, target.filter, target.within ?? null];
+  if (target.kind === "flight") return [5, target.destination];
   return [3, target.points];
 }
 
@@ -192,8 +196,14 @@ function unpackTarget(value: unknown[]): PlaceTarget {
   if (value[0] === 1) {
     return { kind: "category", category: value[1] as never, ...(value[2] ? { brand: value[2] as string } : {}), ...(value[3] ? { sport: value[3] as string } : {}) };
   }
-  if (value[0] === 2) return { kind: "school", phase: value[1] as never, top: value[2] as number, ...(value[3] ? { rankBy: value[3] as never } : {}) };
+  if (value[0] === 2) {
+    return {
+      kind: "school", phase: value[1] as never, top: value[2] as number, ...(value[3] ? { rankBy: value[3] as never } : {}),
+      ...(typeof value[4] === "boolean" ? { selective: value[4] } : {}), ...(value[5] ? { gender: value[5] as never } : {}),
+    };
+  }
   if (value[0] === 3) return { kind: "any-of", points: value[1] as [number, number][] };
+  if (value[0] === 5) return { kind: "flight", destination: value[1] as string };
   if (value[0] === 4) return { kind: "school-filter", filter: value[1] as string, ...(value[2] !== null && value[2] !== undefined ? { within: value[2] as number } : {}) };
   throw new Error("unknown place target");
 }

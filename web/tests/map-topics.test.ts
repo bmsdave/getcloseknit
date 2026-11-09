@@ -33,15 +33,15 @@ test("Layers v5: the menu's items after the merges", () => {
   assert.deepEqual(names.cost, ["Price per m²", "Typical price", "Typical rent", "Council tax band"]);
   assert.deepEqual(names.safety, ["Crime", "Road danger"]);
   assert.deepEqual(names["getting-around"], ["Station walk", "Cycling", "EV charging"]);
-  assert.deepEqual(names["homes-area"], ["Wealth", "Noise", "Flood risk", "Clean air", "Tenure", "Accommodation type", "Company owners", "Short lets", "New homes", "Broadband", "HMOs"]);
+  assert.deepEqual(names["homes-area"], ["Wealth", "Noise", "Flood risk", "Clean air", "Tenure", "Accommodation type", "Building age", "Home works", "Refusals", "Renovation", "Company owners", "Short lets", "New homes", "Broadband", "HMOs"]);
   assert.deepEqual(names.people, ["Ethnic makeup", "Country of birth", "Religion", "Residents' age", "Household type", "Year of arrival", "National identity", "Student areas"]);
   assert.deepEqual(names["food-drink"], ["Cafés", "Variety of cuisines", "Takeaways", "Food hygiene"]);
   assert.deepEqual(names["going-out"], ["Nightlife", "Culture"]);
   assert.deepEqual(names["everyday-life"], ["Good schools nearby", "Supermarket", "GP", "Families", "Gyms", "Dog-friendly", "Markets"]);
   // 52 items before Layers v5, 38 after PR 1 (Build your own included), 41 after PR 3 batch 1 (Typical rent
   // replaces Rent change; Flood risk, Good schools nearby and Student areas are new), 44 after batch 2
-  // (Supermarket, GP, Broadband).
-  assert.equal(MAP_TOPIC_GROUPS.flatMap((group) => group.items).length, 44);
+  // (Supermarket, GP, Broadband), 45 with Building age, 47 with Home works and Refusals, 48 with Renovation.
+  assert.equal(MAP_TOPIC_GROUPS.flatMap((group) => group.items).length, 48);
   // Merged as views.
   assert.deepEqual(findTopic("price-per-square-metre")?.views?.map((view) => view.label), ["Actual", "Rank", "Change", "Borough HPI"]);
   assert.equal(findTopic("hpi-change-10y")?.id, "price-per-square-metre");
@@ -205,7 +205,7 @@ test("search finds by label, keyword and accents, in group order", () => {
 });
 
 test("overlays are separate from the topics", () => {
-  assert.deepEqual(MAP_OVERLAYS.map((overlay) => overlay.label), ["Local places", "Schools", "Recent sales", "Stations", "My places", "Cycle lanes", "Road collisions", "Street trees"]);
+  assert.deepEqual(MAP_OVERLAYS.map((overlay) => overlay.label), ["Local places", "Schools", "Recent sales", "Stations", "My places", "Cycle lanes", "Road collisions", "Reach", "Street trees"]);
   assert.ok(MAP_OVERLAYS.every((overlay) => !findTopic(overlay.id)));
 });
 

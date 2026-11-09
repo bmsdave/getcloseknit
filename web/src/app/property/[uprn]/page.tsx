@@ -8,6 +8,7 @@ import { HomePage, homeFloodContext, type HomeData } from "@/components/home-pag
 import { unavailablePage } from "@/components/unavailable-page";
 import { BreadcrumbData } from "@/components/breadcrumb-data";
 import { SectionSeedProvider } from "@/components/section-seed";
+import { packSeed } from "@/lib/section-seed";
 import { readAreaPageSeed } from "@/lib/area-page-seed";
 import { loadAreaTrail } from "@/lib/area-pages-data";
 import type { GeographyId } from "@/lib/contracts";
@@ -83,7 +84,7 @@ export default async function PropertyPage({ params }: PropertyPageProps) {
   }) : null;
   const home: HomeData = { kind: "uprn", profile, productReleaseId: loaded.body.productReleaseId };
   return (
-    <SectionSeedProvider seed={seed}>
+    <SectionSeedProvider seed={packSeed(seed)}>
       {ld && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld }} />}
       <BreadcrumbData crumbs={crumbs} path={`/property/${profile.uprn}`} />
       <HomePage home={home} mode={loaded.mode}

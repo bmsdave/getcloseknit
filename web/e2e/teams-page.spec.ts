@@ -12,9 +12,9 @@ test("About › For teams says what the API and MCP return, the limits, the lice
   await expect(page.getByTestId("teams-returns")).toContainText("Area figures");
   await expect(page.getByTestId("teams-returns")).toContainText("Never a value for the home itself");
   const limits = page.getByTestId("teams-limits");
-  await expect(limits.locator('tr[data-class="default"]')).toContainText("120");
-  await expect(limits.locator('tr[data-class="default"]')).toContainText("10,000");
-  await expect(limits.locator('tr[data-class="detail"]')).toContainText("30");
+  await expect(limits.locator('tr[data-class="default"]')).toContainText("300");
+  await expect(limits.locator('tr[data-class="default"]')).toContainText("15,000");
+  await expect(limits.locator('tr[data-class="detail"]')).toContainText("60");
   await expect(about.locator("#limits")).toContainText("429");
   await expect(page.getByTestId("teams-licences")).toContainText("Open Government Licence v3.0");
   await expect(page.getByTestId("teams-licences")).toContainText("ODbL");

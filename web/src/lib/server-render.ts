@@ -7,8 +7,13 @@
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { cache } from "react";
 
+import { isCrawler } from "./crawler";
+
 export const INTERNAL_KEY_HEADER = "x-close-knit-internal";
 export const RENDER_ID_HEADER = "x-close-knit-render";
+export const AGENT_HEADER = "x-close-knit-agent";
+export const TEAM_KEY_HEADER = "x-close-knit-team-key";
+export const TEAM_USER_HEADER = "x-close-knit-team-user";
 
 type HeaderReader = { get(name: string): string | null };
 
@@ -47,6 +52,27 @@ export function trustedRenderHeaders(headers: HeaderReader): Record<string, stri
   const sent = headers.get(INTERNAL_KEY_HEADER);
   if (!key || !sent || !sameSecret(sent, key)) return {};
   return renderHeaders(headers.get(RENDER_ID_HEADER));
+}
+
+/**
+ * A bot visitor's user agent, for the API's per-bot budget (ratelimit.py "bot": one ceiling for a crawl over many
+ * addresses). The API sees this server's own user agent, so it takes the visitor's from X-Close-Knit-Agent, and only
+ * beside the key, as the render headers. A person's user agent is not passed on; none without the key.
+ */
+export function agentHeaders(headers: HeaderReader): Record<string, string> {
+  const key = internalKey();
+  const agent = headers.get("user-agent")?.slice(0, 512);
+  return key && agent && isCrawler(agent) ? { [INTERNAL_KEY_HEADER]: key, [AGENT_HEADER]: agent } : {};
+}
+
+/**
+ * A named team run's headers, so the reads of a page it asks for count against the run and not its address
+ * (ratelimit.py "Team runs"): the page cache's warm-up renders more pages a day than any address may. The API checks
+ * the key; a wrong one is ignored there.
+ */
+export function teamHeaders(headers: HeaderReader): Record<string, string> {
+  const [key, user] = [headers.get(TEAM_KEY_HEADER), headers.get(TEAM_USER_HEADER)];
+  return key && user ? { [TEAM_KEY_HEADER]: key, [TEAM_USER_HEADER]: user } : {};
 }
 
 /** Constant time, whatever the lengths: the digests are compared. */

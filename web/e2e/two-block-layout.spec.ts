@@ -202,6 +202,13 @@ test("keyboard reaches every part of both blocks and the map's controls", async 
   for (const id of ["find-my-area", "layers-toggle", "show-toggle", "locate-me", "legend-chip", "legend-explain", "map-attribution-toggle"]) {
     expect(closed, id).toContain(id);
   }
+  // On a phone the Tabs run on into Browse areas, which scrolls over the fixed map: Shift+Tab back onto a map
+  // control brings the map back, so the focused button is never hidden under the links.
+  for (let step = 0; step < 20; step += 1) {
+    if (await page.evaluate(() => !!document.activeElement?.closest("[data-testid=close-knit]"))) break;
+    await page.keyboard.press("Shift+Tab");
+  }
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   // The menu's search, None, then Price per m²'s views and its period.
   await showTimeline(page);
   await page.getByTestId("topic-search").focus();

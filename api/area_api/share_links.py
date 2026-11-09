@@ -127,17 +127,20 @@ def _unpack_profile(value: list) -> dict:
 
 def _unpack_target(p: list) -> dict:
     """Compact place target: 0 point [lat, lon], 1 kind [category, [brand, sport] | None], 2 school rule [phase, top],
-    3 near any of [[lat, lon], ...]."""
+    3 near any of [[lat, lon], ...], 4 school filter [text, within], 5 flights to [IATA, None]."""
     if p[2] == 0:
         return {"kind": "point", "latitude": p[3], "longitude": p[4]}
     if p[2] == 3:
         return {"kind": "any-of", "points": p[3]}
+    if p[2] == 5:
+        return {"kind": "flight", "destination": p[3]}
     if p[2] == 4:
         # Schools filter v2: its compact text and the within metres (None = none).
         return {"kind": "school-filter", "filter": p[3], **({"within": p[4]} if p[4] is not None else {})}
     if p[2] == 2:
-        # Element 10, when present, is the school ranking ("progress8"); absent means results.
-        return {"kind": "school", "phase": p[3], "top": p[4], **({"rankBy": p[10]} if len(p) > 10 and p[10] else {})}
+        # Element 10, when present, is the school ranking ("progress8"); absent means results. Elements 11 and 12: the
+        # rule's selective and gender.
+        return _school_target(p[3], p[4], *p[10:13])
     target = {"kind": "category", "category": p[3]}
     if isinstance(p[4], list):
         brand, sport = (p[4] + [None, None])[:2]
@@ -146,6 +149,12 @@ def _unpack_target(p: list) -> dict:
         if sport:
             target["sport"] = sport
     return target
+
+
+def _school_target(phase: str, top: int, rank_by: str | None = None, selective: bool | None = None,
+                   gender: str | None = None) -> dict:
+    return {"kind": "school", "phase": phase, "top": top, **({"rankBy": rank_by} if rank_by else {}),
+            **({"selective": selective} if selective is not None else {}), **({"gender": gender} if gender else {})}
 
 
 def _unpack_zone(value: list) -> dict:
@@ -311,12 +320,20 @@ def _pick(options: tuple[str, ...], index: Any, message: str = "invalid enum ind
 
 def _pack_place(place: Mapping[str, Any]) -> list:
     """packPlace in profile-state.ts. Tail after the nine base elements: element 9 the time band's index
-    (None when unset), element 10 a school rule's ranking when not "results" (older links stop at nine)."""
+    (None when unset), element 10 a school rule's ranking when not "results", 11 and 12 its selective and gender
+    (older links stop at nine)."""
     target = place["target"]
-    ranking = target.get("rankBy") if target["kind"] == "school" and target.get("rankBy") not in (None, "results") else None
+    school = target["kind"] == "school"
+    ranking = target.get("rankBy") if school and target.get("rankBy") not in (None, "results") else None
     when = PLACE_WHENS.index(place["when"]) if place.get("when") is not None else None
-    tail = [when, ranking] if ranking else ([when] if when is not None else [])
+    tail = [when, ranking, *(_school_rule(target) if school else [])]
+    while tail and tail[-1] is None:
+        tail.pop()
     return _pack_place_base(place) + tail
+
+
+def _school_rule(target: Mapping[str, Any]) -> list:
+    return [target.get("selective"), target.get("gender")]
 
 
 def _pack_place_base(place: Mapping[str, Any]) -> list:
@@ -331,6 +348,8 @@ def _pack_place_base(place: Mapping[str, Any]) -> list:
                 place["weight"], must]
     if target["kind"] == "school":
         return [place["id"], place["label"], 2, target["phase"], target["top"], mode, place["targetMinutes"], place["weight"], must]
+    if target["kind"] == "flight":
+        return [place["id"], place["label"], 5, target["destination"], None, mode, place["targetMinutes"], place["weight"], must]
     if target["kind"] == "school-filter":
         return [place["id"], place["label"], 4, target["filter"], target.get("within"), mode, place["targetMinutes"],
                 place["weight"], must]
@@ -431,9 +450,12 @@ def _pack_target(target: Mapping[str, Any]) -> list:
     if target["kind"] == "category":
         return [1, target["category"], target.get("brand"), target.get("sport")]
     if target["kind"] == "school":
-        return [2, target["phase"], target["top"], target.get("rankBy")]
+        rule = _school_rule(target)
+        return [2, target["phase"], target["top"], target.get("rankBy"), *(rule if rule != [None, None] else [])]
     if target["kind"] == "school-filter":
         return [4, target["filter"], target.get("within")]
+    if target["kind"] == "flight":
+        return [5, target["destination"]]
     return [3, _points(target["points"])]
 
 
@@ -491,9 +513,11 @@ def _unpack_v3_target(value: list) -> dict:
             target["sport"] = value[3]
         return target
     if value[0] == 2:
-        return {"kind": "school", "phase": value[1], "top": value[2], **({"rankBy": value[3]} if value[3] else {})}
+        return _school_target(*value[1:6])
     if value[0] == 3:
         return {"kind": "any-of", "points": value[1]}
     if value[0] == 4:
         return {"kind": "school-filter", "filter": value[1], **({"within": value[2]} if value[2] is not None else {})}
+    if value[0] == 5:
+        return {"kind": "flight", "destination": value[1]}
     raise ValueError("unknown place target")

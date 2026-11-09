@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { HierarchyArea } from "../src/lib/area-pages";
-import { areaCrumbs, crumbName, upLinks } from "../src/lib/entity-nav";
+import { AGENTS_LINK, agentsLink, areaCrumbs, crumbName, upLinks } from "../src/lib/entity-nav";
 
 const area = (geographyId: string, name: string, carrier: HierarchyArea["carrier"], parentId: string | null, friendlyName?: string): HierarchyArea =>
   ({ geographyId, name, carrier, parentId, friendlyName, schools: null }) as HierarchyArea;
@@ -31,5 +31,11 @@ test("without the hierarchy the crumbs are London, then this page", () => {
 test("Up lists the places above, nearest first, London last", () => {
   const crumbs = [...areaCrumbs([borough, msoa, lsoa], "St James's"), { label: "SW1A 1AA", href: null }];
   assert.deepEqual(upLinks(crumbs).map((link) => link.label), ["St James's", "Westminster", "London"]);
+});
+
+test("Use in AI assistant carries the place to /agents; the plain link stays for pages about no place", () => {
+  assert.equal(AGENTS_LINK.href, "/agents");
+  assert.deepEqual(agentsLink("uk:lsoa:E01002128"), { label: "Use in AI assistant", href: "/agents?area=uk%3Alsoa%3AE01002128", testId: "next-agents" });
+  assert.equal(agentsLink("SW1A 1AB").href, "/agents?area=SW1A%201AB");
 });
 

@@ -19,7 +19,7 @@ import type {
   PropertySummary,
 } from "@/lib/contracts";
 import { FLOOD_CHECK_URL, type PlaceCategory } from "@/lib/contracts";
-import { carrierWords, friendlyTitle, isCodeName, type FriendlyAreaFields } from "@/lib/area-labels";
+import { carrierWords, friendlyTitle, isCodeName, plainPlaceName, type FriendlyAreaFields } from "@/lib/area-labels";
 import { createEvidenceRequestScope, SAVED_MAP_STATE_KEY, savedMapView, type DataMode } from "@/lib/map-state";
 import { formatEvidenceValue, formatPounds, regionShare } from "@/lib/evidence-format";
 import { fallbackMetric, isPlaceholderMetric } from "@/lib/fixtures";
@@ -39,7 +39,7 @@ import { AMENITY_SINGULAR, amenityName, lineNames, placesPath, stationWalkMinute
 import { areaSchoolsPath, METRICS_PATH, naturePath, noisePath } from "@/lib/section-seed";
 import { checkHomeHref, searchBudgetPrefill } from "@/lib/tools";
 import { councilTaxBandLabel, postcodeHomesPath, propertyPath } from "@/lib/property-profile";
-import { upLinks, type Crumb } from "@/lib/entity-nav";
+import { AGENTS_LINK, agentsLink, upLinks, type Crumb } from "@/lib/entity-nav";
 import { describePriceSample, priceEnglandComparison } from "@/lib/price-history";
 import { areaSafetyPathFor, londonRateChip, offenceLabel, perThousand, readAreaSafety, safetyScope, spanWords, stableWords, type AreaSafety } from "@/lib/area-safety";
 import { personalTags, type PageTailor } from "@/lib/area-tailor";
@@ -50,6 +50,7 @@ import type { AreaStandouts, StandoutTile } from "@/lib/standouts";
 import { LONDON_ONLY_LABEL, type CoverageReason } from "@/lib/coverage-reason";
 import type { AreaCommute } from "@/lib/commute";
 import { homePath, sharePercent as homeShare, type AreaHomeResponse } from "@/lib/area-home";
+import { BUILD_AGE_LAYER, BUILD_ERAS, buildAgePath, readBuildAge, type AreaBuildAgeResponse } from "@/lib/build-age";
 import { airShown, gpDistance, gpEssential, healthPath, type AreaHealthResponse } from "@/lib/area-health";
 import { locationPath, type AreaLocationResponse } from "@/lib/area-location";
 import { kidsPath } from "@/lib/kids";
@@ -77,7 +78,10 @@ import { HomesHere } from "./homes-here";
 import { track } from "@/lib/usage";
 import { whenIdle } from "@/lib/shared-fetch";
 import { AreaTitle } from "./area-title";
+import { AreaAnswer, FaqBlock } from "./area-answer";
 import { DemoNote } from "./area-pages";
+import { areaFaq, areaIntro } from "@/lib/area-answer";
+import { AREA_SEARCH_WORDS } from "@/lib/area-labels";
 import { Sparkline } from "./sparkline";
 import { HealthNotes, useAreaHealth } from "./area-health";
 import { useTailor } from "./tailor-card";
@@ -100,10 +104,12 @@ import { HomeSources, useAreaHome } from "./area-home";
 import { AreaMobile, MobileSources } from "./area-mobile";
 import { HmoBlock, HmoSources, useAreaHmo } from "./hmo";
 import { PlanningContextSection } from "./planning-context";
+import { PlanningKinds, PlanningTrendSources, planningTrendRows, PlanningYearBars } from "./planning-trends";
+import { planningTrendsPath, readPlanningTrends } from "@/lib/planning-trends";
 import { NearbySalesSection } from "./nearby-sales";
 import { RateRowList } from "./share-rows";
 import { isRow, KeyNumbers, SectionFrame, type KeyRow, type MaybeRow } from "./area-section-frame";
-import { nearestRows, tripRows } from "./your-places";
+import { flightRows, nearestRows, tripRows } from "./your-places";
 import { HELP } from "@/lib/help-texts";
 import { scopeName } from "@/lib/scope-name";
 import { SiteHeader } from "@/components/site-header";
@@ -224,6 +230,11 @@ export function AreaFullPage(props: AreaFullPageProps) {
   const go = sectionLink(geographyId, false);
   const borough = props.crumbs && props.crumbs.length >= 3 ? props.crumbs[1].label : null;
   const name = friendlyTitle(outcome.evidence ?? props.friendly) ?? officialName ?? "This area";
+  // The answer card and the FAQ say the place's own name ("Walthamstow Central"), the heading adds its district.
+  const plainName = plainPlaceName((outcome.evidence ?? props.friendly)?.friendlyName) ?? officialName ?? "This area";
+  const known = standouts && standouts !== "unknown" ? standouts : null;
+  const level = carrier === "msoa" ? "msoa" : "lsoa";
+  const intro = areaIntro(known, level);
   return (
     <main className="methodology area-page area-full" data-testid="area-full-page">
       <SiteHeader />
@@ -231,13 +242,15 @@ export function AreaFullPage(props: AreaFullPageProps) {
         <div className="area-head__main">
           <Breadcrumbs crumbs={props.crumbs ?? []} label="Where this area sits" />
           <AreaTitle officialName={officialName}
-            fields={outcome.evidence ?? props.friendly} fallback="London neighbourhood" testId="area-page-title" />
+            fields={outcome.evidence ?? props.friendly} fallback="London neighbourhood" testId="area-page-title" words={AREA_SEARCH_WORDS} />
           {borough && <p className="area-head__borough" data-testid="area-borough">{borough}</p>}
+          {intro && <p className="area-intro" data-testid="area-intro">{intro}</p>}
           <AreaVerdict standouts={standouts} personal={personal} onGo={go} />
         </div>
         <AreaPageActions carrier={carrier} code={code} mode={mode} release={release} name={name} mapHref={map}
           packHref={`/area/${carrier}/${code}/pack`} homeHref={uprn ? propertyPath(uprn) : null} />
       </header>
+      {known && <AreaAnswer name={plainName} standouts={known} level={level} />}
       <PageTailorChip profile={tailoring.profile} tailor={tailoring.tailor} onSave={tailoring.save} />
       <SavedHomesHere geographyId={geographyId} />
       <DemoNote mode={mode} />
@@ -256,6 +269,7 @@ export function AreaFullPage(props: AreaFullPageProps) {
             <AreaSources officialName={officialName} code={code} ranks={null} />
           </>
         )}
+      {known && <FaqBlock items={areaFaq(plainName, known, level)} title={`Questions people ask about ${plainName}`} />}
     </main>
   );
 }
@@ -575,6 +589,8 @@ function AreaFullBody({ geographyId, mode, release, uprn, addressId, friendly, e
   const noise = useAreaNoise(areaId, home);
   const nature = useAreaNature(areaId, home);
   const homeTheme = useAreaHome(areaId, mode);
+  const buildAge = useSectionValue(mode === "real" ? buildAgePath(areaId) : "", readBuildAge);
+  const planningTrends = useSectionValue(mode === "real" ? planningTrendsPath(areaId) : "", readPlanningTrends);
   const hmo = useAreaHmo(areaId, mode);
   const location = useAreaLocation(areaId, mode);
   const food = useFoodHygiene(areaId);
@@ -666,7 +682,7 @@ function AreaFullBody({ geographyId, mode, release, uprn, addressId, friendly, e
         {demoHistory && <PropertySection history={demoHistory} />}
         {address && <AddressSection history={address} />}
         {addressId && <NearbySalesSection addressId={addressId} />}
-        <div data-testid="recent-sales"><MarketSection geographyId={geographyId} mode={mode} part="sales" inCard /></div>
+        <div id="recent-sales" data-testid="recent-sales"><MarketSection geographyId={geographyId} mode={mode} part="sales" inCard /></div>
         <HomesHere geographyId={geographyId} from="area_page" outcodes={friendly?.postcodeDistrict ? [friendly.postcodeDistrict] : []}
           profile={isUnsetProfile(profile) ? null : profile} />
       </Section>
@@ -678,8 +694,8 @@ function AreaFullBody({ geographyId, mode, release, uprn, addressId, friendly, e
           chip: standingWords(tileOf(standouts, "station-walk"), "Shorter walk", "Longer walk", scope),
           layer: "station-access",
         }}>
-        <KeyNumbers testId="getting-around-key-numbers" rows={transportRows(area.places, tileOf(standouts, "station-walk"), tileOf(standouts, "cycling"), kidsData, tripRows(profile, commute, geographyId), scope, coverageOf(standouts, "cycling"))} />
-        {tailor.place === null && !sheet && <Link className="area-section__more" href="/?layer=personal-match" data-testid="pin-a-place">Pin a place <span aria-hidden="true">→</span></Link>}
+        <KeyNumbers testId="getting-around-key-numbers" rows={transportRows(area.places, tileOf(standouts, "station-walk"), tileOf(standouts, "cycling"), kidsData, [...tripRows(profile, commute, geographyId), ...flightRows(profile, commute)], scope, coverageOf(standouts, "cycling"))} />
+        {tailor.place === null && !sheet && <Link className="area-section__more" href="/?layer=personal-match" data-control="area.pin-place" data-testid="pin-a-place">Pin a place <span aria-hidden="true">→</span></Link>}
       </Section>
 
       <Section {...section("safety")}
@@ -727,7 +743,7 @@ function AreaFullBody({ geographyId, mode, release, uprn, addressId, friendly, e
             { term: "Parks", value: NO_DATA, valueTestId: "parks-list" },
           ]} />
         )}
-        <Link className="area-section__more" href={`/area/${carrier}/${code}/places`} data-testid="all-places">All places <span aria-hidden="true">→</span></Link>
+        <Link className="area-section__more" href={`/area/${carrier}/${code}/places`} data-control="area.all-places" data-testid="all-places">All places <span aria-hidden="true">→</span></Link>
       </Section>
 
       <Section {...section("environment")} about={<><EnvironmentNotes flood={area.flood} noise={noise} places={area.places} scope={scope} /><NatureNotes nature={nature} scope={scope} /></>}
@@ -748,9 +764,12 @@ function AreaFullBody({ geographyId, mode, release, uprn, addressId, friendly, e
 
       <Section {...section("homes")}
         head={{ headline: homesHeadline(people, tailor), layer: homesLayer(people, tailor) }}
-        about={<><PeopleNotes geographyId={areaId} mode={mode} part="homes" /><HomeSources home={homeTheme} /><MobileSources geographyId={areaId} mode={mode} /><HmoSources hmo={hmo} /></>}>
+        about={<><PeopleNotes geographyId={areaId} mode={mode} part="homes" /><HomeSources home={homeTheme} /><BuildAgeSources buildAge={ready(buildAge)} /><PlanningTrendSources trends={ready(planningTrends)} /><MobileSources geographyId={areaId} mode={mode} /><HmoSources hmo={hmo} /></>}>
         <div data-testid="homes-census"><PeopleSection geographyId={areaId} mode={mode} part="homes" name={name} types={tailor.types} /></div>
-        <KeyNumbers testId="homes-key-numbers" rows={homeRows(ready(homeTheme), ready(location), homePage && homeTheme !== null, scope)} />
+        <KeyNumbers testId="homes-key-numbers" rows={afterExtending([...buildAgeRows(ready(buildAge), layerHref), ...homeRows(ready(homeTheme), ready(location), homePage && homeTheme !== null, scope)],
+          planningTrendRows(ready(planningTrends), layerHref))} />
+        <PlanningYearBars trends={ready(planningTrends)} />
+        <PlanningKinds trends={ready(planningTrends)} />
         <AreaMobile geographyId={areaId} mode={mode} scope={scope} />
         <HmoBlock hmo={hmo} />
       </Section>
@@ -790,7 +809,7 @@ function AreaFullBody({ geographyId, mode, release, uprn, addressId, friendly, e
             mapHref ? { label: "On map", href: mapHref, reload: true } : null,
             { label: "Rankings", href: "/rankings" },
           ],
-          act: [{ label: "Check a home", href: checkFor(geographyId, home, typicalPrice, area.homeSize, profile), testId: "footer-check-home" }],
+          act: [{ label: "Check a home", href: checkFor(geographyId, home, typicalPrice, area.homeSize, profile), testId: "footer-check-home" }, agentsLink(geographyId)],
         }} />
       )}
       <AreaFooter sheet={sheet} geographyId={geographyId} areaId={areaId} mode={mode} uprn={home}
@@ -826,16 +845,18 @@ function AreaFooter({ sheet, geographyId, areaId, mode, uprn, price, size, profi
   return (
     <nav className="area-footer" aria-label="More for this area" data-testid="area-footer">
       {/* On /area this sits in What's next. Like this is the map card's own. */}
-      {sheet && <Link className="area-footer__link" href={check} data-testid="footer-check-home">Check a home <span aria-hidden="true">→</span></Link>}
+      {sheet && <Link className="area-footer__link" href={check} data-control="area.check-home" data-testid="footer-check-home">Check a home <span aria-hidden="true">→</span></Link>}
       {geographyId.startsWith("uk:lsoa:") && (
-        <Link className="area-footer__link" href={packHref} data-testid="footer-pack">Evidence pack <span aria-hidden="true">→</span></Link>
+        <Link className="area-footer__link" href={packHref} data-control="area.pack" data-testid="footer-pack">Evidence pack <span aria-hidden="true">→</span></Link>
       )}
       <details className="area-footer__planning" id={sheet ? "sheet-planning" : "planning"} data-testid="footer-planning"
         open={planning} onToggle={(event) => setPlanning(event.currentTarget.open)}>
         <summary className="area-footer__link">Planning applications</summary>
         {planning && (mode === "real" ? <AreaLocationSection geographyId={areaId} /> : <PlanningContextSection selected={areaId} />)}
       </details>
-      <a className="area-footer__link" href={sheet ? "#sheet-area-sources" : "#area-sources"} onClick={toSources} data-testid="footer-sources">Sources</a>
+      {/* On /area this sits in What's next › Act. */}
+      {sheet && <Link className="area-footer__link" href={agentsLink(areaId).href} data-testid="footer-agents-link">{AGENTS_LINK.label} <span aria-hidden="true">→</span></Link>}
+      <a className="area-footer__link" href={sheet ? "#sheet-area-sources" : "#area-sources"} onClick={toSources} data-control="area.sources" data-testid="footer-sources">Sources</a>
     </nav>
   );
 }
@@ -1270,6 +1291,43 @@ function homesLayer(people: ReturnType<typeof useAreaPeople>, tailor: PageTailor
   return top ? HOME_LAYER[top.id] ?? "census-accommodation-other" : null;
 }
 
+/**
+ * The Homes section's first row: when most homes were built, in the API's words (api/area_api/build_age.py),
+ * with the era's map colour; "No data" when loaded but under 50 homes of known period; absent before load.
+ */
+function buildAgeRows(buildAge: AreaBuildAgeResponse | null, layerHref: ((layer: string) => string) | null): KeyRow[] {
+  const value = buildAge?.value;
+  if (!value) return [];
+  const era = BUILD_ERAS.find((entry) => entry.id === value.dominant?.id);
+  const words = value.line ?? NO_DATA;
+  return [{
+    term: "Built", testId: "home-built", valueTestId: "build-age",
+    value: (
+      <span className="build-age-line">
+        {era && <span className="build-age-swatch" aria-hidden="true" style={{ background: era.colour }} />}
+        {layerHref && era ? <Link href={layerHref(BUILD_AGE_LAYER)} data-testid="build-age-map">{words}</Link> : words}
+      </span>
+    ),
+  }];
+}
+
+/** The planning rows go under Extending (where it is), else at the end. */
+function afterExtending(rows: KeyRow[], extra: KeyRow[]): KeyRow[] {
+  const at = rows.findIndex((row) => row.testId === "home-extending");
+  return at < 0 ? [...rows, ...extra] : [...rows.slice(0, at + 1), ...extra, ...rows.slice(at + 1)];
+}
+
+/** For the Homes section's ⓘ: the VOA release behind the Built row, then its caveats. */
+function BuildAgeSources({ buildAge }: { buildAge: AreaBuildAgeResponse | null }) {
+  if (!buildAge?.value) return null;
+  return (
+    <>
+      {buildAge.sources.map((source) => <p key={source.release}>{source.attribution}</p>)}
+      {buildAge.caveats.map((caveat) => <p key={caveat}>{caveat}</p>)}
+    </>
+  );
+}
+
 /** Extending, broadband, settledness and planning: neutral rows with the region beside them. */
 function homeRows(home: AreaHomeResponse | null, location: AreaLocationResponse | null, answered = false, scope = "London"): KeyRow[] {
   const value = home?.available ? home : null;
@@ -1365,7 +1423,7 @@ export function LivingCosts({ civic, areaId, rows, homePage = false }: {
         },
         ...rows,
       ]} />
-      <Link className="area-section__more" href={`/civic?area=${encodeURIComponent(areaId)}`} data-testid="civic-more">Councillors, MP and area codes</Link>
+      <Link className="area-section__more" href={`/civic?area=${encodeURIComponent(areaId)}`} data-control="area.civic" data-testid="civic-more">Councillors, MP and area codes</Link>
     </>
   );
 }

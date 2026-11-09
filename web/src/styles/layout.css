@@ -244,14 +244,30 @@ html:has(.explorer-shell), html:has(.explorer-shell) body { overscroll-behavior:
 .map-round__icon { display: block; }
 /* My match: the primary action (primary fill and running stitch, knit-ui.css), round. */
 .map-round.find-my-area { color: var(--on-primary); background: var(--primary); }
-.map-round.find-my-area::after { border-radius: 50%; }
+.map-round.find-my-area::after { border-radius: inherit; }
+/* The two primary buttons are extended FABs: the icon and its name. A phone shrinks one to the icon after its first use
+   (the name stays for screen readers). */
+.map-round.find-my-area, .map-round.guided-wand { grid-auto-flow: column; width: auto; min-width: 44px; padding: 0 18px 0 14px; gap: 8px; border-radius: var(--radius-pill); }
+.map-round__label { font-size: var(--fs-sm); font-weight: 750; line-height: 1; white-space: nowrap; }
+@media (max-width: 800px) {
+  .map-round__label[data-seen] { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .map-round:has(> .map-round__label[data-seen]) { width: 44px; padding: 0; border-radius: 50%; }
+  /* The open ⓘ credits card is sized for 44px circles beside it: the pills step back to the icon while it shows. */
+  .explorer-shell:has(.map-credits__text:not([hidden])) .map-round__label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .explorer-shell:has(.map-credits__text:not([hidden])) .map-round:has(> .map-round__label) { width: 44px; padding: 0; border-radius: 50%; }
+}
 .map-round.find-my-area:hover { background: color-mix(in srgb, var(--primary) 86%, black); }
-/* One primary per screen. The round My match button steps back (calm chip, no stitch) while the area
-   panel shows its own primary ("Open full area page") or the first-visit card shows its labelled start. */
-body:has(.map-dock[data-area="area"][data-expanded="true"] .area-brief__primary) .map-round.find-my-area,
+/* One primary per screen. The round My match button steps back (calm chip, no stitch) while the first-visit card
+   shows its labelled start. An open area keeps it as it is: it looked switched off there and "did nothing". */
 body:has(.first-visit-intro__find) .map-round.find-my-area { background: var(--chip); color: var(--ink); }
-body:has(.map-dock[data-area="area"][data-expanded="true"] .area-brief__primary) .map-round.find-my-area::after,
 body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: none; }
+/* While a match is being found: a ring round the pill that pulses (a spinning ring would turn the wide pill), until the ranking lands. */
+.map-round.find-my-area[aria-busy="true"]::before {
+  content: ""; position: absolute; inset: -3px; border: 3px solid var(--primary); border-radius: inherit; pointer-events: none;
+  animation: match-busy-pulse 1100ms ease-in-out infinite;
+}
+@keyframes match-busy-pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.9; } }
+@media (prefers-reduced-motion: reduce) { .map-round.find-my-area[aria-busy="true"]::before { animation: none; opacity: 0.6; } }
 /* How many of Show's overlays are on. */
 .map-round__count {
   position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
@@ -263,6 +279,9 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
   content: ""; position: absolute; inset: -3px; border: 3px solid transparent; border-top-color: var(--yarn-cobalt); border-radius: 50%;
   animation: locate-spin 900ms linear infinite;
 }
+.map-locate { background: var(--surface); border: 1px solid var(--field-line); }
+.map-locate:hover { background: color-mix(in srgb, var(--surface) 88%, var(--ink)); }
+.map-locate:disabled { background: var(--chip); }
 .map-locate[data-state="found"] { color: var(--on-ink); background: var(--yarn-cobalt); --icon-yarn: var(--on-ink); }
 @keyframes locate-spin { to { transform: rotate(360deg); } }
 
@@ -427,6 +446,52 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
 .legend-range__reset:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
 .map-legend-custom { color: var(--muted); font-weight: 700; }
 @media (pointer: coarse) { .legend-range { --dot: 28px; } }
+/* Reach (reach-panel.tsx) above the colour range: the same card and thumb, one handle, the whole track a target. */
+.map-key__reach { width: 100%; order: -2; }
+.reach-panel { gap: 4px; }
+.reach-panel__line, .reach-panel__status, .reach-panel__caveat, .reach-panel__credit { margin: 0; }
+.reach-panel__line { font-weight: 700; }
+.reach-panel__status[hidden] { display: none; }
+.reach-panel__status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-sm); }
+.reach-panel__strip { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.reach-panel__slider { flex: 1; min-width: 0; height: var(--thumb); }
+.reach-panel__slider::before, .reach-panel__slider .legend-range__in { top: 20px; }
+.reach-panel__slider .legend-range__input { top: 0; pointer-events: auto; cursor: pointer; }
+.reach-panel__minutes { flex: none; min-width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.reach-panel__more, .reach-panel__remove, .reach-panel__retry {
+  flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius-pill); color: var(--ink); background: var(--chip);
+  font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer;
+}
+.reach-panel__more:focus-visible, .reach-panel__remove:focus-visible, .reach-panel__retry:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.reach-panel__more { display: none; }
+.reach-panel__details { display: grid; gap: 6px; min-width: 0; }
+.reach-panel__pins { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.reach-panel__pins li { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.reach-panel__remove { margin-left: auto; }
+/* A pin's row picks the pin the controls edit; with one pin it is plain text. */
+.reach-panel__pin {
+  flex: 1; min-width: 0; min-height: 44px; padding: 0 8px; border: 0; border-radius: var(--radius-pill); color: var(--ink);
+  background: transparent; font: inherit; font-size: var(--fs-sm); text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.reach-panel__pin:disabled { cursor: default; }
+.reach-panel__pin[aria-pressed="true"] { font-weight: 700; background: var(--chip); }
+.reach-panel__pin:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.reach-panel__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.reach-panel__actions button { min-height: 44px; padding: 0 12px; }
+.reach-panel__caveat, .reach-panel__credit { font-size: var(--fs-xs); color: var(--muted); }
+.reach-panel__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.reach-panel__line, .reach-panel__summary { flex: 1; min-width: 0; }
+.reach-panel__summary { margin: 0; font-weight: 700; }
+.reach-panel__toggle {
+  flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--radius-pill); color: var(--ink); background: var(--chip);
+  font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: pointer;
+}
+.reach-panel__toggle:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.reach-panel__about summary { cursor: pointer; font-size: var(--fs-xs); font-weight: 700; color: var(--muted); min-height: 32px; display: flex; align-items: center; }
+.reach-panel__about summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+/* A pin sits at its tap and takes none of it: the next tap goes through to the map. */
+.reach-pin { display: grid; justify-items: center; pointer-events: none; }
+.reach-pin .dot { display: block; }
 /* The explainer brings its own panel: its MapSheet is only a frame on a desktop. */
 .map-key__explainer.map-sheet { background: transparent; }
 .layer-explainer {
@@ -479,6 +544,7 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
    ✕, only the body scrolls. Desktop: the owner's floating card (.layers-card below); phones: a bottom
    sheet resting at half or full (the @media block further down). */
 .map-sheet { display: flex; flex-direction: column; min-height: 0; color: var(--ink); background: var(--panel-solid); }
+.map-sheet[hidden] { display: none; }
 .map-sheet:focus { outline: none; }
 .map-sheet__grip { display: none; }
 .map-sheet__head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--rule); }
@@ -502,11 +568,11 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
 .map-sheet__body { display: grid; align-content: start; gap: var(--space-2); min-height: 0; overflow: auto; overscroll-behavior: contain; }
 /* The Layers menu or the Show card on a desktop: floating beside its round button, as tall as its rows. */
 .layers-card {
-  position: absolute; top: 134px; right: calc(var(--dock-space) + 54px); width: 340px;
-  max-height: min(70dvh, calc(100dvh - 134px - 12px));
+  position: absolute; top: 188px; right: calc(var(--dock-space) + 54px); width: 340px;
+  max-height: min(70dvh, calc(100dvh - 188px - 12px));
   border-radius: 18px; box-shadow: 0 18px 50px rgb(var(--ink-rgb) / 0.2);
 }
-.layers-card[data-card="show"] { top: 188px; width: 360px; max-height: min(680px, calc(100dvh - 188px - 12px)); }
+.layers-card[data-card="show"] { top: 242px; width: 360px; max-height: min(680px, calc(100dvh - 242px - 12px)); }
 .layers-card .map-sheet__body { padding: 10px 12px 12px; }
 .layers-card[data-card="layers"] .map-sheet__body { padding: 8px; }
 .layers-card__content { display: contents; }
@@ -858,8 +924,8 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
   .dock-resize:focus-visible { outline: 3px solid var(--focus); outline-offset: 0; border-radius: 8px; }
   .map-dock[data-resizing] { user-select: none; }
   .explorer-shell:has(.map-dock[data-expanded="true"]:not([data-area="empty"])) .map-rail { top: 12px; }
-  .explorer-shell:has(.map-dock[data-expanded="true"]:not([data-area="empty"])) .layers-card { top: 66px; max-height: min(70dvh, calc(100dvh - 78px)); }
-  .explorer-shell:has(.map-dock[data-expanded="true"]:not([data-area="empty"])) .layers-card[data-card="show"] { top: 120px; max-height: min(680px, calc(100dvh - 132px)); }
+  .explorer-shell:has(.map-dock[data-expanded="true"]:not([data-area="empty"])) .layers-card { top: 120px; max-height: min(70dvh, calc(100dvh - 132px)); }
+  .explorer-shell:has(.map-dock[data-expanded="true"]:not([data-area="empty"])) .layers-card[data-card="show"] { top: 174px; max-height: min(680px, calc(100dvh - 186px)); }
   /* The panel and its margins + the 44px stack + 12px. */
   .explorer-shell:has(.map-dock[data-expanded="true"]:not([data-area="empty"])) .explorer-header { right: calc(var(--dock-panel) + 80px); }
   .explorer-shell:has(.map-dock[data-expanded="true"]:not([data-area="empty"])) .explorer-header .saved-link {
@@ -897,6 +963,9 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
 @media (max-height: 499px) and (orientation: landscape) {
   /* The slim legend keeps its one line: no room for the colour range on a phone on its side. */
   .map-key__range { display: none; }
+  .reach-panel__line, .reach-panel > .reach-panel__details { display: none; }
+  .reach-panel:not([data-collapsed]) .reach-panel__head { display: none; }
+  .reach-panel__more { display: block; }
   .explorer-header {
     top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
   }
@@ -931,7 +1000,10 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
     position: fixed; top: calc(14px + env(safe-area-inset-top, 0px)); right: calc(62px + env(safe-area-inset-right, 0px)); box-shadow: none;
   }
   .explorer-shell:has(.map-controls .map-sheet) .explorer-header { right: calc(376px + env(safe-area-inset-right, 0px)); }
-  /* Three circles: My match, Layers, Show (under ♡ N; level with an open panel's top). */
+  /* Three circles: My match, Layers, Show (under ♡ N; level with an open panel's top). The two pills are icon-only
+     here (the names stay for screen readers), so the column keeps one x and clears the right-hand panel. */
+  .map-round__label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .map-round:has(> .map-round__label) { width: 44px; padding: 0; border-radius: 50%; }
   .map-rail { top: calc(76px + env(safe-area-inset-top, 0px)); gap: 8px; }
   .explorer-shell:has(.map-dock[data-expanded="true"]:not([data-area="empty"])) .map-rail { top: calc(8px + env(safe-area-inset-top, 0px)); }
   .map-position { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
@@ -1026,8 +1098,16 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
   .map-dock[data-expanded="true"] { height: var(--sheet); }
   /* The match ranking keeps its comparison tray pinned; give the list room under it. */
   .map-dock[data-expanded="true"][data-area="match"] { height: max(var(--sheet), 74dvh); }
-  /* An area's half shows its whole peek, the four tiles above the sticky footer (map-dock.tsx usePeekFit). */
+  /* An area's half shows its whole peek, the four tiles above the sticky footer (map-dock.tsx usePeekFit). Until
+     the peek is measured a phone's sheet holds about what a loaded peek takes there (530px, at most PEEK_MAX_SHARE
+     of the screen): a sheet that grew from the plain half once the peek loaded was a layout shift (the sweep's CLS).
+     A school or a place in the sheet has no peek and keeps the plain half; a wider screen wraps less and fits it. */
   .map-dock[data-expanded="true"][data-area="area"] { height: max(var(--sheet), var(--sheet-fit, 0px)); }
+  @media (max-width: 480px) {
+    .map-dock[data-expanded="true"][data-area="area"][data-brief]:not([data-snap="full"]) {
+      height: max(var(--sheet), var(--sheet-fit, min(72dvh, 530px)));
+    }
+  }
   .map-dock[data-snap="full"]:not([data-area="empty"]) { height: var(--sheet-full); }
   .map-dock[data-dragging="true"] .dock-area { display: block; }
   /* The peek, about 72px over the safe area: the grabber over one line, the area's name and value, or
@@ -1046,6 +1126,9 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
      The evidence is text to read and copy: it scrolls (its rows sideways too), and only a pull
      down from its top moves the sheet (map-dock.tsx). */
   .dock-grip, .dock-head, .dock-reopen { touch-action: none; }
+  /* The top bar floats over the map: a finger dragged on it never scrolls the page under the fixed bar and sheet
+     (Browse areas under the map makes the page taller than the screen). Its search results scroll on their own. */
+  .explorer-header > * { touch-action: none; }
   /* A press on the grabber that moves never starts a native drag of a link in the sheet (the sticky footer's): it would cancel the sheet's own drag. */
   .map-dock a, .map-sheet a { -webkit-user-drag: none; }
   .dock-area { touch-action: pan-x pan-y; }
@@ -1083,6 +1166,10 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
   .explorer-shell[data-sheet-rest] :is(.map-rail, .map-position, .map-key, .map-credits) { transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1); }
   /* One column bottom-right, over the sheet: My match, Layers, Show, then my location (a phone pinches to zoom). */
   .map-rail { top: auto; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(var(--float-bottom) + 54px); }
+  /* The column grows upward from the sheet, so a hint that appears after hydration (guided-search.tsx reads its
+     seen flag in an effect) must not take room in it: in flow it pushed every pill up by its height (CLS 0.07).
+     It floats above the column instead, as in a raised sheet's row. */
+  .map-rail .guided-hint { position: absolute; right: 0; bottom: calc(100% + 10px); }
   .map-position { right: calc(12px + env(safe-area-inset-right, 0px)); bottom: var(--float-bottom); }
   .map-position .map-zoom { display: none; }
   .map-position .map-locate { margin-bottom: 0; }
@@ -1091,6 +1178,15 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
   /* A tap on the chip opens the colour range just above it (map-layers.tsx; the layer pill opens Layers): one short
      card, the map still in view around it. */
   .map-key__range:not([data-open]) { display: none; }
+  /* Reach on a phone: one strip above the sheet's peek, the slider and its minutes, so the map stays in view while
+     sliding; More opens bands, pins and caveats in a bottom sheet. The attribution stays on the strip. */
+  .reach-panel { padding: 2px 10px 6px; gap: 0; }
+  .reach-panel__line { display: none; }
+  /* The strip is already one row: no Hide button above it (a folded panel keeps its Show). */
+  .reach-panel:not([data-collapsed]) .reach-panel__head { display: none; }
+  .reach-panel > .reach-panel__details { display: none; }
+  .reach-panel__more { display: block; }
+  .map-sheet .reach-panel__details { padding: 0 16px 16px; }
   .legend-range .legend-range__scopes button { padding: 0 7px; }
   .legend-range__reset { padding: 0 9px; }
   /* ⓘ bottom-left above the sheet, the chip beside it; its credits open above. */
@@ -1115,6 +1211,10 @@ body:has(.first-visit-intro__find) .map-round.find-my-area::after { content: non
   /* A high sheet leaves too little map for the column (map-dock.tsx data-sheet-high): the buttons lie in a
      row left of my location, and the chip takes what is left (none on the narrowest phones). */
   .explorer-shell[data-sheet-high] .map-rail { flex-direction: row; bottom: var(--float-bottom); right: calc(66px + env(safe-area-inset-right, 0px)); }
+  /* Row of buttons: icons only whatever was used before (the names stay for screen readers), and the hint rises above the row. */
+  .explorer-shell[data-sheet-high] .map-round__label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  .explorer-shell[data-sheet-high] .map-round:has(> .map-round__label) { width: 44px; padding: 0; border-radius: 50%; }
+  .explorer-shell[data-sheet-high] .map-rail .guided-hint { position: absolute; right: 0; bottom: calc(100% + 10px); }
   .explorer-shell[data-sheet-high] .map-key { right: calc(228px + env(safe-area-inset-right, 0px)); }
   @media (max-width: 400px) {
     .explorer-shell[data-sheet-high] .map-key { display: none; }

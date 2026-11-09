@@ -4,6 +4,7 @@
  * The explorer (use-explorer-controller.ts) and the home page's mini map share this.
  */
 import type { MapDefinition } from "./contracts";
+import { isCategoricalLayer } from "./build-age";
 import { isCustomLayerId } from "./custom-criteria";
 import { cappedLegend } from "./legend-scale";
 import { paletteRamp, themedLegend, type Palette } from "./palettes";
@@ -16,6 +17,8 @@ export function paintedMetric<T extends MapDefinition>(base: T, palette: Palette
   if (base.bivariate) return base;
   // My match keeps its own 7 RdBu bands whatever map colours are chosen.
   if (base.id === "personal-match") return base;
+  // An era is a class: its colours are the ramp, never capped or recoloured.
+  if (isCategoricalLayer(base.id)) return base;
   // A comparison's ramp already ends at London's top 1% ("3+"): capping it again would paint one place
   // and thirty the same (Good coffee read "0 → 0.005+", every area with a single shop at the darkest).
   const legend = isCustomLayerId(base.id) ? base.legend : cappedLegend(base.legend);

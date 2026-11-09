@@ -54,6 +54,11 @@ if [ -s "$home/.ssh/authorized_keys" ]; then
     systemctl try-reload-or-restart ssh.service || true
 fi
 
+# The crawler trap's bans (docker-compose.prod.yml api, mcp): a directory on /run (tmpfs, memory only) owned by the
+# api image's user, made again at every boot.
+printf 'd /run/close-knit-bans 0700 65532 65532 -\n' > /etc/tmpfiles.d/close-knit-bans.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/close-knit-bans.conf
+
 # SSH bots retry within minutes of Debian's 10-minute ban: 5 failures in an
 # hour ban the IP for an hour, doubling on each repeat up to 4 weeks.
 # Unban: fail2ban-client set sshd unbanip <ip>

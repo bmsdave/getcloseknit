@@ -1,0 +1,70 @@
+{
+  "personas": [
+    {
+      "id": "crime-explorer",
+      "turns": [
+        "I'm not moving anywhere, just curious. Where in England is phone snatching worst? I mean theft from the person, not burglary or robbery. Which areas top the list?",
+        "Leaving London out, which city centres lead for it? Manchester, Birmingham, Leeds, Liverpool, Bristol, that sort of place. Rank them for me.",
+        "Is it actually going up? Compare the latest year with three or four years ago for the worst ten places.",
+        "Hang on, are those raw counts or per resident? City centres have hardly anyone living in them and huge footfall, so counts and rates must give very different lists. Show me per 1,000 residents next to the count, and tell me which months the figures cover.",
+        "Zoom in on Leeds city centre. What's its theft-from-the-person rate, how does it compare with the rest of Leeds and with England, and which other crime types are high there?",
+        "Which big-city centre in England is safest for walking about with your phone out? And can you tell what time of day, or which streets, the snatches actually happen on?"
+      ]
+    },
+    {
+      "id": "school-explorer",
+      "turns": [
+        "Which state primary schools in England get the best results? Give me a top 20, and tell me what you count as best: KS2 reading/writing/maths, progress, Ofsted?",
+        "Now secondaries. Best state secondaries in Leeds and in Manchester, two separate lists, Progress 8 and Attainment 8 side by side.",
+        "Which local authorities have the most outstanding schools? Show the count and the share of all their schools, because a big authority like Lancashire will win on count alone.",
+        "Some of those outstanding grades must be ten years old. When was each school last inspected, and how are you handling Ofsted dropping the single-word grades?",
+        "Where in the North (North West, North East, Yorkshire) do top schools and cheap houses go together? Rank the areas on both, and show me which places sit worst on that mix too.",
+        "Take the best one off that list and drill in: which schools, their latest results, typical house prices. And how far away did the top primary there offer places last year?"
+      ]
+    },
+    {
+      "id": "price-analyst",
+      "turns": [
+        "I'm writing a piece on house prices. Which English regions had the biggest rises and the biggest falls over the last five years? Name the source and the exact date range.",
+        "Within each region, which local authorities rose most and which fell most? Top three and bottom three per region, please.",
+        "Cheapest and most expensive areas in each region right now. I want the median sale price, not the mean, and the number of sales behind each figure.",
+        "Where are prices falling now, last 12 months against the 12 before? Is this Land Registry completions, and how recent is the last month you have? A fall built on 30 sales isn't a story.",
+        "Drill into the cheapest district in the North East: year-by-year median, sales volume, and the split between flats, terraces and detached.",
+        "How much of any fall is real and how much is mix shift? Do you have a repeat-sales or hedonic index at district level? And what are asking prices doing now compared with sold prices?"
+      ]
+    },
+    {
+      "id": "green-explorer",
+      "turns": [
+        "I work remotely and could live anywhere in England. Which areas are greenest: most parks, woods and green space?",
+        "Of those, which are also quiet, with little road or rail noise, and have gigabit broadband for most homes?",
+        "Rank the top areas in the South West on green, quiet and gigabit together, with typical house prices next to each so I can see which are affordable.",
+        "Same for the North East. Which come out best, and which are worst on that mix?",
+        "How is 'green' measured here? Share of land that's green, or green space you can walk to? A rural ward can be all farmland with no public park. And whose gigabit figure is it, and from which year?",
+        "Drill into Hexham: broadband coverage, noise, green space, prices, all of it. And is the mobile signal any good there?"
+      ]
+    },
+    {
+      "id": "london-curious",
+      "turns": [
+        "London trivia time. Which areas of London have the most independent cafés, not chains?",
+        "Which borough has the most street trees? Is that per resident, per square km or a raw count? I'd guess they give different winners.",
+        "Where's the noisiest part of London, and where's the busiest nightlife? Are they the same places?",
+        "Which areas have the most dog-friendly parks, the ones where dogs can go off the lead?",
+        "Where are the oldest homes in London? Which areas have the highest share built before 1900, and which are newest?",
+        "Tell me everything quirky about Stoke Newington: cafés, trees, how old the houses are, noise, nightlife. How does it compare with the rest of Hackney?"
+      ]
+    },
+    {
+      "id": "city-ranker",
+      "turns": [
+        "I might move north in a year or two and I'm weighing up Manchester, Leeds, Newcastle and Sheffield. Which Manchester neighbourhoods suit a young professional best: safe, good transport, cafés, sensible rent?",
+        "Do the same for Leeds and Newcastle, top five neighbourhoods each.",
+        "And Sheffield. Then give me the best-value area in each of the four cities, where you get most of that for the lowest rent.",
+        "Which of the four has the worst crime in the areas you've picked? Per resident please, not counts, and say which year.",
+        "Your rents for the city centres look low compared with what I've heard. Is that one-bed rent or all property types, and how recent is it?",
+        "Drill into Jesmond in Newcastle: crime, rent, transport, cafés. And what's the social scene like for people in their late twenties?"
+      ]
+    }
+  ]
+}

@@ -35,6 +35,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,14 @@ import etl_manifest as manifest  # noqa: E402
 import london_snapshot as snapshot  # noqa: E402
 
 REPO = TOOLS.parents[1]
+PASSWORD_IN_URL = re.compile(r"(://[^:/@\s]+:)[^@\s]+@")
+
+
+def masked(text: str) -> str:
+    """The text with any password in a database URL shown as ***, for the run log."""
+    return PASSWORD_IN_URL.sub(r"\1***@", text)
+
+
 CWD = {"tools": TOOLS, "ingest": REPO / "pipelines" / "area-analytics-ingest", "repo": REPO, "deploy": REPO / "deploy"}
 
 
@@ -130,7 +139,7 @@ def describe(item: manifest.Step) -> str:
 
 def run_step(item: manifest.Step, values: dict[str, str], dry_run: bool, env: dict[str, str] | None = None) -> None:
     command = expand(item.run, values)
-    print(f"\n== {item.id} [{item.cwd}]\n{command}", flush=True)
+    print(f"\n== {item.id} [{item.cwd}]\n{masked(command)}", flush=True)
     if dry_run:
         return
     missing = missing_inputs(item, values)

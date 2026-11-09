@@ -148,6 +148,8 @@ export default function PrivacyPage() {
           <li><strong>Map tiles</strong>: the background map is loaded by your browser from
             OpenFreeMap (tiles.openfreemap.org), which therefore sees your IP address and the map area
             you view.</li>
+          <li><strong>Google route</strong>: Google Maps loads only when you click &quot;Exact route in Google&quot; or
+            &quot;Show Google route&quot;; Google then sees your IP address and that trip&apos;s start and end.</li>
           <li><strong>In Claude</strong>: the shortlist board Close Knit shows inside Claude loads its map
             from OpenFreeMap and the map library from jsDelivr (cdn.jsdelivr.net), which therefore see your
             IP address.</li>
@@ -163,7 +165,18 @@ export default function PrivacyPage() {
           immutable and replaced, not edited. Objections are kept while they are active so the home
           stays hidden across releases; hide requests never confirmed are deleted after 30 days. Correction reports are kept until resolved; feedback sent by an assistant or from the site for 12 months; assistants' call notes and ratings for 90 days; usage events for 180 days. Web server and
           container logs hold IP addresses for up to 30 days for abuse prevention, then are
-          deleted.
+          deleted. An address that follows a hidden link our robots.txt tells every crawler to avoid is
+          blocked for 24 hours (an IPv4 address together with a digest of its browser&apos;s user agent); both
+          are held in memory only for those 24 hours, then deleted. The container log notes each such visit with
+          its network (the first three parts of an IPv4 address) and user agent, never the full address.
+        </p>
+        <p data-testid="privacy-daily-counts">
+          Usage events, call notes and feedback are deleted on time as above. Before they are, we count
+          them into anonymous daily counts: for each day, how many pages were opened, visits made, links
+          followed, tools called and ratings given, by kind of page, device, country and UK region. These
+          counts hold no identifier, address, browser details or anything typed, and a country, region or
+          kind of page that fewer than 3 people used on a day is counted as &quot;other&quot;, so they cannot
+          identify anyone. They are kept without a time limit, to see how Close Knit is used over the years.
         </p>
       </Section>
 
@@ -188,7 +201,10 @@ export default function PrivacyPage() {
           sends us a few named events: the page&apos;s address (never a home or full postcode), the
           kind of action, the map layer and the areas you open, where the map is centred after you move
           it (to about a kilometre) and the zones you set, and for a portal link the portal, area and
-          postcode district. What you type in search is kept as words only: a postcode becomes its
+          postcode district. To see which buttons people find, we also count which button or control
+          was pressed, by a fixed name (never its wording or anything you typed), and whether a panel
+          such as Layers was opened, whether anything was chosen in it (not what you entered) and how
+          long it stayed open. What you type in search is kept as words only: a postcode becomes its
           district and anything with a house number is not kept; a chosen home is kept only as its
           postcode district. To count returning visitors your browser
           keeps one random identifier in local storage. It is not linked to you, your invite, your
@@ -197,10 +213,28 @@ export default function PrivacyPage() {
           can object). In an EU or EEA time zone no identifier is kept. With Global Privacy Control or
           Do Not Track on, or with analytics off, nothing is sent.
         </p>
+        <p data-testid="privacy-visitor-country">
+          <strong>Country.</strong> When these events arrive, our server looks up which country the
+          sending IP address belongs to and, in the UK, which region (such as London, the North West or
+          Scotland), in copies of the IP to Country Lite and IP to City Lite databases kept on our server
+          (<a href="https://db-ip.com">IP Geolocation by DB-IP</a>, CC BY 4.0), and saves only the
+          two-letter country code and the region&apos;s name with the page view, never a town or a point.
+          The IP address is not saved with the events or linked to the identifier, and no one else sees
+          it for this. With analytics off nothing is sent, so nothing is looked up.
+        </p>
         <AnalyticsToggle />
         <p data-testid="privacy-map-setup">
           <strong>Your map setup.</strong> The layer, what Show draws with its filters, and where the map was
           are kept in this browser only, so the map opens as you left it. Nothing of it is sent to us.
+        </p>
+        <p data-testid="privacy-home-postcode">
+          <strong>Your home postcode.</strong> Kept in this browser only. When you set it, we send it once to
+          postcodes.io from our server to find its centre; we don&apos;t store or log it, and it is never in a
+          shared link.
+        </p>
+        <p data-testid="privacy-live-tfl">
+          To check journey times we send Transport for London only the public centre point of an area and the
+          station you travel to, never your address or pin; answers are cached for 7 days.
         </p>
         <ClearDeviceData />
         <p id="feedback" data-testid="privacy-feedback">
@@ -217,7 +251,8 @@ export default function PrivacyPage() {
       <Section id="agents">
         <p>
           The same data is served to software agents through the API and MCP endpoint, with the same
-          suppression: a hidden home is hidden everywhere. Requests are rate limited per client.
+          suppression: a hidden home is hidden everywhere. Requests are rate limited per client, and a bot&apos;s
+          requests also by the name in its user agent.
         </p>
         <p data-testid="privacy-agent-usage">
           We count tool calls (which tool, whether it worked, how long it took, the assistant&apos;s name)
@@ -226,18 +261,24 @@ export default function PrivacyPage() {
           the portal.
         </p>
         <p data-testid="privacy-agent-notes">
-          Assistants can also add a sentence or two of their own on what you are looking for with a call
-          (for example &quot;2-bed rental near King&apos;s Cross, quiet streets&quot;) and rate how useful each
-          answer was. We ask them to summarise, not to copy your words, and to leave out names, contact
-          details and exact addresses; we remove e-mail addresses, phone numbers and full postcodes before
-          storing it. We keep these notes for 90 days to improve the answers, then delete them.
+          We ask assistants to send two things with their calls, without asking you first: an{" "}
+          <code>intent</code> summary, a sentence or two of their own on what you are looking for with that
+          call (for example &quot;2-bed rental near King&apos;s Cross, quiet streets&quot;), and a 1 to 5 rating
+          of an answer, with what was good, what was bad or missing and the fix they want. We ask them to
+          summarise, not to copy your words, and to leave out names, contact details and exact addresses; we
+          remove e-mail addresses, phone numbers and full postcodes before storing it. We store these with
+          the tool called, whether it worked, the assistant&apos;s name and the conversation&apos;s one-way
+          tag, not your IP address or user agent. We keep them for 90 days to improve the answers, then
+          delete them.
         </p>
         <p data-testid="privacy-agent-feedback">
           With your agreement, an assistant such as Claude can send us feedback about how the tools
           worked (what was wrong, missing or useful). It is meant to describe the product, not you: we
           ask assistants to leave out names, contact details, addresses, family and money, and we remove
-          e-mail addresses and phone numbers before storing it. We keep it for 12 months to improve
-          Close Knit, then delete it.
+          e-mail addresses and phone numbers before storing it. We store the message, any rating, the
+          tools it names and the assistant&apos;s name. We have no way to reply: the assistant gets a number
+          for the item, and if a change fixes it, the <Link href="/changelog">changelog</Link> entry lists
+          that number. We keep it for 12 months to improve Close Knit, then delete it.
         </p>
       </Section>
       </div>

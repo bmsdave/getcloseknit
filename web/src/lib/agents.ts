@@ -3,6 +3,10 @@
  * Claude on /agents itself, apps in three rows. Each app is one card: its menu path as steps, one main
  * action, limit tags and the panel it shows (fields to fill, snippets to paste).
  */
+import type { GeographyId } from "./contracts";
+import { normalisePostcode } from "./postcode-page";
+import { sectorFromParam } from "./sector";
+
 export const AGENT_GROUPS = [
   { label: "Chat", slugs: ["claude", "chatgpt", "gemini", "grok", "perplexity", "le-chat", "manus"] },
   { label: "Code", slugs: ["claude-code", "codex", "cursor", "vscode", "windsurf", "gemini-cli"] },
@@ -51,6 +55,32 @@ export const PUBLIC_REPO_URL = `https://github.com/${CLAUDE_PLUGIN_MARKETPLACE}`
 
 /** The prompt each card offers to copy: one home-search journey. */
 export const AGENT_SAMPLE_PROMPT = "Help me find a 2-bed flat to buy in London under £600k, within 30 minutes of King's Cross.";
+
+/** The place a data page's "Use in AI assistant" link names (/agents?area=…): an area id, a sector or a postcode. */
+export type AgentsAbout = { kind: "area"; id: GeographyId } | { kind: "sector" | "postcode"; code: string };
+
+/** ?area= on /agents; null for anything else, so a made-up value never reaches the page. */
+export function readAgentsAbout(param: string | string[] | undefined): AgentsAbout | null {
+  const value = (Array.isArray(param) ? param[0] : param)?.trim();
+  if (!value) return null;
+  if (/^uk:(lsoa|msoa|lad):E\d{8}$/.test(value)) return { kind: "area", id: value as GeographyId };
+  const postcode = normalisePostcode(value);
+  if (postcode) return { kind: "postcode", code: postcode };
+  const sector = sectorFromParam(value);
+  return sector ? { kind: "sector", code: sector.code } : null;
+}
+
+/** What "Ask about …" calls a sector or a postcode; an area's name comes from the API. */
+export function agentsAboutName(about: AgentsAbout): string | null {
+  if (about.kind === "area") return null;
+  return about.kind === "sector" ? `sector ${about.code}` : about.code;
+}
+
+/** The sample prompt for one place, an area's id in brackets so the agent needs no search. */
+export function agentsAboutPrompt(name: string, about: AgentsAbout): string {
+  const place = about.kind === "area" ? `${name} (${about.id})` : name;
+  return `What is ${place} like to live in? Prices, schools, safety and commute.`;
+}
 
 /** One numbered step: a menu path (chips joined by ›) and/or a line of text. */
 export interface AgentStep { path?: string[]; text?: string }
@@ -106,9 +136,11 @@ export function agentCard(slug: AgentSlug, urls: AgentUrls): AgentCard {
         doc: { href: "/downloads/find-a-home.zip", label: "find-a-home.zip skill", download: true } };
     case "chatgpt":
       return { ...base, action: copyAddress(mcp),
-        steps: [{ path: ["Settings", "Connectors", "Advanced", "Developer mode"] },
-          { path: ["Create"], text: "Paste the address, authentication None." }, { text: "In a chat, turn the connector on." }],
-        panel: dialog("New connector"), fields: [fixed("Name", "Close Knit"), address("MCP server URL", mcp), fixed("Authentication", "None")] };
+        steps: [{ path: ["Plugins", "Add", "Add custom MCP server"] },
+          { text: "Name it Close Knit, paste the address, authentication No authentication." },
+          { path: ["Create as a plugin", "Connect Close Knit"], text: "Tick the risk notice first." }],
+        panel: dialog("Add custom MCP server"),
+        fields: [fixed("Name", "Close Knit"), address("Server URL", mcp), fixed("Authentication", "No authentication")] };
     case "gemini":
       return { ...base, sub: "app", tags: ["Personal accounts"], action: copyAddress(mcp),
         steps: [{ path: ["Customise", "Connectors", "+ Custom"], text: "Paste the address." }, { path: ["Next"] },

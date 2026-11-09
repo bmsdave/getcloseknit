@@ -9,6 +9,12 @@ their London names (regionRate, regionPercentile); rankScope names the region. T
 compares the newest 12-month window with the one about three years earlier (or the oldest loaded):
 a change under 15% either way reads "stable" and the page draws no line (owner decision).
 
+Where the area's police force did not publish every month of the latest window (crime_gap, migration 151), `gap`
+says so: "force did not publish", the force and its missing months. Behind CLOSE_KNIT_CRIME_PARTIAL_YEAR the rate
+is the estimate from the months present (`estimate`, quality "estimate"); behind CLOSE_KNIT_CRIME_LAST_KNOWN a force
+area with no recent figure shows its last full window with that period (`lastKnown`), never as current. Neither
+is ranked. Off, `estimate` and `lastKnown` are null and named in `withheld`.
+
 A wider neighbourhood (MSOA) reads its own crime series (the figure its Safety tile ranks), and its
 offence types and residents are its neighbourhoods' summed, so its section is never "unknown" under a ranked chip.
 """
@@ -17,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from . import coverage, evidence, release_store, schools
+from . import coverage, evidence, feature_flags, release_store, schools
 
 SCHEMA_VERSION = "area-safety.v1"
 TOP_TYPES = 5
@@ -58,6 +64,21 @@ WHERE p.geography_id LIKE 'uk:lsoa:%%'
   AND EXISTS (SELECT 1 FROM metric_value m WHERE m.geography_id = p.geography_id AND m.metric_id = 'crime'
               AND m.period = to_date(%s, 'YYYY-MM') AND m.value IS NOT NULL)"""
 
+# The area's gap in its newest crime window, in the served release.
+GAP_SQL = """-- safety:gap
+SELECT to_char(g.period, 'YYYY-MM') AS period, g.reason, g.force_name,
+       ARRAY(SELECT to_char(m, 'YYYY-MM') FROM unnest(g.missing_months) m ORDER BY m) AS missing,
+       g.estimate, g.estimate_offences, g.months_present, g.last_known, g.last_known_offences,
+       to_char(g.last_known_from, 'YYYY-MM') AS last_known_from, to_char(g.last_known_to, 'YYYY-MM') AS last_known_to,
+       g.source_release_id
+FROM crime_gap g
+JOIN product_release_member r ON r.source_release_id = g.source_release_id AND r.release_id = %(release)s
+WHERE g.geography_id = %(area)s
+  AND g.period = (SELECT max(period) FROM metric_value WHERE geography_id = %(area)s AND metric_id = 'crime')"""
+GAP_REASON = "force did not publish"
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December")
+
 SOURCE_SQL = """-- safety:source
 SELECT attribution, licence, source_url FROM source_release WHERE id = %s"""
 
@@ -77,9 +98,26 @@ def area_safety(reader: evidence.EvidenceReader, area_id: str, cancel: Callable[
         if not list(connection.execute(schools.AREA_EXISTS_SQL, (area_id,))):
             raise evidence.AreaNotFound(f"unknown area: {area_id}")
         series = list(connection.execute(SERIES_SQL, (area_id,)))
+        gaps = list(connection.execute(GAP_SQL, {"area": area_id, "release": release_id}))
+        gap = gaps[0] if gaps else None
+        stand_in = _stand_in(gap)
+        extra = {"quality": stand_in["quality"] if stand_in else None, "gap": _gap(gap),
+                 "estimate": stand_in.get("estimate") if stand_in else None,
+                 "lastKnown": stand_in.get("lastKnown") if stand_in else None,
+                 # Only an area with a gap has a stand-in to withhold: elsewhere withheld stays [] and its nulls drop.
+                 "withheld": feature_flags.withheld(feature_flags.CRIME_FEATURES) if gap else []}
+        caveats = CAVEATS + ([gap_caveat(gap, stand_in and stand_in["quality"])] if gap else [])
+        if stand_in:
+            source = list(connection.execute(SOURCE_SQL, (gap["source_release_id"],)))
+            return {"schemaVersion": SCHEMA_VERSION, "productReleaseId": release_id, "geographyId": area_id,
+                    "available": True, "period": stand_in["period"], "rate": stand_in["rate"],
+                    "regionPercentile": None, "regionRate": None, "rankScope": None,
+                    "offences": stand_in["offences"], "types": [], "trend": None, "source": _source(source),
+                    "caveats": caveats, **extra}
         if not series:
             return {"schemaVersion": SCHEMA_VERSION, "productReleaseId": release_id, "geographyId": area_id,
-                    "available": False, "rate": None, "types": [], "trend": None, "source": None, "caveats": CAVEATS}
+                    "available": False, "rate": None, "types": [], "trend": None, "source": None, "caveats": caveats,
+                    **extra}
         latest = series[-1]
         types = {row["category"]: row["offence_count"]
                  for row in connection.execute(TYPES_SQL, {"area": area_id, "period": latest["period"]})}
@@ -99,10 +137,63 @@ def area_safety(reader: evidence.EvidenceReader, area_id: str, cancel: Callable[
         "offences": latest["sample_count"],
         "types": top_types(types, residents, london),
         "trend": trend(series),
-        "source": ({"attribution": source[0]["attribution"], "licence": source[0]["licence"], "url": source[0]["source_url"]}
-                   if source else None),
-        "caveats": CAVEATS,
+        "source": _source(source),
+        "caveats": caveats,
+        **extra,
     }
+
+
+def _source(rows: list[dict]) -> dict | None:
+    return ({"attribution": rows[0]["attribution"], "licence": rows[0]["licence"], "url": rows[0]["source_url"]}
+            if rows else None)
+
+
+def _gap(gap: dict | None) -> dict | None:
+    if gap is None:
+        return None
+    return {"reason": GAP_REASON, "code": gap["reason"], "period": gap["period"], "force": gap["force_name"],
+            "missingMonths": list(gap["missing"] or [])}
+
+
+def _stand_in(gap: dict | None) -> dict | None:
+    """The figure standing in for the missing one behind its flag: the estimate, else the last full window."""
+    if gap is None:
+        return None
+    if gap["estimate"] is not None and feature_flags.crime_partial_year():
+        # The count covers the months present only, so it sits in estimate, never beside the 12-month rate.
+        return {"quality": "estimate", "rate": round(float(gap["estimate"]), 1), "period": gap["period"],
+                "offences": None,
+                "estimate": {"offences": gap["estimate_offences"], "monthsPresent": gap["months_present"],
+                             "missingMonths": list(gap["missing"] or [])}}
+    if gap["last_known"] is not None and feature_flags.crime_last_known():
+        return {"quality": "last-known", "rate": round(float(gap["last_known"]), 1), "period": gap["last_known_to"],
+                "offences": gap["last_known_offences"],
+                "lastKnown": {"from": gap["last_known_from"], "to": gap["last_known_to"]}}
+    return None
+
+
+def month_words(month: str) -> str:
+    """'2026-01' as 'January 2026'."""
+    year, number = month.split("-")[:2]
+    return f"{MONTHS[int(number) - 1]} {year}"
+
+
+def gap_caveat(gap: dict, quality: str | None) -> str:
+    """What the gap means for the figure shown: the estimate's months, the last window's period, or no figure."""
+    force = f"{gap['force_name'] or 'The'} police"
+    missing = [str(m)[:7] for m in gap["missing"] or []]
+    if quality == "estimate":
+        present = gap["months_present"]
+        return (f"Estimate: {force} did not publish {', '.join(month_words(m) for m in missing)}; the rate is scaled "
+                f"from the {present} months present (x 12 / {present}) and is not ranked.")
+    if quality == "last-known":
+        return (f"Last known figure, not current: {force} has published no full year since; this is "
+                f"{month_words(gap['last_known_from'])} to {month_words(gap['last_known_to'])}, not ranked.")
+    if gap["reason"] == "no-force-data":
+        return f"No current figure: {force} did not publish crime for any month of the 12 to {month_words(gap['period'])}."
+    return (f"No current figure: {force} did not publish "
+            f"{', '.join(month_words(m) for m in missing)}, so the 12 months to {month_words(gap['period'])} are "
+            "incomplete.")
 
 
 def _london(connection: Any, period: str, region: str = coverage.LONDON_REGION) -> dict:

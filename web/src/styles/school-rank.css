@@ -1,0 +1,36 @@
+/* /schools/rank (issue #197): Build your own top. Group heads and the table come from app/rankings/rankings.css and
+   area-pages.css, the filter chips from styles/school-filter.css; tokens only, Day and Night alike. */
+/* One shrinkable column: the Add select sizes to its longest option (~490px) and widened a phone's page. */
+.school-rank { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 14px; }
+.school-rank > * { min-width: 0; }
+.school-rank__criteria { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.school-rank__criterion {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--radius-md);
+  background: var(--chip);
+}
+.school-rank__measure { flex: 1 1 220px; min-width: 0; color: var(--ink); font-size: var(--fs-sm); font-weight: 700; }
+.school-rank__field select, .school-rank__add select { width: auto; max-width: 100%; }
+.school-rank__add { display: block; margin-top: 8px; }
+.school-rank__remove { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; padding: 0; }
+.school-rank__pool { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 10px; padding: 0; border: 0; }
+.school-rank__radio { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: var(--fs-sm); font-weight: 700; }
+.school-rank__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.school-rank__go { width: auto; padding: 0 22px; }
+.school-rank__share { padding: 0 16px; }
+.school-rank__parts { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; }
+.school-rank__table td:first-child { width: 2.5em; font-variant-numeric: tabular-nums; }
+.school-rank__independent { margin-top: 12px; font-size: var(--fs-sm); }
+.school-rank__independent summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
+.school-rank__independent ul { margin: 4px 0 0; padding-left: 18px; }
+/* A must range from a shared link or an assistant: a calm tag that removes it (board D2). */
+.school-rank__must { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 0 12px; background: var(--surface); }
+/* The chosen measure's catalogue description, under its row (board D7). */
+.school-rank__about { flex: 1 1 100%; margin: 0; color: var(--muted); font-size: var(--fs-xs); }
+/* "Near a place": the place search, then the radius chips (board D1). */
+.school-rank__near { display: grid; gap: 8px; margin: 0 0 10px; }
+.school-rank__search { display: grid; gap: 4px; max-width: 420px; }
+.school-rank__search .add-place-options button { min-height: 44px; font-size: var(--fs-sm); color: var(--ink); }
+.school-rank__place { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: var(--fs-sm); font-weight: 700; }
+.school-rank__place .link-button { min-height: 44px; }
+.school-rank__more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.school-rank__more .chip-button { padding: 0 16px; }

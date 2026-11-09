@@ -18,6 +18,39 @@ except ImportError:  # pragma: no cover
     TestClient = None
 
 
+class _Searches:
+    """A connection that answers each kind of search with a fixed number of rows, and records what it was asked."""
+
+    def __init__(self, first: int, narrowed: int):
+        self.first, self.narrowed, self.asked = first, narrowed, []
+
+    def execute(self, sql, params):
+        self.asked.append(sql)
+        return [{"uprn": str(n)} for n in range(self.first if sql == evidence.PROPERTY_SEARCH_FIRST_SQL else self.narrowed)]
+
+
+class SearchHomesTests(unittest.TestCase):
+    def test_a_common_word_stops_at_the_first_addresses(self):
+        connection = _Searches(first=11, narrowed=11)
+        self.assertEqual(len(evidence.search_homes(connection, "road", "%", 11)), 11)
+        self.assertEqual(connection.asked, [evidence.PROPERTY_SEARCH_FIRST_SQL])
+
+    def test_a_rarer_word_goes_to_the_candidates(self):
+        connection = _Searches(first=1, narrowed=4)
+        self.assertEqual(len(evidence.search_homes(connection, "stag lane", "%", 11)), 4, "not the short answer")
+        self.assertEqual(connection.asked, [evidence.PROPERTY_SEARCH_FIRST_SQL, evidence.PROPERTY_SEARCH_SQL])
+
+    def test_a_postcode_goes_straight_to_the_candidates(self):
+        connection = _Searches(first=11, narrowed=2)
+        self.assertEqual(len(evidence.search_homes(connection, "road", "E8%", 11)), 2)
+        self.assertEqual(connection.asked, [evidence.PROPERTY_SEARCH_SQL])
+
+    def test_both_searches_apply_the_same_conditions(self):
+        shared = evidence.PROPERTY_SEARCH_SQL.split("  AND a.id IN")[0]
+        self.assertEqual(evidence.PROPERTY_SEARCH_FIRST_SQL.split("  AND a.id IN")[0], shared)
+        self.assertIn("ORDER BY first.display_address LIMIT %s", evidence.PROPERTY_SEARCH_FIRST_SQL)
+
+
 class PropertyReaderTests(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch.dict(os.environ, {"CLOSE_KNIT_EPC_PER_HOME": "1"})  # floor areas served
@@ -165,6 +198,7 @@ class PropertyStockJoinTests(unittest.TestCase):
                 "CREATE TEMP TABLE suppressed_dwelling (uprn text, address_id text)",
                 "CREATE TEMP TABLE address (id text, display_address text, postcode text, geography_id text,"
                 " source_release_id text)",
+                "CREATE TEMP TABLE address_transaction (address_id text, source_release_id text)",
                 "CREATE TEMP TABLE property (uprn text, address_id text, address text, geography_id text,"
                 " parcel_id text, location geometry(Point, 4326), source_release_id text)",
                 "CREATE TEMP TABLE property_stock_value (uprn text, period date, sale_period date,"
@@ -187,7 +221,8 @@ class PropertyStockJoinTests(unittest.TestCase):
                                " 11494.16, 620667, 'medium', %s)", (SALES_SOURCE,))
 
             by_uprn = list(connection.execute(evidence.PROPERTY_SQL, ("100023336956",)))
-            by_text = list(connection.execute(evidence.PROPERTY_SEARCH_SQL, ("%sample%",) * 3 + ("%", 1)))
+            by_text = list(connection.execute(evidence.PROPERTY_SEARCH_SQL,
+                                              evidence.property_search_params("sample", "%", 1)))
             connection.rollback()
 
         for rows in (by_uprn, by_text):
@@ -195,6 +230,78 @@ class PropertyStockJoinTests(unittest.TestCase):
             self.assertEqual(rows[0]["source_release_id"], UPRN_SOURCE)
             self.assertEqual(rows[0]["nominal_price"], 570000)
             self.assertNotIn("restated_value", rows[0])
+
+    @staticmethod
+    def _connect():
+        import psycopg
+        from psycopg.rows import dict_row
+
+        return psycopg.connect(TEST_DATABASE_URL, row_factory=dict_row, autocommit=False)
+
+    def _search_tables(self, connection):
+        for ddl in (
+            "CREATE TEMP TABLE active_product_release (release_id text)",
+            "CREATE TEMP TABLE product_release_member (release_id text, source_release_id text)",
+            "CREATE TEMP TABLE suppressed_dwelling (uprn text, address_id text)",
+            "CREATE TEMP TABLE address (id text, display_address text, postcode text, geography_id text,"
+            " source_release_id text)",
+            "CREATE TEMP TABLE address_transaction (address_id text, source_release_id text)",
+            "CREATE TEMP TABLE property (uprn text, address_id text, address text, geography_id text,"
+            " parcel_id text, location geometry(Point, 4326), source_release_id text)",
+            "CREATE TEMP TABLE property_stock_value (uprn text, period date, sale_period date,"
+            " completion_date date, nominal_price integer, floor_area_square_metres numeric,"
+            " source_release_id text)",
+        ):
+            connection.execute(ddl)
+        connection.execute("INSERT INTO active_product_release VALUES ('product-test')")
+        connection.execute("INSERT INTO product_release_member VALUES ('product-test', %s)", (UPRN_SOURCE,))
+
+    def _home(self, connection, address_id, display, *homes, postcode="NW1 0AA"):
+        connection.execute("INSERT INTO address VALUES (%s, %s, %s, 'uk:lsoa:E01000001', %s)",
+                           (address_id, display, postcode, UPRN_SOURCE))
+        for uprn, text in homes:
+            connection.execute("INSERT INTO property VALUES (%s, %s, %s, 'uk:lsoa:E01000001', '1',"
+                               " ST_SetSRID(ST_MakePoint(-0.14, 51.5), 4326), %s)",
+                               (uprn, address_id, text, UPRN_SOURCE))
+
+    @unittest.skipUnless(TEST_DATABASE_URL, "set CLOSE_KNIT_TEST_DATABASE_URL to a PostGIS database")
+    def test_search_reads_all_three_texts_row_by_row(self):
+        """The candidates only narrow the rows: a home found through its own address keeps its sibling out."""
+        with self._connect() as connection:
+            self._search_tables(connection)
+            self._home(connection, "uk:addr:0a0a0a0a0a0a", "1 Stag Lane", ("1", "1 Stag Lane"))
+            self._home(connection, "uk:addr:0b0b0b0b0b0b", "2 Stag Lane", ("2", "2 Stag Lane, Upper"), ("3", "Rear of 2"))
+            self._home(connection, "uk:addr:0c0c0c0c0c0c", "3 Other Road", ("4", "3 Other Road"), postcode="E8 1AA")
+
+            def found(needle, postcode="%"):
+                rows = connection.execute(evidence.PROPERTY_SEARCH_SQL,
+                                          evidence.property_search_params(needle, postcode, 11))
+                return [row["uprn"] for row in rows]
+
+            by_display = found("stag lane")
+            by_own_text = found("upper")
+            by_id = found("0a0a0a")
+            outside_the_postcode = found("stag lane", "E8%")
+            connection.rollback()
+
+        self.assertEqual(sorted(by_display), ["1", "2", "3"])
+        self.assertEqual(by_own_text, ["2"])
+        self.assertEqual(by_id, ["1"])
+        self.assertEqual(outside_the_postcode, [])
+
+    @unittest.skipUnless(TEST_DATABASE_URL, "set CLOSE_KNIT_TEST_DATABASE_URL to a PostGIS database")
+    def test_search_reaches_its_rows_through_the_text_indexes(self):
+        with self._connect() as connection:
+            self._search_tables(connection)
+            connection.execute("CREATE INDEX ON address USING gin (display_address gin_trgm_ops)")
+            connection.execute("CREATE INDEX ON property USING gin (address gin_trgm_ops)")
+            connection.execute("SET LOCAL enable_seqscan = off")
+            plan = "\n".join(row["QUERY PLAN"] for row in connection.execute(
+                "EXPLAIN " + evidence.PROPERTY_SEARCH_SQL, evidence.property_search_params("Baker Street", "%", 11)))
+            connection.rollback()
+
+        self.assertIn("Bitmap Index Scan on address_display_address_idx", plan)
+        self.assertIn("Bitmap Index Scan on property_address_idx", plan)
 
 
 if __name__ == "__main__":

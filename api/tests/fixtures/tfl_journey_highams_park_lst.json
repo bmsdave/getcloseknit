@@ -1,0 +1,93 @@
+{
+ "journeys": [
+  {
+   "duration": 39,
+   "legs": [
+    {
+     "duration": 1,
+     "mode": {
+      "id": "walking"
+     },
+     "departurePoint": {
+      "commonName": "1 COOLGARDIE AVENUE, CHINGFORD",
+      "lat": 51.610023299999995,
+      "lon": -0.0014052000000000001
+     },
+     "arrivalPoint": {
+      "commonName": "Hickman Avenue",
+      "lat": 51.609607564202,
+      "lon": -0.0018134174949999999
+     },
+     "routeOptions": [
+      {
+       "name": ""
+      }
+     ]
+    },
+    {
+     "duration": 2,
+     "mode": {
+      "id": "bus"
+     },
+     "departurePoint": {
+      "commonName": "Hickman Avenue",
+      "lat": 51.609607564202,
+      "lon": -0.0018134174949999999
+     },
+     "arrivalPoint": {
+      "commonName": "Highams Park Station",
+      "lat": 51.607496665522,
+      "lon": -0.000895159142
+     },
+     "routeOptions": [
+      {
+       "name": "212"
+      }
+     ]
+    },
+    {
+     "duration": 25,
+     "mode": {
+      "id": "overground"
+     },
+     "departurePoint": {
+      "commonName": "Highams Park Rail Station",
+      "lat": 51.608780789823,
+      "lon": -0.00026104193299999995
+     },
+     "arrivalPoint": {
+      "commonName": "London Liverpool Street Rail Station",
+      "lat": 51.518379547636,
+      "lon": -0.08109252348
+     },
+     "routeOptions": [
+      {
+       "name": "Weaver"
+      }
+     ]
+    },
+    {
+     "duration": 8,
+     "mode": {
+      "id": "walking"
+     },
+     "departurePoint": {
+      "commonName": "London Liverpool Street Rail Station",
+      "lat": 51.518379547636,
+      "lon": -0.08109252348
+     },
+     "arrivalPoint": {
+      "commonName": "1 LIVERPOOL STREET, LONDON",
+      "lat": 51.517661600000004,
+      "lon": -0.0844811
+     },
+     "routeOptions": [
+      {
+       "name": ""
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

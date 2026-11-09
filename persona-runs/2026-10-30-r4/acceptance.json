@@ -1,0 +1,41 @@
+{
+  "plan": "persona-runs/2026-10-30-r4/PLAN.md",
+  "base": "https://getcloseknit.com",
+  "client": "ck-persona-checks",
+  "cold": false,
+  "finishedAt": "2026-10-31T00:12:23Z",
+  "passed": 2,
+  "failed": [
+    "m16-ofsted-dated"
+  ],
+  "skipped": [],
+  "results": [
+    {
+      "id": "M3-implausible",
+      "ws": "R3-WS-C",
+      "line": "find_areas \u00a3450k 2-bed flat London: a typicalPrice under half the shortlist's median (or Barkingside West under \u00a3150,000) has plausibility low, and a low one is never within",
+      "status": "PASS",
+      "seconds": 4.93,
+      "limitSeconds": null,
+      "detail": "10 areas, 0 flagged"
+    },
+    {
+      "id": "m2-rent-fresh",
+      "ws": "R4-WS1",
+      "line": "get_rent_levels(E17 LSOA, 1-bed): the ONS month is 2026-09 or later",
+      "status": "PASS",
+      "seconds": 0.26,
+      "limitSeconds": null,
+      "detail": "month 2026-09"
+    },
+    {
+      "id": "m16-ofsted-dated",
+      "ws": "R4-WS1",
+      "line": "rank_schools(Waltham Forest primaries): Greenleaf (URN 103054) has inspectionDate and an Ofsted verifyUrl, and either no overall grade or 'check the newest report'",
+      "status": "FAIL",
+      "seconds": 1.98,
+      "limitSeconds": null,
+      "detail": "Greenleaf has no inspectionDate"
+    }
+  ]
+}

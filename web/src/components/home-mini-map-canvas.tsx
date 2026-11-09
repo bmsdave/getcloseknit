@@ -27,6 +27,7 @@ import { demoPiece, fetchMapCoverage, londonPiece, piecePackPath, type Bbox } fr
 import { LONDON_BOUNDS, valuePackPath, type DataMode } from "@/lib/map-state";
 import { DEFAULT_PALETTE, paletteById } from "@/lib/palettes";
 import { politeFetch } from "@/lib/polite-fetch";
+import { collapseCredit } from "@/lib/map-credit";
 import { PRICE_METRIC_ID, PRICE_STEPS } from "@/lib/price-scale";
 import { homeMapHref, type HomeMapLayer } from "@/lib/property-profile";
 import { readValuePack } from "@/lib/value-pack-compact";
@@ -84,10 +85,17 @@ function firstSymbolLayer(map: MapLibreMap): string | undefined {
 
 const stores = new WeakMap<MapLibreMap, MorphStore>();
 
+/** An area's state on its kind's tiles, once they are on the map: a home's area of another kind than the layer's
+ * (an MSOA home under an LSOA layer) has no source to hold it, and MapLibre logs an error for each such call. */
+function setAreaState(map: MapLibreMap, id: string, state: Record<string, unknown>) {
+  const target = areaTileTarget(id);
+  if (map.getSource(target.source)) map.setFeatureState(target, state);
+}
+
 function storeFor(map: MapLibreMap): MorphStore {
   let store = stores.get(map);
   if (!store) {
-    store = createMorphStore((id, state) => map.setFeatureState(areaTileTarget(id), state));
+    store = createMorphStore((id, state) => setAreaState(map, id, state));
     stores.set(map, store);
   }
   return store;
@@ -103,7 +111,7 @@ function paint(map: MapLibreMap, { metric, pack, tiles }: Painted, home: Geograp
   // One period, no morph: every area holds its value on side "a" with weight 0 (an area the new layer
   // leaves out is emptied by the store).
   storeFor(map).load("a", pack.values, 0);
-  if (home) map.setFeatureState(areaTileTarget(home), { selected: true });
+  if (home) setAreaState(map, home, { selected: true });
   const colour = morphColourExpression(metric.legend, metric.id === PRICE_METRIC_ID ? "log" : "linear", UNKNOWN_FILL_COLOR);
   if (map.getLayer(FILL)) map.setPaintProperty(FILL, "fill-color", colour);
   else {
@@ -176,6 +184,10 @@ export function MiniMapCanvas({ point, geographyId, layer, mode, release, onStat
     const theme = () => applyBasemapTheme(created, resolvedUiTheme());
     const offTheme = onUiThemeChange(theme);
     created.on("load", () => { theme(); setMap(created); });
+    // The credit starts as the compact (i) until tapped: this map never pans, so MapLibre's own fold on drag never
+    // comes. It turns compact with its first attribution (a data event), then this stops listening.
+    const foldCredit = () => { if (collapseCredit(created)) created.off("data", foldCredit); };
+    created.on("data", foldCredit);
     // A click opens the main map on the area under it (the home's own when it lands on no area), this layer on.
     created.on("click", (event) => {
       const hit = created.getLayer(FILL) ? created.queryRenderedFeatures(event.point, { layers: [FILL] })[0] : undefined;

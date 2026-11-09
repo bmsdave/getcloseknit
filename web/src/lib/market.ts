@@ -104,6 +104,13 @@ export function marketPath(id: GeographyId): string {
   return `/api/v1/areas/${encodeURIComponent(id)}/market-by-type`;
 }
 
+/** The `?salesType=` words in the area page's Recent sales link, and the property type each one stands for. */
+export const SALES_TYPE_PARAM = { flat: "F", terraced: "T", semi: "S", detached: "D" } as const;
+export type SalesTypeParam = keyof typeof SALES_TYPE_PARAM;
+export function salesTypeParam(code: PropertyTypeCode): SalesTypeParam | null {
+  return (Object.keys(SALES_TYPE_PARAM) as SalesTypeParam[]).find((key) => SALES_TYPE_PARAM[key] === code) ?? null;
+}
+
 export function recentSalesPath(id: GeographyId, page: number, sort: RecentSalesSort, pageSize = RECENT_PAGE_SIZE): string {
   const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize), sort });
   return `/api/v1/areas/${encodeURIComponent(id)}/recent-sales?${query.toString()}`;

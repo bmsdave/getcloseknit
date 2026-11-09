@@ -49,7 +49,7 @@ test("People holds ethnic makeup, country of birth, religion, age, household typ
   assert.deepEqual(findTopic("census-household-other")?.views?.map((view) => view.label),
     ["One person", "Couple, no children", "Couple with children", "Lone parent", "Other"]);
   const homes = MAP_TOPIC_GROUPS.find((group) => group.id === "homes-area")!;
-  assert.deepEqual(homes.items.map((item) => item.label), ["Wealth", "Noise", "Flood risk", "Clean air", "Tenure", "Accommodation type", "Company owners", "Short lets", "New homes", "Broadband", "HMOs"]);
+  assert.deepEqual(homes.items.map((item) => item.label), ["Wealth", "Noise", "Flood risk", "Clean air", "Tenure", "Accommodation type", "Building age", "Home works", "Refusals", "Renovation", "Company owners", "Short lets", "New homes", "Broadband", "HMOs"]);
   assert.deepEqual(findTopic("census-accommodation-flat")?.views?.map((view) => view.label), ["Detached", "Semi", "Terraced", "Flat", "Other"]);
 });
 

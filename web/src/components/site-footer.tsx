@@ -21,6 +21,7 @@ export const FOOTER_LINKS: { href: string; label: string; testId: string }[] = [
   { href: "/changelog", label: "Changelog", testId: "footer-changelog" },
   { href: "/feedback", label: "Feedback", testId: "footer-feedback" },
   { href: "/about#teams", label: "For teams", testId: "footer-teams" },
+  { href: "/agents", label: "AI agents & API", testId: "footer-agents" },
 ];
 
 /**
@@ -37,14 +38,14 @@ export function SiteFooter() {
         <StemDivider className="site-footer__seam" />
         <nav className="site-footer__nav" aria-label="About this site">
           {FOOTER_LINKS.map((link) => link.href.startsWith("/api/")
-            ? <a key={link.testId} href={link.href} data-testid={link.testId}>{link.label}</a>
-            : <Link key={link.testId} href={link.href} data-testid={link.testId}>{link.label}</Link>)}
+            ? <a key={link.testId} href={link.href} data-control="site.footer-link" data-control-value={link.testId} data-testid={link.testId}>{link.label}</a>
+            : <Link key={link.testId} href={link.href} data-control="site.footer-link" data-control-value={link.testId} data-testid={link.testId}>{link.label}</Link>)}
         </nav>
         <p className="site-footer__pledge">Independent: no paid placement, no lead selling, and rankings are never sold.</p>
         <p className="site-footer__mail">
           <span>By e-mail, nothing stored here:</span>
-          <a href={contactMailto(NEWS_SUBJECT)} data-testid="footer-launch-list">{NEWS_SUBJECT}</a>
-          <a href={contactMailto(RESEARCH_SUBJECT)} data-testid="footer-research">{RESEARCH_SUBJECT}</a>
+          <a href={contactMailto(NEWS_SUBJECT)} data-control="site.footer-link" data-control-value="launch-list" data-testid="footer-launch-list">{NEWS_SUBJECT}</a>
+          <a href={contactMailto(RESEARCH_SUBJECT)} data-control="site.footer-link" data-control-value="research" data-testid="footer-research">{RESEARCH_SUBJECT}</a>
         </p>
       </footer>
     </SiteFooterFrame>

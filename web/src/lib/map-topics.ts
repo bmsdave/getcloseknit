@@ -9,7 +9,7 @@ import { isCustomLayerId } from "./custom-criteria";
 import { isDescriptiveLayer, type MapLayerId, type MetricDefinition, type MetricId } from "./contracts";
 import { customLayerId, describeFormula, type CustomCriterion } from "./custom-criteria";
 import { CUSTOM_PRESETS, type CustomPreset } from "./custom-presets";
-import type { LegendScaleMode } from "./legend-scale";
+import { type LegendScaleMode, opensOnRank } from "./legend-scale";
 import { chunkRegion, type MapCoverage } from "./map-coverage";
 import { MERGED_LAYERS } from "./map-state";
 import { DETAIL_AREA_LAYER, DETAIL_LAYER_IDS, WILDLIFE_SPECIES } from "./nature-layers";
@@ -110,6 +110,8 @@ export const MAP_OVERLAYS = [
   { id: "mine", label: "My places", yarn: "var(--ink)" },
   { id: "cycle-lanes", label: "Cycle lanes", yarn: "var(--yarn-sky)", londonOnly: true },
   { id: "collisions", label: "Road collisions", yarn: "var(--danger)" },
+  // Only while GET /api/v1/reach/meta says it is available (components/use-reach-entry.ts).
+  { id: "reach", label: "Reach", yarn: "var(--yarn-tangerine)", londonOnly: true },
   { id: "trees", label: "Street trees", yarn: "var(--yarn-leaf)", londonOnly: true },
 ] as const;
 
@@ -257,6 +259,18 @@ const GROUP_LIST: readonly { id: TopicGroupId; label: string; items: readonly It
     // Social rent is Tenure's third view (its old links open it there).
     census("tenure"),
     census("accommodation"),
+    // When most homes were built, by era (VOA CTSOP4.1, migration 139): categorical, every English LSOA.
+    { ...metric("build-age", "Building age", ["building age", "age", "built", "build year", "period", "era", "old", "new build",
+      "georgian", "victorian", "edwardian", "interwar", "1930s", "postwar", "modern", "history", "architecture"]), measure: "Most homes built" },
+    // Householder planning decisions (MHCLG PS2; London neighbourhoods from the GLA datahub, migration 140).
+    { ...metric("planning-home-works", "Home works", ["home works", "extension", "extensions", "loft", "loft conversion",
+      "dormer", "renovation", "renovations", "alterations", "building work", "planning", "householder"]), measure: "A year per 1,000 homes" },
+    { ...metric("planning-refusal-rate", "Refusals", ["refusal", "refusals", "refused", "planning refused", "permission",
+      "planning permission", "approval", "council", "strict", "extension refused"]), measure: "Home works refused" },
+    // Renovation (migration 143): approval with conservation areas, Article 4 and listed buildings; the areas' outlines on top.
+    { ...metric("planning-renovation", "Renovation", ["renovation", "renovate", "can i extend", "extend", "extension",
+      "loft", "loft conversion", "dormer", "basement", "outbuilding", "conservation area", "article 4", "listed",
+      "doer-upper", "fixer-upper", "planning approval", "permitted development"]), measure: "How easy home works are" },
     // HMLR CCOD/OCOD land titles per 100 homes (deploy/tools/etl_ownership.py); the card block waits on CLOSE_KNIT_OWNERSHIP.
     metric("ownership-company-share", "Company owners", ["company", "companies", "owned", "ownership", "landlord",
       "overseas", "offshore", "foreign", "investor", "ccod", "ocod", "land registry"], [
@@ -536,11 +550,12 @@ export function activeTopicPick(item: MapTopic, state: Pick<TopicViewState, "lay
 
 /**
  * The scale to paint an item with once chosen: the current one when the item offers it (Rank in London
- * carries from Price per m² to Crime), else actual values. An item without scale views is always actual.
+ * carries from Price per m² to Crime), else actual values; an item without scale views is actual, but for
+ * RANK_FIRST_LAYERS (Refusals, Renovation), which open on Rank in view.
  */
 export function scaleForTopic(item: MapTopic, current: LegendScaleMode): LegendScaleMode {
   const scales = (item.views ?? []).map((view) => view.scale).filter((scale): scale is LegendScaleMode => !!scale);
-  return scales.includes(current) ? current : "linear";
+  return scales.includes(current) ? current : opensOnRank(item.layer) ? "percentile" : "linear";
 }
 
 /**

@@ -114,13 +114,13 @@ test("home, postcode, school and 404 pages have their own title, canonical, prev
   expect(JSON.stringify(home)).not.toMatch(/price/i);
 
   await page.goto("/postcode/SW1A-1AB");
-  await expect(page).toHaveTitle(/^SW1A 1AB · St James's · Close Knit$/);
+  await expect(page).toHaveTitle(/^SW1A 1AB house prices, St James's · Close Knit$/);
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", await page.title());
   await expect(page.locator('meta[property="og:image"]').first()).toHaveAttribute("content", /opengraph-image/);
   expect((await ld()).map((entry) => entry["@type"])).toContain("Place");
 
   await page.goto("/school/100002");
-  await expect(page).toHaveTitle(/ · Close Knit$/);
+  await expect(page).toHaveTitle(/Ofsted/);
   await expect(page.locator('meta[property="og:image"]').first()).toHaveAttribute("content", /\/area\/lsoa\/E0100000\d\/opengraph-image|\/opengraph-image/);
 
   for (const path of ["/area/lsoa/E01999999", "/postcode/ZZ99-9ZZ", "/property/999999999999", "/no-such-page"]) {

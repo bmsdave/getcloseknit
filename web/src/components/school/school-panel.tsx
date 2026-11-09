@@ -44,7 +44,7 @@ export function PanelSchool({ urn, from = null, onBack, onLoaded }: {
   return (
     <div className="school-panel" data-testid="school-panel" data-urn={urn}>
       <div className="school-panel__bar">
-        <button type="button" className="school-panel__back" data-testid="school-panel-back" onClick={onBack} aria-label="Back to the area">
+        <button type="button" className="school-panel__back" data-control="school.back" data-testid="school-panel-back" onClick={onBack} aria-label="Back to the area">
           ‹ Back
         </button>
         <SchoolLink href={schoolPath(urn, from)} className="school-panel__page" data-full-page="" data-testid="school-panel-page">Open school page ›</SchoolLink>

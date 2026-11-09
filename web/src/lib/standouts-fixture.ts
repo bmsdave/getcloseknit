@@ -75,6 +75,7 @@ export function fixtureStandouts(id: GeographyId): AreaStandouts | null {
   // Price and safety say what the page's own demo price and crime evidence say.
   const price = getAreaSummary(id, "price-per-square-metre", PRICE_PERIOD)?.value ?? null;
   const crime = getAreaSummary(id, "crime", "2026-06")?.regionPercentile ?? null;
+  const crimeRate = getAreaSummary(id, "crime", "2026-06")?.value ?? null;
   const own: Demo = {
     ...(price !== null && area.tiles.price ? { price: [formatPricePerSquareMetre(price), area.tiles.price[1], null, null] } : {}),
     ...(crime !== null ? { safety: [crime > 50 ? `More crime than ${regionShare(crime)}%` : `Safer than ${regionShare(100 - crime)}%`, 100 - crime, "per 1,000 residents a year",
@@ -87,7 +88,10 @@ export function fixtureStandouts(id: GeographyId): AreaStandouts | null {
     // The price tile carries its figure and month, as the API's does (Saved's "since" move reads them).
     const priced = tileId === "price" && own.price !== undefined;
     return {
-      id: tileId, ...META[tileId], available: !!found, value: priced ? price : null, display: found?.[0] ?? null,
+      // Each tile's figure, as the API's carries it: crime its rate, the rest the number its display leads with.
+      id: tileId, ...META[tileId], available: !!found,
+      value: priced ? price : !found ? null : tileId === "safety" ? crimeRate : leadingNumber(found[0]),
+      display: found?.[0] ?? null,
       standing: neutral ? null : standing, regionPercentile: neutral ? standing : null,
       extreme: neutral || standing === null ? null : standing >= 90 ? "pro" : standing <= 10 ? "con" : null,
       detail: found?.[2] ?? null, trend: tileId === "price" && found ? { percent: 3.5, years: 1 } : null, period: priced ? PRICE_PERIOD : null,
@@ -98,6 +102,12 @@ export function fixtureStandouts(id: GeographyId): AreaStandouts | null {
     verdict: area.verdict, tags: demoTags(tiles, { ...area.tiles, ...own }), tiles,
     caveats: ["Demo figures: made up for the preview areas."],
   };
+}
+
+/** "6 within 1.5 km" → 6, "71% over 55 dB" → 71; null without a number. */
+function leadingNumber(display: string): number | null {
+  const match = /\d[\d,]*(?:\.\d+)?/.exec(display);
+  return match ? Number(match[0].replace(/,/g, "")) : null;
 }
 
 function demoTags(tiles: StandoutTile[], demo: Demo): StandoutTag[] {

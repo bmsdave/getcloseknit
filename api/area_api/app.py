@@ -1,6 +1,8 @@
 import asyncio
 import contextlib
+import contextvars
 import datetime
+import json
 import logging
 import os
 import threading
@@ -8,22 +10,26 @@ import time
 from typing import Any, AsyncIterator, Callable, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from . import attribution, downloads, errors, invites, map_chunks, map_tiles, market_depth, notify, site_feedback, usage
 from .civic import CivicReader
 from .contract import models
 from .contract.base import ContractRoute, request_body
-from .contract.openapi import build as build_openapi
+from .contract.openapi import build as build_openapi, public as public_openapi
 from .contract.operations import operation
 from .contract_aliases import AliasedJSONResponse
-from .discovery import router as discovery_router
+from .data_envelope import DataError
+from .discovery import public_base_url, router as discovery_router
 from .evidence import AddressNotFound, AreaNotFound, EvidenceReader
 from .matching import InvalidMatchRequest, build_match_pack, validate_match_request
 from .mcp_server import McpMount
+from . import tool_errors  # after the contract's models: typing shares equal Literals, and the first order wins
 from .objections import ObjectionStore, objection_summary
 from .privacy import private_response_headers
 from .id_alias import AreaAliasMiddleware
+from .preview import PreviewMiddleware
 from .ratelimit import RateLimiter, RateLimitMiddleware
 from .repository import evidence_connection, load_match_evidence, load_readiness, load_zone_lsoas
 from . import evidence, match_model
@@ -32,13 +38,14 @@ from . import area_pages
 from . import property_profile
 from . import street_home
 from . import card_cache, extension_config, feature_flags, home_match, listing_badges, listing_card
-from . import portal_zones, regions, school_card, school_links, schools
+from . import portal_zones, reach, regions, school_card, school_links, schools, warm_up
+from . import data_csv, data_query
 from .scope import Scope, get_scope
 from .matching import validate_zones
 from .tools import TOOLS, ToolContext, call_tool
 
 API_DESCRIPTION = (
-    "Evidence-backed UK area and property intelligence for people and agents. "
+    "Evidence-backed facts about neighbourhoods and homes in England, London in depth, for people and agents. "
     "v1 serves the map; /api/v2/tools/{name} and the MCP endpoint at /mcp serve agents with "
     "the evidence envelope (value, confidence, evidence[], sources[], caveats[])."
 )
@@ -73,16 +80,19 @@ mcp_mount = McpMount()
 
 @contextlib.asynccontextmanager
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
-    # Nothing is warmed here: what a release derives is built once at its activation (area_api.release_build into
-    # release_artifact, migration 128) and read by every worker, so a start or a restart is not cold.
+    # What a release derives is built once at its activation (area_api.release_build into release_artifact, migration
+    # 128) and read by every worker; with CLOSE_KNIT_WARM_UP=1 (the mcp service) a background thread also reads it into
+    # this process with a few typical find_areas calls (area_api.warm_up), so the first person is not the one who waits.
+    warm_up.start(_tool_context)
     server = mcp_mount.start(_tool_context)
     async with server.session_manager.run():
         yield
 
 
 # Every JSON answer also carries the deprecated old field names (contract_aliases, step R1).
-app = FastAPI(title="London Close Knit API", version="2.0.0", description=API_DESCRIPTION,
-              lifespan=_lifespan, default_response_class=AliasedJSONResponse)
+# /openapi.json and /docs are this module's own routes (below): the public document on the public origin.
+app = FastAPI(title="Close Knit API", version="2.0.0", description=API_DESCRIPTION, openapi_url=None, docs_url=None,
+              redoc_url=None, lifespan=_lifespan, default_response_class=AliasedJSONResponse)
 # Response and request models document the contract only (contract/base.py): every answer is the dict as built.
 app.router.route_class = ContractRoute
 app.include_router(discovery_router)
@@ -90,7 +100,9 @@ rate_limiter = RateLimiter.from_env()
 app.add_middleware(RateLimitMiddleware, limiter=rate_limiter)
 # Old area ids (uk:borough:..., step R2) read as the current ones before routing: id_alias.
 app.add_middleware(AreaAliasMiddleware)
-app.add_route("/mcp", mcp_mount, methods=["GET", "POST", "DELETE"])
+# The owner's preview key turns the flags it names on for that request alone, and its answer is never kept.
+app.add_middleware(PreviewMiddleware)
+app.add_route("/mcp", usage.McpConnects(mcp_mount, lambda: _connect), methods=["GET", "POST", "DELETE"])
 
 
 @app.get("/access/invite", include_in_schema=False)
@@ -138,13 +150,19 @@ async def post_usage(request: Request) -> Response:
     team_header = request.headers.get(usage.TEAM_HEADER)
     rows = usage.clean_batch(payload, team_header)
     if rows and not usage.is_bot(request.headers.get("user-agent")):
-        asyncio.get_running_loop().run_in_executor(None, _store_usage, rows, usage.team_visitor(payload, team_header))
+        # Only while the flag is on is the address read at all, and then only for its country (usage.store).
+        address = None
+        if feature_flags.visitor_country():
+            address = usage.client_address(request.client.host if request.client else None,
+                                           request.headers.get("x-forwarded-for"),
+                                           os.environ.get("CLOSE_KNIT_TRUST_PROXY") == "1")
+        asyncio.get_running_loop().run_in_executor(None, _store_usage, rows, usage.team_visitor(payload, team_header), address)
     return Response(status_code=204, headers=private_response_headers())
 
 
-def _store_usage(rows: list[tuple], team_visitor: str | None = None) -> None:
+def _store_usage(rows: list[tuple], team_visitor: str | None = None, address: str | None = None) -> None:
     try:
-        usage.store(_connect, rows)
+        usage.store(_connect, rows, address)
         if team_visitor:
             usage.mark_team(_connect, team_visitor)
     except Exception:  # noqa: BLE001 - usage must never fail a page
@@ -169,17 +187,19 @@ async def post_feedback(request: Request) -> Response:
     return Response(status_code=204, headers=headers)
 
 
-@app.get("/go/{portal}", include_in_schema=False)
+@app.api_route("/go/{portal}", methods=["GET", "HEAD"], include_in_schema=False)
 def go_to_portal(portal: str, request: Request) -> Response:
     """A counted click-out from an agent's listing links (area_api.usage.go_url) to the portal search
-    it names. The target is rebuilt from the parameters, so /go can only ever open the portals."""
+    it names. The target is rebuilt from the parameters, so /go can only ever open the portals. HEAD
+    (link checkers, previews) gets the same answer and is never counted."""
     params = dict(request.query_params)
     target = _school_go_target(portal, params) if portal in school_links.GO_PORTALS else usage.go_target(portal, params)
     if target is None:
         raise HTTPException(status_code=404, detail={"error": "unknown-link", "message": "This link is not valid"})
     # The site's own pages count their click-outs themselves (lib/usage.ts, honouring Analytics off), so a
-    # from=web link only validates and redirects here: counting it again would count every click twice.
-    if params.get("from") != "web" and not usage.is_bot(request.headers.get("user-agent")):
+    # from=web or from=home link only validates and redirects here: counting it again would count every click twice.
+    if (request.method == "GET" and params.get("from") not in usage.SITE_SOURCES
+            and not usage.is_bot(request.headers.get("user-agent"))):
         session = params.get("s") if usage.SESSION.match(params.get("s") or "") else None
         source = params.get("from")
         usage.record(_connect, source if source in usage.GO_SOURCES else "mcp", "portal_click",
@@ -307,6 +327,50 @@ async def get_map_coverage(request: Request, response: Response) -> dict:
     return body
 
 
+def _check_reach_coverage(coverage: str) -> None:
+    if coverage not in (reach.LONDON, reach.ENGLAND):
+        raise HTTPException(status_code=400, detail={"error": "invalid-coverage", "message": "Unknown coverage",
+                                                     "allowed": [reach.LONDON, reach.ENGLAND]})
+
+
+@app.get("/api/v1/reach/meta",
+         summary="The reach map's published LSOA order and departure bands (reach-meta.v1), behind "
+                 "CLOSE_KNIT_REACH_MAP",
+         **operation("getReachMeta"))
+async def get_reach_meta(request: Request, response: Response, coverage: str = reach.LONDON) -> dict:
+    _check_reach_coverage(coverage)
+    body = await _run_evidence(request, lambda cancel: get_reader().reach_meta(cancel=cancel, coverage=coverage))
+    response.headers["cache-control"] = "public, max-age=300"
+    return body
+
+
+@app.get("/api/v1/reach/rows/{lsoa_id}",
+         summary="One destination's minutes from every origin in one departure band (reach-row.v1), behind "
+                 "CLOSE_KNIT_REACH_MAP; public and cacheable: an LSOA id is all the request says about a pin",
+         **operation("getReachRow"))
+async def get_reach_row(lsoa_id: str, request: Request, response: Response, band: str = reach.DEFAULT_BAND,
+                        mode: str = "transit", v: str | None = None, coverage: str = reach.LONDON) -> dict:
+    if not reach.LSOA_ID.match(lsoa_id):
+        raise HTTPException(status_code=400, detail={"error": "invalid-area", "message": "lsoa_id is uk:lsoa:E..."})
+    if band not in reach.BANDS:
+        raise HTTPException(status_code=400, detail={"error": "invalid-band", "message": "Unknown time band",
+                                                     "allowed": list(reach.BANDS)})
+    if mode not in reach.MODE_IDS:
+        raise HTTPException(status_code=400, detail={"error": "invalid-mode", "message": "Unknown mode",
+                                                     "allowed": list(reach.MODE_IDS)})
+    _check_reach_coverage(coverage)
+    body = await _run_evidence(request, lambda cancel: get_reader().reach_row(lsoa_id, band, mode, cancel=cancel,
+                                                                              coverage=coverage))
+    if body is None:
+        raise HTTPException(status_code=404, detail={"error": "outside-reach", "message": (
+            "Reach covers London only" if coverage == reach.LONDON else "England's reach has no row for this area")})
+    if not body["available"]:
+        response.headers["cache-control"] = "public, max-age=300"
+    else:
+        response.headers["cache-control"] = IMMUTABLE if v and v == body["matrixVersion"] else PACK_CACHE
+    return body
+
+
 @app.get("/api/v1/scope",
          summary="The places this channel serves (scope.v1): London, or England behind CLOSE_KNIT_ENGLAND (the MCP "
                  "and the extension read it as off while the site is private); its regions, box and the reason "
@@ -314,6 +378,18 @@ async def get_map_coverage(request: Request, response: Response) -> dict:
          **operation("getScope"))
 def get_served_scope(served: Scope = Depends(get_scope)) -> dict:
     return served.payload()
+
+
+@app.get("/api/v1/area-pairs",
+         summary="Neighbouring local authorities of the same region (area-pairs.v1): the \"<area> vs <area>\" "
+                 "pages' pairs",
+         **operation("getAreaPairs"))
+def get_area_pairs(response: Response, served: Scope = Depends(get_scope)) -> dict:
+    from . import area_pairs
+
+    # Borders change only with a geography load: an hour in caches.
+    response.headers["cache-control"] = "public, max-age=3600"
+    return area_pairs.area_pairs(get_reader()._connect, served)
 
 
 # A map chunk's URL names the release it was built for (?v=<productReleaseId>, from map-coverage.v1):
@@ -608,6 +684,26 @@ async def get_area_council_tax(area_id: str, request: Request) -> dict:
     return await _run_evidence(request, _scoped(area_id, lambda cancel: council_tax.area_council_tax(get_reader(), area_id, cancel=cancel)))
 
 
+@app.get("/api/v1/areas/{area_id}/build-age",
+         summary="When the area's homes were built: homes in six eras (VOA), the era most were built in, its share "
+                 "and the area card's line",
+         **operation("getAreaBuildAge"))
+async def get_area_build_age(area_id: str, request: Request) -> dict:
+    from . import build_age
+
+    return await _run_evidence(request, _scoped(area_id, lambda cancel: build_age.area_build_age(get_reader(), area_id, cancel=cancel)))
+
+
+@app.get("/api/v1/areas/{area_id}/planning-trends",
+         summary="Home works and refusals: householder planning decisions by year (MHCLG PS2; London neighbourhoods "
+                 "from the GLA datahub), the rate per 1,000 homes, the refusal share and the area card's lines",
+         **operation("getAreaPlanningTrends"))
+async def get_area_planning_trends(area_id: str, request: Request) -> dict:
+    from . import planning_trends
+
+    return await _run_evidence(request, _scoped(area_id, lambda cancel: planning_trends.area_planning_trends(get_reader(), area_id, cancel=cancel)))
+
+
 @app.get("/api/v1/good-value",
          summary="Good value inputs for the Best value sort: per LSOA with 20+ sales of the home type, its typical "
                  "price, score vector (six London ranks) and how that price compares with the 50 areas whose "
@@ -741,6 +837,8 @@ async def post_commute(body: dict, request: Request, response: Response) -> dict
     places = body.get("places") or []
     from .matching import validate_places
     _map_errors(lambda: validate_places(places))
+    # A time band is the tools' input (docs/reach-map.md section 6); this route's stays as it is.
+    places = [{key: value for key, value in place.items() if key != "timeBand"} for place in places]
     return await _run_evidence(request, lambda cancel: get_reader().get_commute(
         area_id, places, cancel=cancel))
 
@@ -798,6 +896,20 @@ async def search_stations(request: Request, q: str = "") -> dict:
     return await _run_evidence(request, lambda cancel: get_reader().search_stations(q, cancel=cancel))
 
 
+@app.get("/api/v1/flights/destinations",
+         summary="Search destinations with a direct flight from an English airport (My match › Flights to)",
+         **operation("searchFlightDestinations"))
+async def search_flight_destinations(request: Request, q: str = "") -> dict:
+    return await _run_evidence(request, lambda cancel: get_reader().search_flight_destinations(q, cancel=cancel))
+
+
+@app.get("/api/v1/flights/destinations/{iata}",
+         summary="English airports flying direct to a destination: months, seasonal flags, flight minutes",
+         **operation("getFlightDestination"))
+async def get_flight_destination(request: Request, iata: str) -> dict:
+    return await _run_evidence(request, lambda cancel: get_reader().get_flight_destination(iata.upper(), cancel=cancel))
+
+
 @app.get("/api/v1/schools", summary="Search London state-funded schools by name", **operation("listSchools"))
 async def search_schools(request: Request, q: str = "") -> dict:
     return await _run_evidence(request, lambda cancel: get_reader().search_schools(q, cancel=cancel))
@@ -829,6 +941,26 @@ async def get_university_points(request: Request, response: Response) -> dict:
     # Fixed within a release; the map asks once per visit.
     response.headers["cache-control"] = "public, max-age=3600"
     return points
+
+
+@app.get("/api/v1/schools/measures",
+         summary="The rankable school measures for POST /api/v1/schools/rank (school-measures.v1)",
+         **operation("listSchoolMeasures"))
+async def list_school_measures() -> dict:
+    from . import school_rank
+
+    return school_rank.list_measures()
+
+
+@app.post("/api/v1/schools/rank",
+          summary="A custom school ranking (school-rank.v1, issue #197): 1-8 weighted criteria in a pool (near a "
+                  "point, a council, a region or England) and the Schools filter. The same scorer as the MCP "
+                  "rank_schools tool. POST and never cached: the criteria are part of a household's search.",
+          **operation("rankSchools"))
+@request_body(models.SchoolRankRequest)
+async def post_school_rank(body: dict, request: Request, response: Response) -> dict:
+    response.headers.update(private_response_headers())
+    return await _run_evidence(request, lambda cancel: get_reader().rank_schools(body, cancel=cancel))
 
 
 @app.get("/api/v1/schools/{urn}", summary="One school's inspection and results evidence",
@@ -1178,6 +1310,22 @@ async def get_green_street_tile(z: int, x: int, y: int, request: Request) -> Res
                     headers={"cache-control": "public, max-age=3600"})
 
 
+@app.get("/api/v1/tiles/planning-controls/{z}/{x}/{y}.pbf", response_class=Response,
+         summary="Vector tile of planning controls (migration 143, zoom 10+, empty below): `conservation_areas` "
+                 "and `article4_areas` (householder Article 4 directions) as polygons with their name, drawn as "
+                 "outlines over the Renovation layer. GLA and planning.data.gov.uk, Open Government Licence v3.0",
+         **operation("getPlanningControlTile"))
+async def get_planning_control_tile(z: int, x: int, y: int, request: Request) -> Response:
+    from . import planning_trends
+
+    tile = await _run_evidence(
+        request, lambda cancel: {"tile": planning_trends.planning_control_tile(get_reader(), z, x, y, cancel=cancel)})
+    if not tile["tile"]:
+        return Response(status_code=204, headers={"cache-control": "public, max-age=86400"})
+    return Response(content=tile["tile"], media_type="application/vnd.mapbox-vector-tile",
+                    headers={"cache-control": "public, max-age=86400"})
+
+
 @app.get("/api/v1/tiles/canopy/{z}/{x}/{y}.png", response_class=Response,
          summary="PNG map tile of green cover (Canopy, zoom 8-14, empty elsewhere or where a tile has no green): "
                  "each 10 m cell whose highest clear summer NDVI is 0.4 or more, in four shades of green (0.4, "
@@ -1208,6 +1356,32 @@ async def download_places(request: Request) -> FileResponse:
                         headers={"cache-control": downloads.CACHE_CONTROL,
                                  "link": f'<{downloads.ODBL_URL}>; rel="license"',
                                  "x-source-release": built["release"]})
+
+
+@app.get("/api/v2/query.csv", tags=["downloads"],
+         summary="A data API query's rows as CSV (up to 50,000): q is the download link's normalised query, as the "
+                 "query tool's answer gives it; '#' notice lines with the sources precede the header",
+         **operation("downloadQuery"))
+async def download_query(request: Request, q: str) -> Response:
+    try:
+        if len(q) > data_csv.MAX_LINK_BYTES:
+            raise ValueError("q is too long")
+        decoded = data_csv.decode(q)
+        if not isinstance(decoded, dict):
+            raise ValueError("q is not a query object")
+        # The link holds no page: the export starts at row 1 whatever a hand-made q says.
+        args = data_query.QueryInput.model_validate(data_csv.normalise(decoded))
+    except ValueError as error:  # bad base64, bad JSON and a query the grammar refuses (pydantic's error is one)
+        raise HTTPException(status_code=400, detail={"error": "invalid-query", "message": "q is not a query link"}) \
+            from error
+
+    def build(cancel: Callable[[], bool]) -> dict:
+        with feature_flags.public_call():
+            return {"text": data_csv.csv_text(data_query.query(_tool_context(cancel), args, export=True))}
+    built = await _run_evidence(request, build)
+    return Response(content=built["text"], media_type="text/csv; charset=utf-8",
+                    headers={"content-disposition": 'attachment; filename="close-knit-query.csv"',
+                             "cache-control": "public, max-age=3600"})
 
 
 @app.post("/api/v1/matches",
@@ -1445,7 +1619,8 @@ def list_tools() -> dict:
 
 # Tools whose arguments carry a household's budget, preferences, places or a listing: never cached.
 PRIVATE_TOOLS = {"match_areas", "find_areas", "get_listing_search_links", "assess_listing", "build_watch_spec",
-                 "get_commute", "open_shared_search", "evaluate_custom_criterion", "send_feedback"}
+                 "get_commute", "open_shared_search", "evaluate_custom_criterion", "send_feedback",
+                 "rank_schools", "query", "get_places"}
 
 
 @app.post("/api/v2/tools/{tool_name}", tags=["agent-tools"],
@@ -1457,9 +1632,18 @@ async def call_agent_tool(tool_name: str, arguments: dict, request: Request, res
         response.headers.update(private_response_headers())
     started, result, code = time.monotonic(), None, "internal-error"
     kind = usage.request_traffic(request.headers)
+    seen: dict[str, Any] = {}
+
+    def call(cancel: Callable[[], bool]) -> dict:
+        try:
+            return call_tool(tool_name, _tool_context(cancel, kind), arguments, seen)
+        except Exception as error:
+            if refusal := tool_errors.refusal(tool_name, error):
+                raise refusal from error
+            raise
+
     try:
-        result = await _run_evidence(
-            request, lambda cancel: call_tool(tool_name, _tool_context(cancel, kind), arguments))
+        result = await _run_evidence(request, call)
         code = None
         return result
     except HTTPException as error:
@@ -1469,7 +1653,7 @@ async def call_agent_tool(tool_name: str, arguments: dict, request: Request, res
         if tool_name in TOOLS:
             asyncio.get_running_loop().run_in_executor(
                 None, usage.record, _connect, "api", "tool_call",
-                usage.tool_call_props(tool_name, started, result, code, traffic_kind=kind))
+                usage.tool_call_props(tool_name, started, result, code, traffic_kind=kind, seen=seen))
 
 
 def _scoped(area_id: str, call: Callable[[Callable[[], bool]], dict]) -> Callable[[Callable[[], bool]], dict]:
@@ -1490,7 +1674,9 @@ async def _run_evidence(request: Request, call: Callable[[Callable[[], bool]], d
     watcher = asyncio.create_task(_watch_disconnect(request, cancel))
     try:
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(None, lambda: _map_errors(lambda: call(cancel.is_set)))
+        # The request's context (the owner's preview flags) goes to the worker thread too.
+        context = contextvars.copy_context()
+        return await loop.run_in_executor(None, lambda: context.run(_map_errors, lambda: call(cancel.is_set)))
     finally:
         cancel.set()
         watcher.cancel()
@@ -1515,8 +1701,11 @@ def _map_errors(call: Callable[[], dict]) -> dict:
 
 
 def _http_error(status: int, code: str, error: Exception) -> HTTPException:
-    logger.warning("area-api error code=%s status=%s message=%s", code, status, error)
-    detail: dict = {"error": code, "message": str(error)}
+    # A teaching error carries the caller's values and runs to kilobytes: its code says enough here.
+    logger.warning("area-api error code=%s status=%s message=%s", code, status,
+                   "" if isinstance(error, tool_errors.Refusal) else error)
+    # A data tool's error is its own compact answer: {"error", hint, didYouMean, ...} (mcp-data-api.md §2).
+    detail: dict = error.payload() if isinstance(error, DataError) else {"error": code, "message": str(error)}
     # An ambiguous home lookup carries its candidates so the caller can ask, not guess.
     if getattr(error, "candidates", None):
         detail["candidates"] = error.candidates
@@ -1531,10 +1720,30 @@ def _validate_profile(profile: dict) -> None:
 
 
 def _openapi() -> dict:
-    """/openapi.json: the contract as contracts/openapi.yaml holds it (contract/openapi.py)."""
+    """The contract as contracts/openapi.yaml holds it (contract/openapi.py)."""
     if app.openapi_schema is None:
         app.openapi_schema = build_openapi(app)
     return app.openapi_schema
 
 
 app.openapi = _openapi  # type: ignore[method-assign]
+
+# The serialised public document per public origin (one in production): built once per worker, then bytes.
+_public_openapi: dict[str, bytes] = {}
+
+
+@app.get("/openapi.json", include_in_schema=False)
+def openapi_json(request: Request) -> Response:
+    """The contract for agents (contract/openapi.py public): absolute server URL, internal routes left out."""
+    base = public_base_url(request)
+    body = _public_openapi.get(base)
+    if body is None:
+        body = json.dumps(public_openapi(app.openapi(), base), separators=(",", ":"), ensure_ascii=False).encode()
+        if len(_public_openapi) < 4:  # a Host header names the origin without CLOSE_KNIT_PUBLIC_URL: keep a few
+            _public_openapi[base] = body
+    return Response(body, media_type="application/json", headers={"cache-control": "public, max-age=3600"})
+
+
+@app.get("/docs", include_in_schema=False)
+def api_docs() -> HTMLResponse:
+    return get_swagger_ui_html(openapi_url="/openapi.json", title=app.title)

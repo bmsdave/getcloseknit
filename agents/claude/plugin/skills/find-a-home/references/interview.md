@@ -7,11 +7,15 @@
 2. "How many bedrooms do you need?"
 3. "Where do you need to get to regularly, and how long is OK?" — resolve each place with
    `search_places`. For a workplace near a station, put that station (or 1–2 stations on the same
-   line near home candidates) in `near_stations`. `find_areas` does not compute commute times;
-   say so if the user cares a lot and suggest they check door-to-door times for the finalists.
+   line near home candidates) in `near_stations`, and the place itself in `places` with its
+   `mode` and `max_minutes`: `find_areas` scores the trip. "Either of these two" (either pool,
+   either office) is one place with `any_of: [{latitude, longitude, label}, …]`.
 4. "What matters most? For example: feeling safe, being close to a station, good value, quiet
    streets, good schools, green space."
-5. "Anything that rules an area out?"
+5. "Anything that rules an area out?" Each deal-breaker is `must: true` on its place, priority or
+   range; without it, it only lowers the score.
+6. "London only, or further out?" — pass the answer as `regions` (`["london"]` or region codes).
+   With neither `regions` nor `boroughs` the search covers the whole scope; say so.
 
 Stop asking once you have budget, bedrooms and at least one priority — run `find_areas` and let
 the shortlist drive the rest.
@@ -39,8 +43,10 @@ Ask early: "Where do you go regularly — work, a gym, school, friends? And do y
 cafés nearby?" Each answer becomes a place in `find_areas.places`: pin specific places (resolve
 them with `search_places` and send latitude/longitude), use `category` for "any park / café /
 supermarket / GP". Set `max_minutes` from their words ("10 minutes' walk", "under half an hour
-by tube"), `importance` from how much they care, and `must` only for real deal-breakers. Minutes
-are straight-line estimates until door-to-door routes arrive — say "about".
+by tube"), `importance` from how much they care, and `must: true` only for real deal-breakers.
+Minutes are door-to-door routes near a commute hub, otherwise estimates. Minutes marked `estimate`,
+and a must met with `verified: false` (National Rail or straight-line), are estimates: say "about"
+and tell them to check the train.
 
 ## Words → parameters
 
@@ -59,14 +65,15 @@ are straight-line estimates until door-to-door routes arrive — say "about".
 | no rough streets, graffiti, people hanging around | `disorder` importance 3–4 (anti-social behaviour, damage, public order: not thefts) |
 | low energy bills, warm home | `epc-share` importance 2–3 (share of homes rated EPC A–C) |
 | want a freehold, no service charge | `leasehold-share` importance 2–4, direction lower; mostly leasehold → check years left and service charge |
-| good schools | a place with `top_school` (add `school_rank_by: "progress8"` for "schools that add the most", secondaries only), and compare `schools` in `get_area_overview` |
+| good schools | a place with `top_school` (add `school_rank_by: "progress8"` for "schools that add the most", secondaries only), and compare `schools` in `get(ids, select: ["schools"])` |
 | wheelchair, buggy, can't do stairs | a place with `category: "step_free_station"` and `max_minutes` 10 |
-| more cafés than takeaways, lively high street, near gyms, quiet nights | a custom criterion: `list_custom_presets` / `evaluate_custom_criterion`, then `find_areas(custom=[…])` |
+| more cafés than takeaways, lively high street, near gyms, quiet nights | a custom criterion: `describe_data(kind: "custom")` / `query(saved: "custom:<preset>")`, then `find_areas(custom=[…])` |
 
 Importance: 5 essential, 4 very important, 3 important, 2 nice, 1 tie-breaker. Keep 2–4
 priorities; more than that flattens the ranking.
 
 ## After each run
 
-Say in one or two sentences what changed ("Dropped Merton as you asked; Ealing 019F moved up
+Present the shortlist in `rank` order with `standing` (0–100) and `meets` ("4 of 5"), never by
+`score`, and explain the order with each area's `aheadBecause`. Then say in one or two sentences what changed ("Dropped Merton as you asked; Ealing 019F moved up
 because you raised station access"). Then ask a single question that moves things on.

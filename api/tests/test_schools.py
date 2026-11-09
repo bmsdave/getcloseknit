@@ -33,6 +33,10 @@ class FakeConnection:
         self.calls.append((marker, params))
         if marker.startswith(("-- evidence:school-card", "-- evidence:school-badge")):
             return []  # topBadge inputs (api/tests/test_school_card.py covers them)
+        if marker == "-- evidence:standing-inspections":
+            return [{"urn": "101234", "standing_framework": "pre-2015", "standing_overall": 2,
+                     "standing_date": "2012-02-29", "latest_date": "2023-01-25",
+                     "latest_outcome": "School remains Good"}]
         if "active-release" in marker or "readiness" in marker or "active_product_release" in sql:
             return [{"release_id": "rel-test", "previous_release_id": None, "validation_status": "passed",
                      "assets": ["tiles/property_tile"]}]
@@ -64,6 +68,16 @@ class SchoolReaderTests(unittest.TestCase):
         self.assertEqual(len(payload["schools"]), 1)
         self.assertIn(("-- evidence:area-schools",
                        ("uk:lsoa:E01001275", schools.NEAR_RADIUS_METRES, schools.NEAR_LIMIT)), connection.calls)
+
+    def test_area_schools_give_each_grade_its_dates_and_the_publishers_pages(self):
+        """r5 listing-check: get's schools section read "Ofsted Good (2012)" with no date of the newer visit and no
+        page to check it on."""
+        school = self.reader(FakeConnection()).area_schools("uk:lsoa:E01001275")["schools"][0]
+        standing = school["standingInspection"]
+        self.assertEqual((standing["grade"], standing["inspectionDate"], standing["latestVisitDate"]),
+                         ("Good", "2012-02-29", "2023-01-25"))
+        self.assertEqual(school["verifyUrl"], "https://reports.ofsted.gov.uk/provider/ELS/101234")
+        self.assertEqual(school["resultsUrl"], "https://www.compare-school-performance.service.gov.uk/school/101234")
 
     def test_malformed_and_unknown_inputs(self):
         with self.assertRaises(evidence.MalformedQuery):
@@ -351,6 +365,67 @@ class NoisePayloadTests(unittest.TestCase):
         payload = schools.noise_payload("uk:lsoa:E01001275", "rel", None, None, None)
         self.assertFalse(payload["available"])
         self.assertIsNone(payload["any55Share"])
+
+
+class StandingInspectionTests(unittest.TestCase):
+    """Round 3 m16: Greenleaf (URN 103054) read "Good" with no date; that grade is from July 2022."""
+
+    ROWS = [
+        {"urn": "103054", "standing_framework": "eif-2019", "standing_overall": 2, "standing_date": "2022-07-13"},
+        {"urn": "100001", "standing_framework": "report-card-2025", "standing_overall": None,
+         "standing_date": "2026-03-04"},
+        {"urn": "100002", "standing_framework": "eif-2019", "standing_overall": 1, "standing_date": "2024-05-01"},
+    ]
+
+    class Connection:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def execute(self, sql, params=()):
+            assert sql.startswith("-- evidence:standing-inspections"), sql
+            return [row for row in self.rows if row["urn"] in params[0]]
+
+    def test_report_card_has_no_overall_grade(self):
+        from datetime import date
+        out = schools.standing_inspections(self.Connection(self.ROWS), ["103054", "100001", "100002"],
+                                           today=date(2026, 10, 30))
+        self.assertEqual(out["100001"], {
+            "grade": None, "framework": "report-card", "year": "2026", "inspectionDate": "2026-03-04",
+            "verifyUrl": "https://reports.ofsted.gov.uk/provider/ELS/100001", "note": schools.NO_OVERALL_GRADE})
+        self.assertEqual(schools.NO_OVERALL_GRADE, "no overall grade (report card)")
+        # A grade over three years old says to check the newest report; a newer one says nothing.
+        self.assertEqual((out["103054"]["grade"], out["103054"]["inspectionDate"], out["103054"]["note"]),
+                         ("Good", "2022-07-13", schools.OLD_GRADE_NOTE))
+        self.assertIn("check the newest report", schools.OLD_GRADE_NOTE)
+        self.assertEqual(out["103054"]["verifyUrl"], "https://reports.ofsted.gov.uk/provider/ELS/103054")
+        self.assertEqual((out["100002"]["grade"], out["100002"]["note"]), ("Outstanding", None))
+        # The school's own observations (no inspection row) give a report card no overall grade either.
+        derived = schools.standing_from_observations(ROW["attributes"]["observations"])
+        self.assertEqual((derived["grade"], derived["framework"], derived["note"]),
+                         (None, "report-card", schools.NO_OVERALL_GRADE))
+
+    def test_a_later_ungraded_visit_comes_with_its_date(self):
+        """r5 listing-check: The Winns read "Good (2012)" and Belham "Good 2018"; Ofsted's newest inspections are
+        25 Jan 2023 and 11 Jun 2024, ungraded visits that kept the grade."""
+        from datetime import date
+        rows = [{"urn": "103061", "standing_framework": "pre-2015", "standing_overall": 2,
+                 "standing_date": "2012-02-29", "latest_date": "2023-01-25", "latest_outcome": "School remains Good"},
+                {"urn": "142090", "standing_framework": "cif-2015", "standing_overall": 2,
+                 "standing_date": "2018-07-17", "latest_date": "2024-06-11", "latest_outcome": "School remains Good"}]
+        out = schools.standing_inspections(self.Connection(rows), ["103061", "142090"], today=date(2026, 10, 31))
+        winns, belham = out["103061"], out["142090"]
+        self.assertEqual((winns["grade"], winns["inspectionDate"], winns["latestVisitDate"], winns["latestVisitOutcome"]),
+                         ("Good", "2012-02-29", "2023-01-25", "School remains Good"))
+        self.assertEqual(winns["note"], schools.OLD_GRADE_NOTE)  # its newest visit is over three years old too
+        self.assertEqual((belham["latestVisitDate"], belham["note"]), ("2024-06-11", None))
+        # A school with no later visit carries no latestVisit keys.
+        plain = schools.standing_inspections(self.Connection(self.ROWS), ["100002"], today=date(2026, 10, 31))
+        self.assertNotIn("latestVisitDate", plain["100002"])
+
+    def test_the_standing_query_reads_the_newest_visit_after_the_grade(self):
+        sql = schools.STANDING_INSPECTIONS_SQL
+        self.assertIn("latest_date", sql)
+        self.assertIn("start_date > standing.standing_date::date", sql)
 
 
 if __name__ == "__main__":

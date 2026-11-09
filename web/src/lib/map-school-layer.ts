@@ -1,7 +1,7 @@
 import type { ExpressionSpecification, GeoJSONSourceSpecification, SymbolLayerSpecification } from "maplibre-gl";
 
 import type { SavedItemInput } from "./saved-items";
-import { formatDistance, schoolPath, straightLineKm } from "./school-card";
+import { formatDistance, independentSchoolHref, schoolPath, straightLineKm } from "./school-card";
 import {
   OFSTED_LABEL, SCHOOL_CAP_PX, SCHOOL_FOLD_PREFIX, STAGE_LABEL, rankTier, schoolIconCode,
   type OfstedMark, type RankTier, type SchoolIcon, type SchoolKind, type SchoolStage,
@@ -65,7 +65,6 @@ export const SCHOOL_FOLD_MAX_ZOOM = 16;
 /** A school without the chosen measure (option 4): faded, never dropped. */
 export const SCHOOL_FADED_OPACITY = 0.45;
 
-const GIAS_DETAILS = "https://get-information-schools.service.gov.uk/Establishments/Establishment/Details/";
 
 function stageOf(point: Pick<SchoolPoint, "stage" | "phase">): SchoolStage {
   return point.stage ?? (point.phase === "primary" ? "primary" : "secondary");
@@ -290,7 +289,7 @@ export function schoolPopupView(point: SchoolPoint): SchoolPopupView {
     : independent && point.aLevelRank
       ? `#${point.aLevelRank.rank.toLocaleString("en-GB")} of ${point.aLevelRank.pool.toLocaleString("en-GB")} ${point.rankScope?.name ?? "London"} sixth forms`
       : null;
-  return { urn: point.urn, name: point.name, href: independent ? `${GIAS_DETAILS}${point.urn}` : schoolPath(point.urn),
+  return { urn: point.urn, name: point.name, href: independent ? independentSchoolHref(point.urn) : schoolPath(point.urn),
     external: independent, ofsted, tags: schoolTags(point), position };
 }
 

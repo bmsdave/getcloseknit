@@ -78,7 +78,8 @@ class ResponseTests(unittest.TestCase):
 
     def test_a_body_without_renamed_names_skips_the_walk(self):
         # The England match pack (~2 million values) has no renamed name: rendering it skipped a 0.2 s walk.
-        self.assertTrue(all(name.startswith(("region", "country")) for name in DEPRECATED), "the fast path's test")
+        self.assertTrue(all(any(f'"{name}'.encode().startswith(prefix) for prefix in contract_aliases.ALIAS_PREFIXES)
+                            for name in DEPRECATED), "the fast path's test")
         pack = {"values": [{"geographyId": "uk:lsoa:E01000001", "name": "a region near country", "score": 80}]}
         with mock.patch.object(contract_aliases, "has_aliases", wraps=contract_aliases.has_aliases) as walk:
             response = contract_aliases.AliasedJSONResponse(pack)
@@ -91,6 +92,15 @@ class ResponseTests(unittest.TestCase):
         both = contract_aliases.AliasedJSONResponse({"regionRank": 1, "londonRank": 1})
         self.assertEqual(json.loads(both.body), {"regionRank": 1, "londonRank": 1})
         self.assertNotIn("deprecation", both.headers)
+
+
+
+class RentAliasTests(unittest.TestCase):
+    def test_the_rent_average_keeps_its_old_median_name_for_one_release(self):
+        self.assertEqual(contract_aliases.with_aliases({"averageMonthlyRent": 2100}),
+                         {"averageMonthlyRent": 2100, "medianMonthlyRent": 2100})
+        response = contract_aliases.AliasedJSONResponse([{"averageMonthlyRent": 2100}])
+        self.assertIn(b'"medianMonthlyRent":2100', response.body)
 
 
 if __name__ == "__main__":

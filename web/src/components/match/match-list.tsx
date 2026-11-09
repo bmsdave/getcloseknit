@@ -18,6 +18,7 @@ import {
 } from "@/lib/match-search";
 import { budgetMoney, cutText, itemChip, itemName, softenedWords, weightText } from "@/lib/match-words";
 import { budgetFromTools } from "@/lib/budget-source";
+import { asksForFlights, destinationQuery, destinationText, flightCriterion, type FlightDestination } from "@/lib/flights";
 import { placeKindOptions, type PlaceKindOption } from "@/lib/place-kinds";
 import { eraseLocalProfile } from "@/lib/profile-state";
 import { rangeDomain, rangeLayer, rangeLayerMenu } from "@/lib/range-layers";
@@ -27,6 +28,7 @@ import { zoneUsage } from "@/lib/usage-layers";
 
 import { BudgetFields, BudgetInput, CriterionCard, ZoneAdd } from "./match-card";
 import type { FindLike } from "./use-find-like";
+import { useFlightOptions } from "./use-flight-options";
 import { usePlaceOptions } from "./use-place-options";
 import { loadRangeLayer, type RangeLayerData } from "./use-range-values";
 
@@ -122,7 +124,7 @@ export function MatchList(props: MatchListProps) {
     showMapToast("Removed", { kind: "match-remove", action: { label: "Undo", onClick: () => onChange(rowsReducer({ profile: next.profile, open: null }, { type: "restore", profile: before }).profile) } });
   };
   return (
-    <section ref={root} className="match-list" data-testid="match-list" aria-label="Your search">
+    <section ref={root} className="match-list" data-control="match.criteria" data-testid="match-list" aria-label="Your search" tabIndex={-1}>
       <MatchPeek items={items} left={left} hint={hint} counts={counts} onSoften={soften} />
       {props.like?.open && props.like.summary && (
         <div className="match-like" data-testid="find-like-summary">
@@ -430,13 +432,23 @@ function TravelTo({ profile, onChange, placing, onPlacing }: {
   profile: PreferenceProfile; onChange: (profile: PreferenceProfile) => void; placing: boolean; onPlacing?: (placing: boolean) => void;
 }) {
   const places = searchCriteria(profile).filter((item) => item.kind === "place");
-  const travel = places.filter((item) => item.kind === "place" && (item.target.kind === "point" || item.target.kind === "any-of"));
+  const travel = places.filter((item) => item.kind === "place" && (item.target.kind === "point" || item.target.kind === "any-of" || item.target.kind === "flight"));
   const [query, setQuery] = useState("");
   const [typing, setTyping] = useState(false);
-  const options = usePlaceOptions(query);
+  // "Flights to…" (board "Flights · direct"): the box then looks for destinations with a direct flight from England.
+  const [flying, setFlying] = useState(false);
+  const flights = useFlightOptions(destinationQuery(query), flying);
+  const options = usePlaceOptions(flying ? "" : query);
   // "gym", "park", "M&S": the nearest of a kind first ("Gym · ≤ 10 min walk"), then stations and addresses (CUJ-13).
-  const kinds = useMemo(() => placeKindOptions(query), [query]);
+  const kinds = useMemo(() => (flying ? [] : placeKindOptions(query)), [query, flying]);
   const full = places.length >= MAX_PLACES;
+  const addFlight = (destination: FlightDestination) => {
+    onChange(addCriterion(profile, flightCriterion(destination, profile.places ?? [])));
+    track("match_edit", { action: "add", criterion: "place", criteria: searchCriteria(profile).length + 1 });
+    setQuery("");
+    setTyping(false);
+    setFlying(false);
+  };
   const addKind = (option: PlaceKindOption) => {
     onChange(addCriterion(profile, option.criterion));
     track("match_edit", { action: "add", criterion: "place", criteria: searchCriteria(profile).length + 1 });
@@ -460,9 +472,32 @@ function TravelTo({ profile, onChange, placing, onPlacing }: {
       {typing || !travel.length ? (
         <div className="travel-search">
           <input className="knit-field" value={query} onChange={(event) => setQuery(event.target.value)} disabled={full}
-            placeholder={full ? `Up to ${MAX_PLACES} places` : "+ Work, school, gym…"} aria-label="Travel to: a station or address" data-testid="travel-to" />
-          {(kinds.length > 0 || options.length > 0) && (
+            placeholder={full ? `Up to ${MAX_PLACES} places` : flying ? "Flights to: city or airport" : "+ Work, school, gym…"}
+            aria-label={flying ? "Flights to: a city or airport" : "Travel to: a station or address"} data-testid="travel-to" />
+          {flying && (
+            <>
+              {flights.length > 0 && (
+                <ul className="zone-options" data-testid="flight-options">
+                  {flights.map((destination) => {
+                    const words = destinationText(destination);
+                    return (
+                      <li key={destination.iata}>
+                        <button type="button" className="flight-option" onClick={() => addFlight(destination)}>
+                          <span>{words.text}</span><small>{words.sub}</small>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <p className="match-hint">Only places with a direct UK route.</p>
+            </>
+          )}
+          {!flying && (kinds.length > 0 || options.length > 0 || asksForFlights(query)) && (
             <ul className="zone-options" data-testid="travel-options">
+              {asksForFlights(query) && (
+                <li><button type="button" data-testid="travel-flights" onClick={() => { setFlying(true); setQuery(destinationQuery(query)); }}>Flights to…</button></li>
+              )}
               {kinds.map((option) => (
                 <li key={option.key}><button type="button" data-testid="travel-kind" onClick={() => addKind(option)}>{option.text}</button></li>
               ))}
@@ -476,6 +511,10 @@ function TravelTo({ profile, onChange, placing, onPlacing }: {
               {placing ? "Tap the map to pin it · Cancel" : "Or pin it on the map"}
             </button>
           )}
+          <button type="button" className="link-button" aria-pressed={flying} disabled={full} data-testid="travel-flights-toggle"
+            onClick={() => { setFlying(!flying); setQuery(""); }}>
+            {flying ? "Back to places" : "Flights to…"}
+          </button>
         </div>
       ) : (
         <button type="button" className="match-add" onClick={() => setTyping(true)} disabled={full} data-testid="travel-another">+ Another place</button>
@@ -610,7 +649,7 @@ export function MatchFoot({ profile, onChange, onShare, empty, extras = true }: 
     <div className="match-foot" data-testid="match-foot">
       <div className="match-foot__actions">
         {!empty && (
-          <button type="button" className="match-foot__button" aria-label="Share search" onClick={onShare} data-testid="share-search">
+          <button type="button" className="match-foot__button" aria-label="Share search" onClick={onShare} data-control="match.share" data-testid="share-search">
             <KnitIcon name="arrow-out" colour="currentColor" className="knit-glyph" style={{ width: 16, height: 16 }} /> Share search
           </button>
         )}

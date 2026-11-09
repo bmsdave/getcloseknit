@@ -12,8 +12,14 @@ services:
       CLOSE_KNIT_ACCESS_USER: ${CLOSE_KNIT_ACCESS_USER:-}
       CLOSE_KNIT_ACCESS_HASH: ${CLOSE_KNIT_ACCESS_HASH:-}
       CLOSE_KNIT_INVITE_TOKEN: ${CLOSE_KNIT_INVITE_TOKEN:-}
+      # crawler-refusals.caddy: unset keeps AI training, refused search and SEO data crawlers out of a public site,
+      # as the web does.
+      CLOSE_KNIT_AI_TRAINING_CRAWL: ${CLOSE_KNIT_AI_TRAINING_CRAWL:-}
+      CLOSE_KNIT_REFUSED_SEARCH_CRAWL: ${CLOSE_KNIT_REFUSED_SEARCH_CRAWL:-}
+      CLOSE_KNIT_SEO_CRAWL: ${CLOSE_KNIT_SEO_CRAWL:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./crawler-refusals.caddy:/etc/caddy/crawler-refusals.caddy:ro
       - ./access-public.caddy:/etc/caddy/access-public.caddy:ro
       - ./access-private.caddy:/etc/caddy/access-private.caddy:ro
       - close-knit-caddy-data:/data
@@ -28,6 +34,10 @@ services:
       # The map's area tiles: static archives deploy/tools/area_pmtiles.py builds (ship.sh), served at /tiles/.
       - /srv/close-knit-tiles:/srv/tiles:ro
     ports: ["80:80", "443:443", "443:443/udp"]
+    # edge gives Caddy an IPv6 address, so Docker forwards IPv6 visitors to it with their own address; on the IPv4-only
+    # default network docker-proxy relayed them all from the network's gateway (172.18.0.1), one client to every
+    # limit and ban (checked on the host: 172.19.0.1 without edge, the visitor's address with it).
+    networks: [default, edge]
     depends_on:
       web:
         condition: service_healthy
@@ -35,7 +45,27 @@ services:
         condition: service_healthy
       mcp:
         condition: service_healthy
+      edge-cache:
+        condition: service_started
     logging:  # same as x-logging in docker-compose.yml (anchors do not cross files): <= 30 days in practice
+      driver: json-file
+      options: {max-size: "1m", max-file: "3"}
+    restart: unless-stopped
+
+  # The page cache between Caddy and the web app (edge-cache/nginx.conf, docs/edge-cache.md).
+  edge-cache:
+    image: nginx:1.28-alpine
+    # Loopback only, for tools/warm-cache.py: it sends the team key, which Caddy's access log would keep.
+    ports: ["127.0.0.1:4181:4181"]
+    volumes:
+      - ./edge-cache/nginx.conf:/etc/nginx/nginx.conf:ro
+      # The folder, not single files: tools/edge_versions.py replaces its maps by renaming.
+      - ./edge-cache:/etc/nginx/edge-cache:ro
+      - close-knit-edge-cache:/var/cache/nginx
+    depends_on:
+      web:
+        condition: service_healthy
+    logging:
       driver: json-file
       options: {max-size: "1m", max-file: "3"}
     restart: unless-stopped
@@ -57,6 +87,10 @@ services:
       CLOSE_KNIT_PUBLIC_URL: ${CLOSE_KNIT_PUBLIC_URL:?set CLOSE_KNIT_PUBLIC_URL (https://…) in deploy/.env}
       # Invite links (api/area_api/invites.py) set this as the access cookie.
       CLOSE_KNIT_INVITE_TOKEN: ${CLOSE_KNIT_INVITE_TOKEN:-}
+    # The crawler trap's bans on the host's own tmpfs (/run: memory only, gone on a reboot), so they outlive a
+    # redeploy: the named tmpfs volume in docker-compose.yml is dropped whenever no container holds it, as when
+    # ship.sh recreates api and mcp. bootstrap-host.sh makes the directory (tmpfiles.d); preflight.sh checks it.
+    volumes: !override ["/run/close-knit-bans:/run/close-knit-bans"]
     restart: unless-stopped
 
   # The MCP endpoint's process (docker-compose.yml mcp): the api's production settings.
@@ -68,6 +102,8 @@ services:
       CLOSE_KNIT_PUBLIC_URL: ${CLOSE_KNIT_PUBLIC_URL:?set CLOSE_KNIT_PUBLIC_URL (https://…) in deploy/.env}
       # Invite links (api/area_api/invites.py) set this as the access cookie.
       CLOSE_KNIT_INVITE_TOKEN: ${CLOSE_KNIT_INVITE_TOKEN:-}
+    # The api's ban directory (above).
+    volumes: !override ["/run/close-knit-bans:/run/close-knit-bans"]
     restart: unless-stopped
 
   # Internal analytics UI (docs/product-analytics.md): only with COMPOSE_PROFILES=analytics,
@@ -84,7 +120,14 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${CLOSE_KNIT_GRAFANA_ADMIN_PASSWORD:-}
       CLOSE_KNIT_GRAFANA_DB_PASSWORD: ${CLOSE_KNIT_GRAFANA_DB_PASSWORD:-}
-      GF_SERVER_ROOT_URL: http://localhost:3300/
+      # A private site on this host may proxy Grafana under its own path and login (deploy/.env, empty here):
+      # Grafana then serves that path, and its auth proxy trusts only the secret header name that proxy sets.
+      GF_SERVER_ROOT_URL: ${CLOSE_KNIT_GRAFANA_ROOT_URL:-http://localhost:3300/}
+      GF_SERVER_SERVE_FROM_SUB_PATH: ${CLOSE_KNIT_GRAFANA_SUB_PATH:-false}
+      GF_AUTH_PROXY_ENABLED: ${CLOSE_KNIT_GRAFANA_PROXY_AUTH:-false}
+      GF_AUTH_PROXY_HEADER_NAME: ${CLOSE_KNIT_GRAFANA_PROXY_HEADER:-X-WEBAUTH-USER}
+      GF_AUTH_PROXY_HEADER_PROPERTY: username
+      GF_AUTH_PROXY_AUTO_SIGN_UP: "true"
       GF_SECURITY_COOKIE_SAMESITE: strict
       GF_SECURITY_DISABLE_GRAVATAR: "true"
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -113,7 +156,16 @@ services:
       options: {max-size: "1m", max-file: "3"}
     restart: unless-stopped
 
+networks:
+  # Caddy's IPv6 network (caddy.networks above). A fixed unique-local /64; the host's own IPv6 stays the public door.
+  edge:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: fd00:ce:6b::/64
+
 volumes:
+  close-knit-edge-cache:
   close-knit-caddy-data:
   close-knit-caddy-config:
   close-knit-grafana:

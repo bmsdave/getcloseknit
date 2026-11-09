@@ -127,3 +127,15 @@ test("personalized match responses are excluded from shared caches", async ({ pa
   const headers = (await responsePromise).headers();
   expect(headers["cache-control"] ?? "").toContain("no-store");
 });
+
+test("the privacy page says what live journey checks send to TfL", async ({ page }) => {
+  await page.goto("/privacy");
+  const line = page.getByTestId("privacy-live-tfl");
+  await expect(line).toContainText("only the public centre point of an area and the station you travel to");
+  await expect(line).toContainText("never your address or pin");
+  await expect(line).toContainText("cached for 7 days");
+  // Right after the home-postcode paragraph, with the other calls our server makes for you.
+  const next = await page.getByTestId("privacy-home-postcode")
+    .evaluate((element) => element.nextElementSibling?.getAttribute("data-testid"));
+  expect(next).toBe("privacy-live-tfl");
+});

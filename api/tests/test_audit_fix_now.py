@@ -91,7 +91,7 @@ class FixNowTests(unittest.TestCase):
         out = tools.call_tool("list_custom_presets", self.context, {})
         for preset in out["value"]:
             self.assertEqual(urlsplit(preset["mapUrl"]).query, f"layer=custom:{preset['id']}")
-        description = tools.TOOLS["list_custom_presets"].description
+        description = tools.ORIGINAL["list_custom_presets"].description
         self.assertNotIn("slug", description)
         self.assertIn("mapUrl", description)
 

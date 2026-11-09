@@ -98,6 +98,7 @@ export const THREAD_ICONS: Record<string, string> = {
   dot: "M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
   // The map's round controls (map-layers.tsx): My match, Show, my location and zoom.
   sparkle: "M11 3.5l1.7 5 5 1.7-5 1.7-1.7 5-1.7-5-5-1.7 5-1.7Z M18.5 15l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7Z",
+  wand: "M5 20 15 10 M16.5 3.5v3 M16.5 11.5v3 M11 9h3 M19 9h2.5",
   pin: "M12 20.5s-6.5-5.8-6.5-11a6.5 6.5 0 0 1 13 0c0 5.2-6.5 11-6.5 11Z M9.8 9.5a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0",
   locate: "M5.5 12a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0 M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M12 2.5v3 M12 18.5v3 M2.5 12h3 M18.5 12h3",
   plus: "M12 5v14 M5 12h14",

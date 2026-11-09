@@ -18,7 +18,7 @@ Googlebot (curl and Python scripts; no browser). Google had indexed no pages yet
 | 8 | **Canonical missing.** | /about, /bot, /feedback, /privacy/legitimate-interests. | Yes. |
 | 9 | **Structured data gaps.** | No BreadcrumbList on any page; LADs typed Place; the postcode JSON-LD of W5 1AA published `geo` 0,0. | Yes: BreadcrumbList that mirrors the visible crumbs (area, borough, places, pack, postcode, home, school, rankings, schools); LAD typed AdministrativeArea; no point outside the UK. |
 | 10 | **Crawl traps.** | Every area page links 7–17 map states (`/?selected=…&layer=…&release=…`), all canonical to `/`; school pages link 6 `/go/` click-outs each. | Yes: robots.txt `Disallow: /?` and `Disallow: /go/` (public site only). |
-| 11 | **Home page has 4 crawlable links** (/, /agents, /privacy, /terms) in its server HTML. Areas are reachable only through the sitemap. A LAD page links 10 of its 35 MSOAs. | Depth from home: unreachable without the sitemap. | No: visible. Board item B4. |
+| 11 | **Home page has 4 crawlable links** (/, /agents, /privacy, /terms) in its server HTML. Areas are reachable only through the sitemap. A LAD page links 10 of its 35 MSOAs. | Depth from home: unreachable without the sitemap. | Yes: Browse areas under the map (every region, every London borough, the London areas with the most sales) and every area of a borough as a link (`components/browse-areas.tsx`, `borough-page-client.tsx`). |
 | 12 | **Slow or heavy pages.** | Home page: 0.48 s to first byte. LAD: 0.48 s. MSOA: 1.09 s. LSOA: 0.94 s. Postcode: 0.72 s. Home page (`/property/…`): 3.5 s to first byte, 6 s total, 881 KB of HTML. HTML size: /about 1.6 MB, /guide/crime 1.4 MB, /agents 1.4 MB. Main text is in the server HTML on every page type (600–5,000 words). | No: performance work, not in scope. |
 
 Checked and fine: robots.txt allows `/` and keeps out `/api/` and `/mcp`. Each sitemap is under 50,000 URLs (largest:
@@ -43,6 +43,7 @@ pages matches Q&A that is visible on the page. hreflang is not needed.
 | School | `/school/{urn}` | index if any result or inspection, else noindex, follow | Thin otherwise. |
 | Schools hub and council lists | `/schools`, `/schools?borough=lambeth` | index | Self-canonical per council. |
 | Rankings | `/rankings`, `/rankings/{slug}` | index | "best areas" queries. |
+| Area vs area | `/compare/hackney-vs-islington` | index if both sides have every row, else noindex, follow | Neighbouring councils of one region only (migration 138, 657 pairs in England, 81 in London); names A–Z, the other order 301s; only indexable pairs in `/compare/sitemap.xml`. |
 | Guide, glossary, tools | `/guide/…`, `/tools/…` | index | Explainers and calculators. |
 | Agents, changelog, about, legal | `/agents/…`, `/changelog/…`, `/about`, `/privacy`, `/terms` | index | Brand and trust pages. |
 | Brief, compare, save listing, civic | `/brief`, `/compare`, `/save-listing`, `/civic` | noindex, follow | Personal or empty without input. |
@@ -64,10 +65,10 @@ Titles shown as rendered (the site name follows only when it fits in 60 characte
 | "flood risk <postcode>" | Postcode (Living here: rivers and sea, surface water) | as above | "flood risk" in the meta | No flood wording in the title (it would crowd "house prices"); the figure sits mid-page. Board B6. |
 | "schools near <area>", "schools in Lambeth" | Council list, school, LAD | "Schools in Lambeth · Close Knit"; not in the sitemap | "Schools in Lambeth: Ofsted and results · Close Knit"; 153 lists in the sitemap | No "schools near <neighbourhood>" page: LSOA pages list nearby schools in a section. |
 | "<school name> ofsted", "<school> results" | School | "The Aldgate School – Ofsted Outstanding (2024) · KS2 results 2024/25 · Close Knit" (81) | "The Aldgate School – Ofsted Outstanding · KS2 results" (years drop first when long) | Fine. |
-| "best areas to live in London for families" | Rankings | "London area rankings · Close Knit" | "London area rankings: best areas to live · Close Knit" | No "for families" ranking: "most places for families" counts places, not a family score. Board B3. |
-| "cheapest areas in London with good transport" | Rankings | single-lens rankings | unchanged | No combined ranking; My match does it but is not a page. Board B3. |
+| "best areas to live in London for families" | Rankings | "London area rankings · Close Knit" | "London area rankings: best areas to live · Close Knit" | Built (B3): `/rankings/best-areas-for-families`, schools, crime and nature by My match, one per borough. |
+| "cheapest areas in London with good transport" | Rankings | single-lens rankings | "Cheap areas in London with good transport" | Built (B3): `/rankings/cheap-areas-with-good-transport`, price per m² and station walk, one per borough. |
 | "London boroughs compared", "best London borough" | London | "London boroughs side by side: prices, crime, schools · Close Knit" (65) / H1 "London" | "London boroughs compared: house prices, crime, schools" | Fine. |
-| "<area> vs <area>" | Compare (noindex) | "Compare · Close Knit" | unchanged (noindex, follow) | No indexable pair pages. Board B7. |
+| "<area> vs <area>" | Compare (noindex) | "Compare · Close Knit" | unchanged (noindex, follow) | Built (B7): `/compare/{a}-vs-{b}` for neighbouring councils; indexable when both sides have every row. |
 | brand, "London house prices map" | Home | "Close Knit: what homes really sold for, and which areas fit your budget" (71) | "Close Knit: what homes sold for, areas that fit your budget" (59) | H1 is the value line; fine for a brand page. |
 
 ## Proposals that change what people see (need a design board first)
@@ -83,9 +84,12 @@ Titles shown as rendered (the site name follows only when it fits in 60 characte
 ## What needs the owner
 
 - Search Console is verified with the HTML file (`web/public/google0d3186c4ed53a1ab.html`). Keep it, or move it to a
-  meta token through an env var such as `CLOSE_KNIT_GOOGLE_SITE_VERIFICATION`. Bing Webmaster still needs setting up
-  (it can import from Search Console).
+  meta token through an env var such as `CLOSE_KNIT_GOOGLE_SITE_VERIFICATION`. Bing Webmaster is set up: the sitemap index
+  was imported from Search Console on 2026-10-28.
 - Resubmit `sitemap-index.xml` after this ship. The earlier "Couldn't fetch" fits finding 1.
-- Crawler ranges change. Refresh `api/area_api/crawler_ranges.py` from Google's and Bing's JSON every few months.
+- AI training crawlers (GPTBot, ClaudeBot, CCBot…) read only the home page, About, Guide, Changelog and llms.txt on the public site (flag
+  `CLOSE_KNIT_AI_TRAINING_CRAWL`, owner decision 2026-10-30); search and assistant bots stay in.
+- Crawler ranges change. Refresh `api/area_api/crawler_ranges.py` every few months from Google's, Bing's, OpenAI's
+  (searchbot, chatgpt-user, minus gptbot) and Perplexity's JSON; the module docstring lists the URLs.
 - Decide whether to fix the heavy HTML (/about 1.6 MB, a home page 881 KB and 3.5 s to first byte) before Google
   starts crawling homes at scale.

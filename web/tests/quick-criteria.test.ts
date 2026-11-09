@@ -61,6 +61,10 @@ test("school rules may rank by Progress 8 (secondaries only) and links keep it",
   const profile = { ...DEFAULT_PROFILE, places: [progress8] };
   assert.deepEqual(decodeSharedProfile(encodeSharedProfile(profile))?.places, [progress8]);
   assert.ok(PLACE_PRESETS.some((preset) => preset.target.kind === "school" && preset.target.rankBy === "progress8"));
+  const noGrammars: PlacePreference = { ...base, target: { kind: "school", phase: "secondary", top: 10, selective: false, gender: "mixed" } };
+  assertPlaces([noGrammars]);
+  assert.throws(() => assertPlaces([{ ...base, target: { kind: "school", phase: "secondary", top: 10, gender: "other" as never } }]), /school rule/);
+  assert.deepEqual(decodeSharedProfile(encodeSharedProfile({ ...DEFAULT_PROFILE, places: [noGrammars] }))?.places, [noGrammars]);
   assert.ok(PLACE_PRESETS.some((preset) => preset.target.kind === "category" && preset.target.category === "step_free_station"));
 });
 

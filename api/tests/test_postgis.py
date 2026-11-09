@@ -360,7 +360,9 @@ class AreaOverviewTests(PostgisTestCase):
         pack = self.reader.get_area_pack(CAMDEN_001A)
 
         self.assertEqual(pack["market"]["resale"], {"medianPricePerSquareMetre": 9500, "sampleSize": 60})
-        self.assertEqual((pack["crime"]["value"], pack["crime"]["offences"], pack["crime"]["asbOffences"]), (60.0, 18, 5))
+        # offences and topTypes leave out the 5 anti-social behaviour incidents, as the rate does (round 4).
+        self.assertEqual((pack["crime"]["value"], pack["crime"]["offences"], pack["crime"]["asbOffences"]), (60.0, 13, 5))
+        self.assertNotIn("anti-social-behaviour", [row["category"] for row in pack["crime"]["topTypes"]])
         self.assertTrue(pack["noise"]["available"])
         nearest = pack["schools"]["nearest"]
         self.assertEqual([school["urn"] for school in nearest], ["900001", "900002"])
@@ -392,6 +394,17 @@ class AreaOverviewTests(PostgisTestCase):
         self.assertEqual(profile["schools"], {"primary": 1, "secondary": 1, "radiusMetres": 1000})
         self.assertEqual(profile["noise"], {"available": True, "any55Share": 30.0})
         self.assertEqual({m["metricId"]: m["value"] for m in profile["metrics"]}, {PRICE: 9000.0, "crime": 60.0})
+
+
+class TopSchoolPointTests(PostgisTestCase):
+    def test_the_nearest_top_school_reads_its_kind_from_the_map_points(self):
+        ranked = lambda *_: [("900001", 90.0, None), ("900002", 80.0, None)]  # noqa: E731
+        personal_places = repository.personal_places
+        personal_places.clear_cache()
+        self.addCleanup(personal_places.clear_cache)
+        with mock.patch.object(personal_places, "_ranked_schools", ranked), self.reader._connect() as connection:
+            school = repository.nearest_top_schools(connection, [CAMDEN_001A], "primary", 5)[CAMDEN_001A]
+        self.assertEqual((school["urn"], school["selective"], school["gender"]), ("900001", False, "mixed"))
 
 
 class HomesNearTests(PostgisTestCase):

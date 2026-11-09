@@ -55,7 +55,7 @@ async function proxyTile(
  */
 export function proxyVectorTile(
   request: NextRequest,
-  layer: "properties" | "sales" | "places" | "cycle-lanes" | "collisions" | "street-trees" | "green-streets",
+  layer: "properties" | "sales" | "places" | "cycle-lanes" | "collisions" | "street-trees" | "green-streets" | "planning-controls",
   segments: { z: string; x: string; y: string },
 ): Promise<Response> {
   return proxyTile(request, layer, segments, { extension: ".pbf", type: "application/vnd.mapbox-vector-tile", headers: TILE_HEADERS });

@@ -43,6 +43,11 @@ export interface MapSheetProps {
   data?: Record<string, string>;
   /** Asks a phone sheet to rest at a snap it allows (My match's "Top 10 ›" goes full); `at` makes a repeat count. */
   snapTo?: { snap: SheetSnap; at: number } | null;
+  /**
+   * Kept mounted but out of sight and out of reach while a sheet opened from inside it is up (My match's area
+   * view › Watch): its content keeps its state, and Escape goes to the sheet on top.
+   */
+  hidden?: boolean;
 }
 
 /** The handle's accessible name says where the sheet rests. */
@@ -67,6 +72,8 @@ export function MapSheet(props: MapSheetProps) {
   const title = useRef<HTMLHeadingElement>(null);
   const live = useRef(props.onClose);
   live.current = props.onClose;
+  const hidden = useRef(props.hidden);
+  hidden.current = props.hidden;
   const dismissable = !allowed.includes("collapsed");
   const { snapTo } = props;
   useEffect(() => {
@@ -90,7 +97,7 @@ export function MapSheet(props: MapSheetProps) {
   // Escape closes, unless a disclosure inside is open (it closes first).
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || hidden.current) return;
       if (sheet.current?.querySelector("[aria-expanded='true']:not([data-fold]):not(.map-sheet__grip)")) return;
       event.preventDefault();
       event.stopPropagation();
@@ -126,12 +133,14 @@ export function MapSheet(props: MapSheetProps) {
       data-testid={props.testId}
       data-sheet={props.id}
       data-snap={snap}
+      hidden={props.hidden}
+      inert={props.hidden}
       {...Object.fromEntries(Object.entries(props.data ?? {}).map(([key, value]) => [`data-${key}`, value]))}
     >
       <button
         type="button"
         className="map-sheet__grip"
-        data-testid="map-sheet-handle"
+        data-control="map.sheet-grip" data-control-value={props.id.split(":")[0]} data-testid="map-sheet-handle"
         aria-label={`Sheet size: ${SNAP_NAMES[snap]}`}
         onClick={() => {
           const next = snapAfterTap(snap);
@@ -153,7 +162,7 @@ export function MapSheet(props: MapSheetProps) {
           <h2 ref={title} className={props.lead ? "sr-only" : "map-sheet__title"} tabIndex={-1}>{props.title}</h2>
           {props.lead && <div className="map-sheet__lead">{props.lead}</div>}
           {props.headerExtra}
-          <button type="button" className="map-sheet__close" data-testid={props.closeTestId ?? (props.testId ? `${props.testId}-close` : undefined)}
+          <button type="button" className="map-sheet__close" data-control="map.sheet-close" data-control-value={props.id.split(":")[0]} data-testid={props.closeTestId ?? (props.testId ? `${props.testId}-close` : undefined)}
             aria-label={`Close ${props.title.toLowerCase()}`} onClick={() => live.current()}>
             <KnitIcon name="cross" colour="var(--icon-yarn, currentColor)" style={{ width: 16, height: 16 }} />
           </button>
@@ -168,9 +177,9 @@ export function MapSheet(props: MapSheetProps) {
  * The quiet "Default" text button for a sheet's header: muted and disabled while the sheet
  * already holds its defaults.
  */
-export function SheetDefaultButton({ isDefault, onReset, testId }: { isDefault: boolean; onReset: () => void; testId?: string }) {
+export function SheetDefaultButton({ isDefault, onReset, testId, control }: { isDefault: boolean; onReset: () => void; testId?: string; control?: string }) {
   return (
-    <button type="button" className="map-sheet__default" data-testid={testId} disabled={isDefault} onClick={onReset}>Default</button>
+    <button type="button" className="map-sheet__default" data-control={control} data-testid={testId} disabled={isDefault} onClick={onReset}>Default</button>
   );
 }
 

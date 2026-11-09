@@ -116,17 +116,17 @@ export function FirstVisitIntro({ england = false, onFind, onExample, onClose, o
         ))}
       </ol>
       <div className="first-visit-intro__actions">
-        <button type="button" className="first-visit-intro__find" data-testid="intro-find" onClick={() => { onDismiss(); onFind(); }}>
+        <button type="button" className="first-visit-intro__find" data-control="map.intro-find" data-testid="intro-find" onClick={() => { onDismiss(); onFind(); }}>
           Find my area
         </button>
-        <button type="button" className="first-visit-intro__example link-button" data-testid="intro-example"
+        <button type="button" className="first-visit-intro__example link-button" data-control="map.intro-example" data-testid="intro-example"
           onClick={() => {
             onDismiss();
             onExample();
           }}>
           Try an example
         </button>
-        <Link href="/agents" className="first-visit-intro__claude" data-testid="intro-claude">
+        <Link href="/agents" className="first-visit-intro__claude" data-control="map.intro-claude" data-testid="intro-claude">
           <span className="first-visit-intro__long">or ask Claude to find it for you →</span>
           <span className="first-visit-intro__short">Ask Claude →</span>
         </Link>
@@ -142,7 +142,7 @@ export function FirstVisitIntro({ england = false, onFind, onExample, onClose, o
 
 function CloseButton({ label, onDismiss, onClose }: { label: string; onDismiss: () => void; onClose: () => void }) {
   return (
-    <button type="button" className="first-visit-intro__close" data-testid="intro-dismiss" aria-label={label}
+    <button type="button" className="first-visit-intro__close" data-control="map.intro-dismiss" data-testid="intro-dismiss" aria-label={label}
       onClick={() => {
         onDismiss();
         onClose(); // the × goes away with the card: focus must not fall to the page

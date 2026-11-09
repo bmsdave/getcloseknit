@@ -96,7 +96,9 @@ class RoutedCarTests(unittest.TestCase):
         ride = commute.last_leg_minutes(commute.nearest_hub([connection.commute_hubs[0]], 51.5353, -0.1246)[1], "car")
         self.assertEqual(routed["uk:lsoa:E01000004"]["raw_value"], round(30 + ride, 1))
         self.assertEqual(routed["uk:lsoa:E01000004"]["quality"], "observed")
-        self.assertNotIn("uk:lsoa:E01000005", routed)  # no car minutes there: not a transit time in disguise
+        # No car minutes there: not a transit time in disguise, only the bound that can rule it out.
+        self.assertTrue(routed["uk:lsoa:E01000005"]["lowerBound"])
+        self.assertEqual(routed["uk:lsoa:E01000005"]["quality"], "fallback")
 
     def test_kinds_of_place_show_car_minutes_too(self):
         entry = commute._local_entry(CAR_OFFICE, 1600.0, "Tesco")

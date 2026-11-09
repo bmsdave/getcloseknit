@@ -103,9 +103,10 @@ class Progress8Tests(unittest.TestCase):
         updated = etl_schools.with_progress8(attributes, {"period": "202324", "value": 0.42, "cohort": 150, "year": "2023/24"})
         progress = [o for o in updated["observations"] if o["measure"] == "Progress 8"]
         self.assertEqual([(o["value"], o["academicYear"], o["cohortSize"]) for o in progress], [(0.42, "2023/24", 150)])
-        self.assertEqual(updated["missingObservations"], ["Other", "Progress 8 for 2024/25 (not published; 2023/24 shown)"])
+        self.assertEqual(updated["missingObservations"],
+                         ["Other", "Progress 8 for 2024/25 and 2025/26 (not published; 2023/24 shown)"])
         self.assertEqual(etl_schools.with_progress8(attributes, None)["missingObservations"][-1],
-                         "Progress 8 (not published for 2024/25)")
+                         "Progress 8 (not published for 2024/25 or 2025/26)")
 
 
 class MigrationTests(unittest.TestCase):

@@ -23,7 +23,10 @@ for (const path of ["/?selected=uk%3Amsoa%3AE02000002&period=2026-06"]) {
     // The fit writes the real position; until then the URL carries none.
     await expect.poll(() => new URL(page.url()).searchParams.get("lat"), { timeout: 30_000 }).not.toBeNull();
     const fitted = camera(page);
-    expect(fitted.zoom).toBeGreaterThan(11);
+    // A phone's sheet holds its loaded peek's height from the first paint (about 530 of Pixel 7's 915px), so the fit
+    // has about 315px above it and lands a little under the default z11; the centre checks below prove the fit (the
+    // default centre lies west of the area).
+    expect(fitted.zoom).toBeGreaterThan(testInfo.project.name === "mobile" ? 10.5 : 11);
     // The URL holds the map centre. On phones the fit pads for the bottom
     // sheet, so the area sits in the upper part and the centre may fall
     // below it (e2e/two-block-layout.spec.ts checks the padding itself).

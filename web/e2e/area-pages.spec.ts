@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "./fixtures";
 
 import { RANKING_TILES, rankingsByGroup } from "../src/lib/area-pages";
+import { MATCH_RANKINGS } from "../src/lib/match-rankings";
 import { openLink } from "./evidence";
 
 // Area guide pages (London → borough → MSOA) and London rankings: crawlable
@@ -11,8 +12,9 @@ import { openLink } from "./evidence";
 const DEMO_HIDDEN = ["secondary-report-card-exceptional", "most-primary-schools", "most-secondary-schools"];
 
 async function faqJsonLd(page: Page) {
-  const text = await page.locator('script[type="application/ld+json"]').first().textContent();
-  return JSON.parse(text ?? "{}") as { "@type": string; mainEntity: { name: string; acceptedAnswer: { text: string } }[] };
+  // The FAQ's own block: the page also carries BreadcrumbList and Place JSON-LD.
+  const texts = await page.locator('script[type="application/ld+json"]').allTextContents();
+  return (texts.map((text) => JSON.parse(text)).find((data) => data["@type"] === "FAQPage") ?? {}) as { "@type": string; mainEntity: { name: string; acceptedAnswer: { text: string } }[] };
 }
 
 async function noHorizontalScroll(page: Page) {
@@ -40,7 +42,7 @@ test("/area/england lists only the regions the data serves, each local authority
 
 test("the London page lists every borough, compares nothing with itself and answers the FAQ", async ({ page }) => {
   await page.goto("/area/london");
-  await expect(page).toHaveTitle(/London boroughs side by side: prices, crime, schools/);
+  await expect(page).toHaveTitle(/London boroughs compared: house prices, crime, schools/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("London");
   await expect(page.getByText("Demo data · not for decisions")).toBeVisible();
   const profile = page.getByTestId("area-profile");
@@ -141,7 +143,7 @@ test("a borough page has the area page's header, tiles, chips, its neighbourhood
 test("an MSOA page is the area page's frame: verdict, tags, 12 tiles and sections", async ({ page }) => {
   await page.goto("/area/msoa/E02000001");
   const full = page.getByTestId("area-full-page");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^St James's · SW1A/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^St James's, SW1A: house prices, crime and schools$/);
   await expect(page.getByRole("heading", { level: 1 })).not.toContainText("Westminster preview MSOA");
   await expect(full.getByTestId("area-official-name")).toContainText("(E02000001)");
   const crumbs = page.getByRole("navigation", { name: "Where this area sits" });
@@ -164,8 +166,8 @@ test("a neighbourhood's full page: friendly name only, one row of actions with a
   await page.goto("/area/lsoa/E01000001");
   const full = page.getByTestId("area-full-page");
   const title = page.getByRole("heading", { level: 1 });
-  await expect(title).toHaveText("St James's · SW1A");
-  await expect(page).toHaveTitle(/^St James's · SW1A/);
+  await expect(title).toHaveText("St James's, SW1A: house prices, crime and schools");
+  await expect(page).toHaveTitle(/^St James's, SW1A: house prices/);
   await expect(full.getByTestId("area-tile-price")).toContainText("£");
   // No code, no official name and no jargon above Sources.
   const glance = full.getByTestId("evidence-summary");
@@ -180,9 +182,9 @@ test("a neighbourhood's full page: friendly name only, one row of actions with a
   await expect(menu.getByTestId("find-like")).toHaveCount(0);
   await expect(full.getByTestId("area-home-page")).toHaveCount(0);
   await menu.locator("summary").click();
-  // No "Read as text", no quick answers; one "Like this", in What's next › Nearby (v3 Fix 22).
+  // No "Read as text"; one "Like this", in What's next › Nearby (v3 Fix 22). One FAQ at the foot (SEO board item 5).
   await expect(full.getByText("Read as text")).toHaveCount(0);
-  await expect(full.getByTestId("area-faq")).toHaveCount(0);
+  await expect(full.getByTestId("area-faq")).toHaveCount(1);
   await expect(full.getByTestId("similar-areas")).toHaveCount(0);
   await expect(full.getByRole("link", { name: "Similar areas" })).toHaveCount(0);
   await expect(page.locator("a, button").filter({ hasText: /Find areas like|Find similar/ })).toHaveCount(0);
@@ -200,9 +202,9 @@ test("on a 320px phone the full page shows figures near the top", async ({ page 
   await page.goto("/area/lsoa/E01000001");
   const tile = page.getByTestId("area-tile-price");
   await expect(tile).toContainText("£");
-  // The verdict and tags come first, then one row of actions, the Tailor chip and the tiles.
+  // The verdict and tags come first, then one row of actions and the answer card's figures (SEO board item 1), then the tiles.
   await expect(page.getByTestId("area-verdict-line")).toBeInViewport();
-  const top = await tile.evaluate((node) => node.getBoundingClientRect().top + window.scrollY);
+  const top = await page.getByTestId("area-answer-lead").evaluate((node) => node.getBoundingClientRect().top + window.scrollY);
   expect(top).toBeLessThan(900);
   await noHorizontalScroll(page);
 });
@@ -212,9 +214,12 @@ test("the rankings index groups tiles, switches pairs and types, and links every
   await page.goto("/rankings");
   const index = page.getByTestId("rankings-page");
   await expect(index.getByRole("heading", { level: 1 })).toHaveText("Rankings");
-  await expect(index.locator(".rankings-group:not(.rankings-group--boroughs) h2")).toHaveText(rankingsByGroup().map((entry) => entry.group));
+  // Combined (My match rankings) comes before the layer groups, one tile per match ranking.
+  await expect(index.locator(".rankings-group:not(.rankings-group--boroughs) h2")).toHaveText(["Combined", ...rankingsByGroup().map((entry) => entry.group)]);
+  await expect(index.getByTestId("rankings-combined").locator(".rankings-tile")).toHaveCount(MATCH_RANKINGS.length);
   const hiddenTiles = RANKING_TILES.filter((tile) => tile.slugs.flat().every((slug) => DEMO_HIDDEN.includes(slug)));
-  await expect(index.locator(".rankings-group:not(.rankings-group--boroughs) .rankings-tile")).toHaveCount(RANKING_TILES.length - hiddenTiles.length);
+  await expect(index.locator(".rankings-group:not(.rankings-group--boroughs):not([data-testid=rankings-combined]) .rankings-tile"))
+    .toHaveCount(RANKING_TILES.length - hiddenTiles.length);
   // Household income and social renting [Highest | Lowest], [Most | Least] under Homes & area (owner decision 2026-10-18).
   await expect(index.locator("#rankings-homes-area")).toContainText("Household income");
   await expect(index.locator("#rankings-homes-area")).toContainText("Social renting");
@@ -393,6 +398,10 @@ test("the area page's breadcrumbs, What's next, and the way back from Places and
   await expect(next.getByTestId("whats-next-up").getByRole("link")).toHaveText(["Westminster", "London"]);
   await expect(next.getByTestId("whats-next-inside")).toContainText("Places");
   await expect(next.getByTestId("footer-check-home")).toHaveAttribute("href", /^\/tools\/check-a-home\?area=uk%3Alsoa%3AE01000001/);
+  await expect(next.getByTestId("whats-next-act").getByTestId("next-agents")).toHaveAttribute("href", "/agents?area=uk%3Alsoa%3AE01000001");
+  await expect(page.getByTestId("footer-agents")).toHaveAttribute("href", "/agents");
+  // The answer line ends with the month of its newest source.
+  await expect(page.getByTestId("area-answer-asof")).toHaveText(/^· [A-Z][a-z]{2} \d{4}$/);
   // Homes goes to the homes list of a postcode in the area once its sales are in.
   await expect(next.getByTestId("next-homes")).toHaveAttribute("href", /^\/postcode\/[A-Z0-9-]+\/homes$/);
 

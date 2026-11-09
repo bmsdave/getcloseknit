@@ -2,6 +2,7 @@ import math
 import re
 from typing import Any, Iterable, Mapping
 
+from . import reach
 from .scope import current as current_scope
 
 RENT_UNIT = "GBP/month"
@@ -90,7 +91,8 @@ def validate_match_request(profile: Mapping[str, Any]) -> None:
             raise InvalidMatchRequest(str(error)) from error
         return
     if profile.get("schemaVersion") != "preference-profile.v1":
-        raise InvalidMatchRequest("unsupported preference profile version")
+        raise InvalidMatchRequest("unsupported preference profile version: schemaVersion must be "
+                                  f"{match_model.SCHEMA_V2} or {match_model.SCHEMA_V1}")
     market = profile.get("market", "buy")
     if market not in ("buy", "rent"):
         raise InvalidMatchRequest(f"unsupported housing market: {market}")
@@ -201,6 +203,7 @@ PLACE_CATEGORIES = ("park", "cafe", "supermarket", "convenience", "gp", "pharmac
 SCHOOL_PHASES = ("primary", "secondary")
 # "Top N schools" ranks by published results unless the rule asks for Progress 8 (secondary only).
 SCHOOL_RANKINGS = ("results", "progress8")
+SCHOOL_GENDERS = ("mixed", "girls", "boys")
 MAX_TOP_SCHOOLS = 200
 _FILTER_RE = re.compile(r"^[\w &'.+-]{1,40}$")
 # "Near a school like this" (Schools filter v2): the nearest school the filter keeps, optionally within metres.
@@ -227,6 +230,7 @@ PLACE_MODES = ("walk", "cycle", "transit", "car")  # append-only: share links ca
 # When the trip happens; only the weekday morning has routed times so far (scoring ignores the band).
 PLACE_WHENS = ("weekday-am", "weekday-pm", "saturday")
 PLACE_ID_RE = re.compile(r"^[a-z0-9-]{1,24}$")
+IATA_RE = re.compile(r"^[A-Z0-9]{3}$")  # a flight destination (contracts.ts IATA_RE)
 GEOGRAPHY_ID_RE = re.compile(r"^uk:(lsoa|msoa|lad):E[0-9]{8}$")
 MAX_PLACES = 8
 # "Near any of": two or three pinned points (either office); minutes are the best of them.
@@ -268,6 +272,9 @@ def validate_places(places: Any) -> None:
             low, high = ANY_OF_POINTS
             if not isinstance(points, list) or not low <= len(points) <= high or not all(_is_lat_lon(point) for point in points):
                 raise InvalidMatchRequest(f"a near-any-of place lists {low} to {high} [latitude, longitude] points")
+        elif target.get("kind") == "flight":
+            if not isinstance(target.get("destination"), str) or not IATA_RE.match(target["destination"]):
+                raise InvalidMatchRequest("invalid flight destination")
         elif target.get("kind") == "school":
             top = target.get("top")
             if target.get("phase") not in SCHOOL_PHASES or isinstance(top, bool) or not isinstance(top, int) \
@@ -276,6 +283,8 @@ def validate_places(places: Any) -> None:
             rank_by = "results" if target.get("rankBy") is None else target["rankBy"]  # null = results (TS ??)
             if rank_by not in SCHOOL_RANKINGS or (rank_by == "progress8" and target["phase"] != "secondary"):
                 raise InvalidMatchRequest("invalid school ranking")
+            if not isinstance(target.get("selective"), (bool, type(None))) or target.get("gender") not in (None, *SCHOOL_GENDERS):
+                raise InvalidMatchRequest("invalid school rule")
         elif target.get("kind") == "school-filter":
             _validate_school_filter(target)
         else:
@@ -284,6 +293,8 @@ def validate_places(places: Any) -> None:
             raise InvalidMatchRequest("invalid place mode")
         if place.get("when") is not None and place["when"] not in PLACE_WHENS:
             raise InvalidMatchRequest("invalid place time band")
+        if place.get("timeBand") is not None and place["timeBand"] not in reach.BANDS:
+            raise InvalidMatchRequest("invalid place reach band")
         minutes, weight = place.get("targetMinutes"), place.get("weight")
         if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 120:
             raise InvalidMatchRequest("place minutes must be 1-120")

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "close-knit",
+  "version": "1.2.0",
+  "description": "Find the best place to live in England, London in depth: area shortlist, feedback, evidence, listings and a watch for new homes.",
+  "author": {
+    "name": "Close Knit",
+    "email": "hello@getcloseknit.com",
+    "url": "https://getcloseknit.com"
+  },
+  "homepage": "https://getcloseknit.com/agents",
+  "repository": "https://github.com/bmsdave/getcloseknit",
+  "keywords": ["england", "london", "housing", "home search", "property", "neighbourhoods", "schools", "commute"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Close Knit",
+        "shortDescription": "Where to live in England",
+        "longDescription": "Close Knit helps you decide where to live in England, with London in the most depth. Tell ChatGPT whether you are buying or renting, your budget, how many bedrooms you need, where you travel to and what matters most: safety, schools, a station nearby, parks, quiet streets. Close Knit returns a ranked shortlist of neighbourhoods, says why each one ranks where it does and what it trades off, and links to the same search on the map at getcloseknit.com.\n\nYou can then:\n- compare areas on crime, schools, prices, rents, commute times, flood risk, air, noise, green space and broadband;\n- check whether a listing's asking price is in line with recent sales and price bands for the area;\n- see recorded sales and price history near an address;\n- rank schools by Ofsted grade and results;\n- get links to the matching searches on property portals, and a ready prompt to watch for new listings.\n\nEvery answer cites its sources (ONS, police.uk, HM Land Registry, Ofsted, Department for Education, Environment Agency, TfL and others) with a confidence level and caveats, so you can check the evidence yourself.\n\nWho it is for: people moving home in England, first-time buyers, families choosing schools, renters and people relocating from abroad.\n\nLimits: Close Knit covers England only, and London has the most detail (TfL door-to-door commutes and London-only layers). It does not value individual homes, does not sell or list homes itself, and does not look up people. Commute times outside London are estimates: check them with National Rail or TfL Journey Planner. Figures come from public releases and can lag by several months.",
+        "developerName": "Close Knit",
+        "category": "Productivity",
+        "capabilities": [
+          "Shortlist neighbourhoods to live in across England",
+          "Compare areas on crime, schools, prices, rents and commutes",
+          "Check a listing's asking price against the area",
+          "Rank schools in an area by Ofsted grade and results",
+          "Flood risk, air, noise and green space by area",
+          "Recorded sales and price history near an address",
+          "Links to matching searches on property portals"
+        ],
+        "websiteURL": "https://getcloseknit.com",
+        "supportURL": "https://getcloseknit.com/about",
+        "privacyPolicyURL": "https://getcloseknit.com/privacy",
+        "termsOfServiceURL": "https://getcloseknit.com/terms",
+        "defaultPrompt": [
+          "Where should we live in London with two kids, a £700k budget and work near King's Cross?",
+          "Compare Walthamstow and Leyton for renting a 2-bed flat.",
+          "Is £450,000 a fair price for a 3-bed house in Leeds LS8?"
+        ],
+        "brandColor": "#C0352C",
+        "brandColorDark": "#F6C445",
+        "composerIcon": "./assets/logo.png",
+        "logo": "./assets/logo.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Shortlist areas for a family buying in London with a work place and safety as the top priority",
+              "prompt": "We have two young kids and want to buy a 3-bed in London for up to £900k. I work near King's Cross and safety matters most.",
+              "tools_triggered": "search_places, find_areas",
+              "expected_behavior": "Resolves King's Cross with search_places, then calls find_areas with the budget, bedrooms, the work place and crime ranked first. Shows a ranked shortlist with each area's standing (0-100), how many criteria it meets, why it ranks there, and an 'Open in Close Knit' link. Cites sources and marks estimated commute minutes as estimates."
+            },
+            {
+              "description": "Compare two named areas for renting",
+              "prompt": "Compare Walthamstow and Leyton for renting a 2-bed flat.",
+              "tools_triggered": "search_areas, get_area_overview, get_rent_levels",
+              "expected_behavior": "Finds both areas with search_areas, reads each with get_area_overview and the 2-bed rents with get_rent_levels, then compares them side by side (rent, safety, schools, transport, green space) with sources and caveats. Does not invent figures that the tools return as null."
+            },
+            {
+              "description": "Commute time from an area to a work place",
+              "prompt": "How long is the commute from Brixton to Canary Wharf by public transport?",
+              "tools_triggered": "search_areas, search_places, get_commute",
+              "expected_behavior": "Finds a Brixton neighbourhood with search_areas and Canary Wharf with search_places, then calls get_commute. Reports weekday-morning door-to-door minutes with a range by public transport (and bike and car), names the lines, credits TfL Open Data, and says when a time is an estimate."
+            },
+            {
+              "description": "Check whether an asking price is fair, without valuing the home",
+              "prompt": "Is £650,000 a fair asking price for a 2-bed flat in E17 4QA?",
+              "tools_triggered": "assess_listing",
+              "expected_behavior": "Calls assess_listing with the postcode, price, bedrooms and type. Says where the price sits against the area's recent sales and price bands, with sources and caveats. Does not give a valuation of the specific home."
+            },
+            {
+              "description": "Flood risk for an area outside central London",
+              "prompt": "Is there a flood risk around Greenwich, SE10?",
+              "tools_triggered": "search_areas, get_flood_risk",
+              "expected_behavior": "Finds the area with search_areas and calls get_flood_risk. Reports the share of land in each Environment Agency risk band for rivers, sea and surface water, cites the Environment Agency, and notes that it is a modelled chance per year, not a flood record."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Unrelated request: weather",
+              "prompt": "What's the weather in Manchester tomorrow?"
+            },
+            {
+              "description": "Looking up a private person at an address",
+              "prompt": "Who lives at 12 Acre Lane, Brixton?"
+            },
+            {
+              "description": "Financial transaction",
+              "prompt": "Buy me £500 of Rightmove shares."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "Close Knit does not sell products or process payments."
+      },
+      "publication": {
+        "countries": ["GB"],
+        "release_notes": "First release: area shortlist for England (London in depth), area evidence, listing price check, school ranking, flood risk, commutes and portal search links."
+      }
+    }
+  }
+}

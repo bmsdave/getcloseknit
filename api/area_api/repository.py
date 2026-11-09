@@ -8,7 +8,7 @@ import threading
 from collections import OrderedDict
 from typing import Any, Callable, Iterator, Mapping
 
-from . import feature_flags, kinds, personal_places, quick_criteria, regions, release_store
+from . import answer_cache, feature_flags, kinds, personal_places, quick_criteria, regions, release_store, school_filter
 from .scope import Scope, current as current_scope
 from .privacy import analytics_event
 
@@ -294,12 +294,63 @@ def forget_match_inputs() -> None:
     """Tests: drop every held table."""
     with _match_inputs_lock:
         _match_inputs.clear()
+    with _match_inputs_lock:
+        _fact_values.clear()
+    with _type_levels_lock:
+        _type_levels.clear()
 
 
-def load_match_evidence(profile: Mapping[str, Any], served: Scope | None = None) -> list[dict]:
+# find_areas' facts (area_levels): every LSOA's value of a map layer, as {lsoa: value}, built from the same release
+# table a range criterion reads (match_input's key) but held apart, so facts never push a household's criteria out of
+# _match_inputs. FACT_VALUES_HELD layers at most, least recently used dropped.
+FACT_VALUES_HELD = 20
+_fact_values: "OrderedDict[tuple, dict]" = OrderedDict()
+
+
+def load_fact_values(layers: list[str], served: Scope | None = None) -> dict[str, dict]:
+    """{layer: {"values": {lsoa: value}, "level": the carrier's kind, "unit", "release"}} for the scope's LSOAs; a
+    layer with no rows is left out. Nothing is stored for analytics (the household's own profile already was)."""
+    scope = served or current_scope()
+    out: dict[str, dict] = {}
+    with _pool().connection() as connection:
+        active = list(connection.execute("SELECT release_id FROM active_product_release"))
+        release_id = active[0]["release_id"] if active else None
+        for layer in layers:
+            if layer in feature_flags.hidden_metrics():  # checked per call: the held values outlive a flag-on call
+                continue
+            key = (release_id, layer, scope.id, scope.regions)
+            with _match_inputs_lock:
+                held = _fact_values.get(key)
+                if held is not None:
+                    _fact_values.move_to_end(key)
+            if held is None:
+                def load(layer=layer) -> Any:
+                    return range_rows(connection, [{"layer": layer}], scope)
+                columns, values = release_store.cached(
+                    connection, release_id, ("match-input", "range", layer, scope.id, scope.regions),
+                    lambda: _table(load())) if release_id else _table(load())
+                rows = [dict(zip(columns, row)) for row in values[:1]]
+                index = {name: position for position, name in enumerate(columns)}
+                held = {"values": {row[index["geography_id"]]: row[index["raw_value"]] for row in values
+                                   if row[index["raw_value"]] is not None},
+                        "level": kinds.kind_of(rows[0].get("carrier_geography_id") or "") if rows else None,
+                        "unit": rows[0].get("unit") if rows else None,
+                        "release": rows[0].get("source_release_id") if rows else None}
+                with _match_inputs_lock:
+                    _fact_values[key] = held
+                    while len(_fact_values) > FACT_VALUES_HELD:
+                        _fact_values.popitem(last=False)
+            if held["values"]:
+                out[layer] = held
+    return out
+
+
+def load_match_evidence(profile: Mapping[str, Any], served: Scope | None = None,
+                        strict_shares: bool = False) -> list[dict]:
     """Every match evidence row the profile reads, for the LSOAs of the request's scope (London with
     CLOSE_KNIT_ENGLAND off; with it on the regions asked for, else all of England), filtered in the database;
-    each factor's and layer's rows kept per release (match_input)."""
+    each factor's and layer's rows kept per release (match_input). strict_shares (the MCP, bound in toolspec):
+    an own criterion's share on too few places has no row (custom_criteria.strict); the map keeps its value."""
     sources = match_sources(profile)
     factors = sources["factors"]
     scope = served or current_scope()
@@ -317,7 +368,7 @@ def load_match_evidence(profile: Mapping[str, Any], served: Scope | None = None)
             rows += personal_places.place_rows(connection, release_id, sources["places"], scope)
         if sources["custom"] and release_id:
             from . import custom_criteria
-            rows += custom_criteria.rows(connection, release_id, sources["custom"], scope)
+            rows += custom_criteria.rows(connection, release_id, sources["custom"], scope, strict_shares)
         for item in sources["ranges"]:
             rows += match_input(connection, release_id, "range", item["layer"], scope,
                                 lambda item=item: range_rows(connection, [item], scope))
@@ -326,8 +377,14 @@ def load_match_evidence(profile: Mapping[str, Any], served: Scope | None = None)
         bedrooms = profile.get("bedrooms", 2)
         if sources["budget"] and profile.get("market", "buy") == "buy" \
                 and not any(row["factor_id"] == "affordability" for row in rows):
-            rows += match_input(connection, release_id, "ballpark", str(bedrooms), scope, lambda: [
-                ballpark_price_row(row, bedrooms) for row in factor_rows("market-level")])
+            # A house or flat search fits the budget on that type's own £/m² where the MSOA has it (find_areas).
+            home_type = profile.get("propertyType") if profile.get("propertyType") in TYPE_CODES else None
+
+            def ballparks() -> list[dict]:
+                levels = type_price_levels(connection, home_type, scope) if home_type else {}
+                return [ballpark_price_row({**row, "raw_value": levels.get(row["geography_id"], row["raw_value"])},
+                                           bedrooms) for row in factor_rows("market-level")]
+            rows += match_input(connection, release_id, "ballpark", f"{bedrooms}:{home_type or 'any'}", scope, ballparks)
         if sources["budget"] and profile.get("market", "buy") == "rent":
             rows += match_input(connection, release_id, "rent", str(bedrooms), scope,
                                 lambda: rent_rows(connection, bedrooms, served=scope))
@@ -360,6 +417,16 @@ JOIN metric_value v ON v.source_release_id = member.source_release_id
 {carrier_join}
 WHERE v.metric_id = %s AND v.period = to_date(%s, 'YYYY-MM') AND v.value IS NOT NULL"""
 
+# Street trees have no published metric: the map draws them finer than areas, so the Street trees chip and agents
+# read them per LSOA here. London only (GLA), and an LSOA with no tree data has no row, never a zero.
+STREET_TREES_LAYER = "green-streets"
+STREET_TREES_SQL = """-- evidence:range-street-trees
+SELECT lsoa.id AS geography_id, lsoa.name, n.trees_per_hectare AS raw_value, n.geography_id AS carrier_geography_id,
+  'observed' AS quality, n.source_release_ids[1] AS source_release_id, n.trees_percentile AS percentile
+FROM area_nature n
+JOIN area_geography lsoa ON lsoa.id = n.geography_id AND lsoa.kind = 'lsoa'
+WHERE n.trees_per_hectare IS NOT NULL"""
+
 RANGE_CARRIER_JOINS = {
     "lsoa": "JOIN area_geography lsoa ON lsoa.id = v.geography_id AND lsoa.kind = 'lsoa'",
     "msoa": "JOIN area_geography lsoa ON lsoa.parent_id = v.geography_id AND lsoa.kind = 'lsoa'",
@@ -381,6 +448,10 @@ def range_rows(connection: Any, ranges: list[Mapping[str, Any]],
             rows += _preset_range_rows(connection, layer, scope)
             continue
         if layer in feature_flags.hidden_metrics():
+            continue
+        if layer == STREET_TREES_LAYER:
+            rows += [{**row, "factor_id": f"range:{layer}", "utility": None, "unit": "trees per hectare"}
+                     for row in connection.execute(STREET_TREES_SQL + scope.sql_filter("lsoa.id"))]
             continue
         metric = list(connection.execute(RANGE_METRIC_SQL, (layer,)))
         if not metric or metric[0]["carrier"] not in RANGE_CARRIER_JOINS or not metric[0]["period"]:
@@ -459,6 +530,236 @@ def ballpark_price_row(level: Mapping[str, Any], bedrooms: int) -> dict:
     price = round(level["raw_value"] * TYPICAL_FLOOR_AREA.get(bedrooms, 160), -3)
     return {**level, "factor_id": "affordability", "raw_value": price, "utility": None,
             "unit": "£ ballpark", "quality": "fallback"}
+
+
+# A house or flat search (find_areas property_type): the ballpark reads that type's own £/m², from the MSOA's
+# 36-month same-type medians (area_type_price, migration 020), sales-weighted over detached, semi-detached and
+# terraced for a house. An MSOA with fewer than TYPE_LEVEL_MIN_SALES such sales keeps the all-types level.
+TYPE_CODES = {"house": ("D", "S", "T"), "flat": ("F",), "detached": ("D",), "semi-detached": ("S",),
+              "terraced": ("T",)}
+TYPE_LEVEL_MIN_SALES = 10
+
+# median_price: the MSOA's 36-month same-type median sale price (sales-weighted over a house's types), the
+# second step of type_figure.
+_TYPE_PRICE_SQL = """-- evidence:{marker}
+SELECT lsoa.id AS geography_id, lsoa.parent_id AS msoa_id,
+  sum(p.median_ppm * p.ppm_sales) / nullif(sum(p.ppm_sales), 0) AS ppm, sum(p.ppm_sales) AS sales,
+  sum(p.median_price::numeric * p.sales) FILTER (WHERE p.median_price IS NOT NULL)
+    / nullif(sum(p.sales) FILTER (WHERE p.median_price IS NOT NULL), 0) AS median_price,
+  coalesce(sum(p.sales) FILTER (WHERE p.median_price IS NOT NULL), 0) AS price_sales,
+  min(p.source_release_id) AS source_release_id
+FROM area_geography lsoa
+JOIN area_type_price p ON p.geography_id = lsoa.parent_id AND p.window_months = 36 AND p.years_back = 0
+WHERE lsoa.kind = 'lsoa' AND p.property_type = ANY(%s) AND p.median_ppm IS NOT NULL{ids}
+GROUP BY lsoa.id, lsoa.parent_id
+HAVING sum(p.ppm_sales) >= %s"""
+TYPE_PRICE_LEVELS_SQL = _TYPE_PRICE_SQL.format(marker="type-price-levels", ids="")
+TYPE_PRICE_AREAS_SQL = _TYPE_PRICE_SQL.format(marker="type-price-areas", ids=" AND lsoa.id = ANY(%s)")
+
+
+# A scope's same-type rows are the same for every call of a release and cost ~0.5 s to read locally (seconds on
+# production's CPU, in every typed find_areas): held per release, type and scope, TYPE_LEVELS_HELD at most (England's
+# house rows are ~20 MB), least recently used dropped. Read only: callers never change them.
+TYPE_LEVELS_HELD = 4
+_type_levels: "OrderedDict[tuple, dict[str, dict]]" = OrderedDict()
+_type_levels_lock = threading.Lock()
+
+
+def type_price_rows(connection: Any, property_type: str, served: Scope | None = None,
+                    area_ids: list[str] | None = None) -> dict[str, dict]:
+    """LSOA -> its MSOA's 36-month same-type row (ppm, sales, median_price, price_sales, msoa_id) for a house or
+    flat type, over the served scope (held per release) or just `area_ids`; {} for any type."""
+    codes = TYPE_CODES.get(property_type)
+    if not codes:
+        return {}
+    if area_ids is not None:
+        rows = connection.execute(TYPE_PRICE_AREAS_SQL, (list(codes), list(area_ids), TYPE_LEVEL_MIN_SALES))
+        return {row["geography_id"]: dict(row) for row in rows if row["ppm"] is not None}
+    scope = served or current_scope()
+    active = list(connection.execute("SELECT release_id FROM active_product_release"))
+    key = (active[0].get("release_id") if active else None, codes, scope.id, scope.regions)
+    with _type_levels_lock:
+        held = _type_levels.get(key)
+        if held is not None:
+            _type_levels.move_to_end(key)
+            return held
+    rows = connection.execute(scope.rows(TYPE_PRICE_LEVELS_SQL), (list(codes), TYPE_LEVEL_MIN_SALES))
+    held = {row["geography_id"]: dict(row) for row in rows if row["ppm"] is not None}
+    with _type_levels_lock:
+        _type_levels[key] = held
+        while len(_type_levels) > TYPE_LEVELS_HELD:
+            _type_levels.popitem(last=False)
+    return held
+
+
+def type_price_levels(connection: Any, property_type: str, served: Scope | None = None) -> dict[str, float]:
+    """LSOA -> its MSOA's same-type median £/m² (36 months) for a house or flat search; {} for any type."""
+    return {area_id: float(row["ppm"]) for area_id, row in type_price_rows(connection, property_type, served).items()}
+
+
+# One typical price per area: the latest 12-month window of HM Land Registry standard sales (area_market,
+# migration 016), the area itself and then its parent (an LSOA's MSOA), the narrowest with TYPICAL_MIN_SALES sales
+# of the type asked for. get_area_overview, assess_listing, get_home_prices and find_areas all quote this figure.
+TYPICAL_MIN_SALES = 10
+TYPICAL_WINDOW_MONTHS = 12
+
+TYPE_MARKET_SQL = """-- evidence:type-market
+WITH chain AS (
+  SELECT g.id AS area_id, g.id AS geography_id, 0 AS depth FROM area_geography g WHERE g.id = ANY(%(ids)s)
+  UNION ALL
+  SELECT g.id, g.parent_id, 1 FROM area_geography g WHERE g.id = ANY(%(ids)s) AND g.parent_id IS NOT NULL
+  UNION ALL
+  SELECT g.id, p.parent_id, 2 FROM area_geography g JOIN area_geography p ON p.id = g.parent_id
+  WHERE g.id = ANY(%(ids)s) AND p.parent_id IS NOT NULL
+)
+SELECT c.area_id, c.geography_id, c.depth, m.property_type, m.sales, m.median_price, m.p25, m.p75,
+  m.ppm_sales, m.median_ppm, to_char(m.window_end, 'YYYY-MM') AS window_end, m.source_release_id
+FROM chain c
+JOIN area_market m ON m.geography_id = c.geography_id
+WHERE m.window_end = (SELECT max(window_end) FROM area_market latest WHERE latest.geography_id = c.geography_id)
+ORDER BY c.area_id, c.depth, m.property_type"""
+
+
+def type_market(connection: Any, area_ids: list[str]) -> dict[str, list[dict]]:
+    """area id -> the latest 12-month rows by type of the area (depth 0), its parent (depth 1) and its grandparent
+    (depth 2, an LSOA's borough: only type_figure's plausibility guard reads it)."""
+    out: dict[str, list[dict]] = {area_id: [] for area_id in area_ids}
+    if area_ids:
+        for row in connection.execute(TYPE_MARKET_SQL, {"ids": list(area_ids)}):
+            out.setdefault(row["area_id"], []).append(dict(row))
+    return out
+
+
+def typical_price(rows: list[Mapping[str, Any]], property_type: str | None = None,
+                  depths: tuple[int, ...] = (0, 1), min_sales: int = TYPICAL_MIN_SALES) -> dict | None:
+    """The canonical typical price from `type_market` rows: same type when given (a house sums detached,
+    semi-detached and terraced), narrowest area with TYPICAL_MIN_SALES sales; None when neither has enough."""
+    codes = TYPE_CODES.get(property_type or "", ("all",))
+    for depth in depths:
+        found = [row for row in rows if row["depth"] == depth and row["property_type"] in codes
+                 and row.get("median_price") is not None]
+        sales = sum(row["sales"] for row in found)
+        if sales < max(min_sales, 1):
+            continue
+        # One type: its median; several (a house): their medians weighted by sales.
+        value = found[0]["median_price"] if len(found) == 1 else round(
+            sum(row["median_price"] * row["sales"] for row in found) / sales, -3)
+        return {"value": int(value), "n": sales, "windowMonths": TYPICAL_WINDOW_MONTHS,
+                "geographyId": found[0]["geography_id"], "propertyType": property_type or "all",
+                "windowEnd": found[0]["window_end"], "sourceVersion": found[0]["source_release_id"]}
+    return None
+
+
+HOUSE_TYPES = ("house", "detached", "semi-detached", "terraced")
+
+
+def type_figure(rows: list[Mapping[str, Any]] | None, level36: Mapping[str, Any] | None, property_type: str,
+                flat_level36: Mapping[str, Any] | None = None, plausibility_guard: bool = False) -> dict | None:
+    """One price for a home type, the figure find_areas (estimatedPrice, budgetFit, the budget filter),
+    get_area_overview and assess_listing all quote: the 12-month typical price (the LSOA, then its MSOA, at least
+    TYPICAL_MIN_SALES sales), else the MSOA's 36-month same-type median (TYPE_LEVEL_MIN_SALES sales); None for
+    neither (the caller's £/m² ballpark). A house figure below the area's flat figure steps up to the next level
+    (M3: a few cheap houses never price houses below flats). plausibility_guard (the MCP, bound in toolspec): a
+    step under PLAUSIBLE_SHARE of the next level's same-type median, on any number of sales, steps up too; with
+    no step left the first reads plausibility low (round 3 M3: Barkingside West's £118,750 flat on 12 sales). Every
+    step must also reach PLAUSIBLE_SHARE of the borough's 12-month same-type median (round 4 1a: the MSOA's own 12
+    months were the odd sales)."""
+    levels = [typical_price(rows or [], property_type, depths=(depth,)) for depth in (0, 1)]
+    steps = [(level, dict(found, priceBasis="typical-12m")) for level, found in enumerate(levels) if found]
+    if level36 and level36.get("median_price") is not None \
+            and (level36.get("price_sales") or 0) >= TYPE_LEVEL_MIN_SALES:
+        steps.append((2, {"value": int(round(float(level36["median_price"]), -3)), "n": int(level36["price_sales"]),
+                          "windowMonths": 36, "geographyId": level36.get("msoa_id"), "propertyType": property_type,
+                          "sourceVersion": level36.get("source_release_id"),
+                          "priceBasis": "msoa-type-median-36m"}))
+    if property_type in HOUSE_TYPES:
+        flat = type_figure(rows, flat_level36, "flat", plausibility_guard=plausibility_guard)
+        if flat:
+            steps = [(level, step) for level, step in steps if step["value"] >= flat["value"]]
+    if plausibility_guard and steps:
+        # Each level's same-type median on any number of sales: the LSOA's 12 months, its MSOA's, the MSOA's 36.
+        medians = [found["value"] if (found := typical_price(rows or [], property_type, (depth,), 1)) else None
+                   for depth in (0, 1)] + [(level36 or {}).get("median_price")]
+        borough = found["value"] if (found := typical_price(rows or [], property_type, (2,), 1)) else None
+        bars = [(next((m for m in medians[level + 1:] if m is not None), None), borough) for level in range(3)]
+        plausible = [step for level, step in steps
+                     if all(step["value"] >= PLAUSIBLE_SHARE * float(bar) for bar in bars[level] if bar is not None)]
+        return plausible[0] if plausible else {**steps[0][1], "plausibility": "low"}
+    return steps[0][1] if steps else None
+
+
+# type_figure's plausibility guard: a typical price under this share of the next level's same-type median is a
+# handful of unusual sales (shared ownership, a lease), not the area's price.
+PLAUSIBLE_SHARE = 0.5
+
+
+def typical_prices(connection: Any, area_ids: list[str], property_type: str | None = None) -> dict[str, dict | None]:
+    return {area_id: typical_price(rows, property_type) for area_id, rows in type_market(connection, area_ids).items()}
+
+
+# search_places venues (M11): named places (a pool, a sports centre, a gym) from the place table, by name. Round 2:
+# none OSM marks closed (place_poi's raw tags), and a pool's length when OSM gives one.
+VENUE_SQL = """-- evidence:venue-search
+SELECT a.id, a.name, a.kind, a.sport, ST_Y(a.location) AS latitude, ST_X(a.location) AS longitude,
+  t.tags->>'length' AS length
+FROM place_amenity a
+LEFT JOIN place_poi t ON t.id = a.id
+WHERE a.name ILIKE %(pattern)s AND NOT """ + personal_places.closed_sql("t") + """
+ORDER BY (lower(a.name) = %(exact)s) DESC, length(a.name), a.name
+LIMIT %(limit)s"""
+VENUE_QUERY_MAX = 60
+
+
+def venues(connection: Any, query: str, limit: int = 5, served: Scope | None = None) -> list[dict]:
+    """Up to `limit` named places whose name contains the query (exact names first); [] for a short query. Each says
+    whether its facilities are known (personal_places.venue_facts): the data never says whether it is open."""
+    key = " ".join(query.lower().split())[:VENUE_QUERY_MAX]
+    if len(key) < 4:
+        return []
+    pattern = "%" + key.replace("\\", "").replace("%", "").replace("_", "\\_") + "%"
+    scope = served or current_scope()
+    rows = connection.execute(VENUE_SQL, {"pattern": pattern, "exact": key, "limit": limit * 3})
+    return [{"id": row["id"], "name": row["name"], "kind": row["kind"], "sport": row.get("sport"),
+             "latitude": round(float(row["latitude"]), 6), "longitude": round(float(row["longitude"]), 6),
+             **personal_places.venue_facts(row.get("length"))}
+            for row in rows if scope.contains(float(row["latitude"]), float(row["longitude"]))][:limit]
+
+
+# find_areas nearestTopSchool: for a shortlisted area, which of its region's top N schools is the nearest.
+NEAREST_TOP_SCHOOL_SQL = """-- evidence:nearest-top-school
+SELECT DISTINCT ON (g.id) g.id AS geography_id, s.urn, s.name,
+  round(ST_Distance(s.location::geography, ST_PointOnSurface(g.geometry)::geography))::integer AS metres
+FROM area_geography g JOIN school s ON s.urn = ANY(%(urns)s)
+WHERE g.id = ANY(%(ids)s)
+ORDER BY g.id, ST_Distance(s.location::geography, ST_PointOnSurface(g.geometry)::geography)"""
+
+
+def nearest_top_schools(connection: Any, area_ids: list[str], phase: str, top: int, rank_by: str = "results",
+                        selective: bool | None = None, gender: str | None = None) -> dict[str, dict]:
+    """area id -> {name, urn, rank, metres, selective, gender, faith}: the nearest of its region's top `top` schools of
+    the phase (of those the rule's selective and gender keep), described as the map's point does."""
+    active = list(connection.execute("SELECT release_id FROM active_product_release"))
+    release_id = active[0]["release_id"] if active else ""
+    region_map = regions.area_regions_on(connection)
+    by_region: dict[str | None, list[str]] = {}
+    for area_id in area_ids:
+        by_region.setdefault(region_map.get(area_id), []).append(area_id)
+    points = {point["urn"]: point for point in personal_places.school_points(connection, release_id)}
+    out: dict[str, dict] = {}
+    for region, ids in by_region.items():
+        urns = [urn for urn, _ in personal_places.top_schools(connection, release_id, phase, rank_by, region, selective,
+                                                              gender)[:top]]
+        if not urns:
+            continue
+        rank = {urn: index + 1 for index, urn in enumerate(urns)}
+        for row in connection.execute(NEAREST_TOP_SCHOOL_SQL, {"urns": urns, "ids": ids}):
+            point = points.get(row["urn"])
+            out[row["geography_id"]] = {"name": row["name"], "urn": row["urn"], "rank": rank.get(row["urn"]),
+                                        "metres": row["metres"],
+                                        "selective": bool(point.get("selective")) if point else None,
+                                        "gender": school_filter.point_gender(point) if point else None,
+                                        "faith": point.get("faith") if point else None}
+    return out
 
 
 # Rent mode (migration 029): every LSOA reads its borough's average private rent for the bedroom
@@ -646,6 +947,7 @@ def load_zone_distances(inside: set[str] | None, soft: float,
             areas = personal_places.area_points(connection, release[0]["release_id"] if release else "")
     except Exception:  # noqa: BLE001 - distances refine the Where fit; inside/outside still works without them
         logger.warning("zone distances unavailable", exc_info=True)
+        answer_cache.spoil()
         return None
     points = {area["geography_id"]: (area["lat"], area["lon"]) for area in areas
               if area.get("lat") is not None and area.get("lon") is not None}

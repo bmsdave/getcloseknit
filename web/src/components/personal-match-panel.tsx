@@ -191,7 +191,7 @@ export function PersonalMatchPanel(props: PersonalMatchPanelProps) {
         <section className="match-origin-banner" data-testid="example-banner" aria-label="Example search">
           <p><strong>Example search</strong></p>
           <div className="match-origin-actions">
-            <button type="button" onClick={makeMine}>Make it mine</button>
+            <button type="button" data-control="match.make-mine" onClick={makeMine}>Make it mine</button>
           </div>
         </section>
       )}
@@ -216,7 +216,8 @@ export function PersonalMatchPanel(props: PersonalMatchPanelProps) {
       )}
       {shared.status}
       {props.jobStatus && <p className="route-job-status" role="status">{props.jobStatus}</p>}
-      {props.busy?.state && (
+      {/* "Finding…" only before the first ranking: a re-match under shown results is the button's ring, never a line that shifts the list. */}
+      {props.busy?.state && (props.busy.state !== "computing" || !props.pack) && (
         <p className="route-job-status" role="status" data-testid="match-busy">
           {MATCH_BUSY_WORDS[props.busy.state]}
           {props.busy.state === "failed" && <>{" "}<button type="button" className="text-button" onClick={props.busy.onRetry}>Try again</button></>}
@@ -239,7 +240,7 @@ export function PersonalMatchPanel(props: PersonalMatchPanelProps) {
         {props.onChangeProfile && <MatchMore profile={listProfile} onChange={change} mode={props.mode} />}
         {props.onChangeProfile && props.onShowCriterion && (
           <>
-            <button type="button" className="match-more-toggle" aria-expanded={criteriaOpen} data-testid="compare-places"
+            <button type="button" className="match-more-toggle" aria-expanded={criteriaOpen} data-control="match.compare-places" data-testid="compare-places"
               onClick={() => setCriteriaOpen(!criteriaOpen)}>Compare places</button>
             {criteriaOpen && (
               <MyCriteria profile={props.profile} onChange={props.onChangeProfile} shown={props.shownCriterion ?? null}
@@ -353,7 +354,7 @@ function ComparisonTray({ entries, compared, notice, stage, stages, onRemove, on
         </details>
         {count >= 2
           ? <Link className="primary-action tray-compare" href={compareHref("places", selected.map((entry) => entry.id))} aria-label="Compare areas"
-            data-testid="tray-compare">Compare</Link>
+            data-control="match.compare-go" data-testid="tray-compare">Compare</Link>
           : <button type="button" className="primary-action tray-compare" aria-label="Compare areas" disabled>Compare</button>}
       </div>
       {count < 2 && <p className="comparison-tray__hint">Select at least two areas to compare.</p>}
@@ -392,8 +393,11 @@ function scrollParent(node: HTMLElement): HTMLElement | null {
 function SharePreview({ profile, compared, onConfirm, onCancel }: {
   profile: PreferenceProfile; compared: string[]; onConfirm: () => void; onCancel: () => void;
 }) {
+  // Share search sits under the results, the review above them: bring the review to the button's eye line.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); }, []);
   return (
-    <div className="share-preview" data-testid="share-preview" role="dialog" aria-label="Review before sharing">
+    <div ref={box} className="share-preview" data-testid="share-preview" role="dialog" aria-label="Review before sharing">
       <h2>Review before sharing</h2>
       <p>
         Anyone with this link sees these private details{compared.length ? " and the areas you are comparing" : ""}.
@@ -406,7 +410,7 @@ function SharePreview({ profile, compared, onConfirm, onCancel }: {
         )}
       </ul>
       <div className="share-preview-actions">
-        <button type="button" onClick={onConfirm}>Confirm share</button>
+        <button type="button" className="primary-action" onClick={onConfirm}>Confirm share</button>
         <button type="button" onClick={onCancel}>Cancel share</button>
       </div>
     </div>

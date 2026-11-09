@@ -8,6 +8,8 @@ dependencies = [
     "psycopg[binary]==3.2.9",
     "psycopg-pool==3.2.6",
     "mcp>=2.2,<3",
+    # Not the API's: the ETL runs in this image too (etl_ofsted_history.py reads the 2005-2015 xlsx).
+    "openpyxl==3.1.5",
 ]
 
 [project.optional-dependencies]
@@ -23,4 +25,4 @@ build-backend = "setuptools.build_meta"
 include = ["area_api*"]
 
 [tool.setuptools.package-data]
-area_api = ["fixtures/*.json", "widgets/*.html"]
+area_api = ["fixtures/*.json", "guided_questions.json", "guides.json", "ui_controls.json", "widgets/*.html"]

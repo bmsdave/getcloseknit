@@ -29,8 +29,9 @@ export interface RangeLayer {
 export interface RangeLayerGroup { id: TopicGroupId; label: string; items: RangeLayer[] }
 
 const LEFT_OUT_GROUPS: readonly TopicGroupId[] = ["people", "my-criteria"];
-const LEFT_OUT_ITEMS = ["wildlife-hedgehog"];
-const HIGHER_IS_BETTER = ["food-hygiene", "nature-score", "deprivation", "good-schools-nearby", "good-schools-nearby-secondary", "broadband-gigabit"];
+// Building age is categorical (an era, not an amount): a range over it would read eras as a scale.
+const LEFT_OUT_ITEMS = ["wildlife-hedgehog", "build-age"];
+const HIGHER_IS_BETTER = ["food-hygiene", "nature-score", "deprivation", "good-schools-nearby", "good-schools-nearby-secondary", "broadband-gigabit", "planning-renovation"];
 // No better end, but a new range has to keep one: the higher, as in "Higher household income", "More social renting".
 const HIGHER_FIRST = ["income", "social-renting"];
 const SHORT: Record<string, string> = { "price-per-square-metre": "Price/m²", "typical-price": "Home price", "station-access": "Station walk" };

@@ -95,6 +95,8 @@ export interface MapController {
   areaTooltip: ((geographyId: string) => string[]) | null;
   /** The same for a ready-made criterion's MSOAs while the map paints them (refreshAnalytics). */
   rolledTooltip: ((geographyId: string) => string[]) | null;
+  /** Reach's lines for the LSOA under the pointer, whichever kind the fills paint (reach-panel.tsx); null while it is closed. */
+  reachTooltip: ((geographyId: string) => string[]) | null;
 
   // ---- Camera (camera.ts) ----
   /** An area to fit once its box is known: on first load the zoomTo request arrives before any area's box. */
@@ -120,7 +122,7 @@ export function createMapController(map: MapLibreMap, callbacks: MapCallbacks): 
     paintedBoxes: null, scaleAnchor: null, lastPaint: null, refreshTimings: [],
     saleView: null, placesOn: false, collisionView: null, collisionMarkersLoading: false, schoolsLoading: false,
     loadedSchools: null, latestSchools: null, universitiesOn: false, universitiesLoading: false,
-    schoolPopup: null, homePin: null, hovered: null, areaTooltip: null, rolledTooltip: null,
+    schoolPopup: null, homePin: null, hovered: null, areaTooltip: null, rolledTooltip: null, reachTooltip: null,
     pendingFit: null, fitZoom: null, distantFit: null, fittedWiderArea: null,
   };
   controllers.set(map, controller);

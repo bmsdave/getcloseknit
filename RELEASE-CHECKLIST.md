@@ -122,6 +122,26 @@ A flag that is on but whose table was never applied degrades (the feature reads 
 To spot-check, run e.g. `SELECT to_regclass('property_epc_home')`, which must not be NULL while
 `CLOSE_KNIT_EPC_ADDRESSES` is on.
 
+## Freshness: is each key source the publisher's latest?
+
+`deploy/tools/freshness.py` compares the period of each key source in the active release (UK HPI, Price Paid, ONS
+private rents, DfE KS2 / KS4 / 16-18 school-level results, Ofsted management information, police.uk crime, Ofcom
+Connected Nations) with the publisher's newest one (their page or API) and prints the lag and the step that loads a
+newer period. One period behind is BEHIND; more than one (`--max-lag`, default 1) is STALE and exits 1. Run it
+weekly and before a persona run. Production, read only:
+
+    cd /srv/close-knit/deploy && docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T database \
+      sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "SELECT source_release_id FROM product_release_member
+      WHERE release_id = (SELECT release_id FROM active_product_release)"' | python3 tools/freshness.py --members -
+
+`agents/persona_checks.py --only F-hpi-latest F-ks4-latest` checks the same through the tools (the x1 run's HPI and
+KS4 findings).
+
+A new KS4 year (`etl.py run --step schools.ks4-schools`) needs a second run once its release is active, because
+both steps read the active release's KS4 year: `etl.py run --step schools.good-schools-nearby --step
+schools.ks4-attributes` (the `good-schools-nearby-secondary` layer's England ranks, and the GCSE results in
+`school.attributes` that the area's school list and REST `getSchoolRanking` read).
+
 ## Monthly Price Paid refresh (one command)
 
 The monthly HM Land Registry refresh is one command. Do not run its steps (spine, index, sales, England bundle) one
@@ -147,6 +167,14 @@ guard, `release_build --tiers 0,1 --release <id>`, activate. Then start tiers 2,
   `CLOSE_KNIT_COVERAGE_DROP_THRESHOLD_PERCENT=<n>` (psql: `PGOPTIONS='-c close_knit.coverage_drop_threshold_percent=<n>'`).
 - **A step or the build failed.** Nothing was activated; the releases stay staged. Fix it, then
   `etl.py refresh prices --from <step>` or, when only the build or the guard stopped it, `etl.py activate`.
+- **Search engines.** Every day `deploy/tools/indexnow.sh` sends the next pages (cron, from `ship.sh`). After activating, `etl.py` also pings IndexNow with the new and changed pages of every sitemap
+  the sitemap index lists, and the sitemaps themselves (`deploy/tools/indexnow.py`), when `CLOSE_KNIT_INDEXNOW_KEY`
+  and `CLOSE_KNIT_PUBLIC_URL` are set where it runs; the web container serves the same key at `/indexnow-key.txt`
+  (deploy/.env). Unset, it prints "skipped". New: not in `deploy/.indexnow-urls` (`CLOSE_KNIT_INDEXNOW_SEEN`, every
+  URL sent); changed: lastmod on or after the last send's day. At most 100,000 URLs a send, 10,000 a request, once
+  per 24 h: the last send's time is kept in `deploy/.indexnow-sent` (or `CLOSE_KNIT_INDEXNOW_STAMP`), and within
+  24 h it prints "skipped", `--dry-run` too. By hand: `python3 deploy/tools/indexnow.py --dry-run`, then without
+  `--dry-run`; delete the stamp to send again sooner, and the URL list as well to send every page again.
 - **Check after.** `deploy/preflight.sh` FAILs (and `/health` degrades with `price-coverage-low` or
   `release-artifacts-missing`) when an English region has a typical price for under 95% of its LSOAs or the active
   release has fewer artifacts than its tier-0/1 build left.
@@ -172,6 +200,17 @@ map in the background:
 
 The API no longer warms anything itself: without the build, the first visitor of each school region, standouts
 region or layer pays the cold build once (then every worker reads it). `deploy/ship.sh` runs it on each deploy.
+
+Then tell the page cache which data changed, so its pages and layers show the new data and only those are rendered again
+([docs/edge-cache.md](docs/edge-cache.md)):
+
+    python3 tools/edge_versions.py sync --dry-run   # the groups the release's sources reach
+    python3 tools/edge_versions.py sync             # bumps them, reloads nginx, re-warms them in the background
+
+Or name the groups: `python3 tools/edge_versions.py bump school tile-collisions`. `sync` also runs daily at 04:50, so a
+release shows within a day if this step is missed. A rollback is a release like any other: run it too. A new source id
+family needs a line in `SOURCE_GROUPS`, or it bumps everything. Street trees, canopy and place points are not release
+members, so after one of those loads bump its tile group by hand.
 
 Steps 2 to 4 with the England prices bundle are the monthly Price Paid refresh: run them as `etl.py refresh prices`
 ("Monthly Price Paid refresh" above), which stages each and activates once, after the build. Run one by hand only
@@ -827,6 +866,11 @@ while the EPC licence is pending).
 - [ ] After the switch (v4 Task 40 readiness): `/robots.txt` names `Sitemap: https://<domain>/sitemap-index.xml`;
       `/area/lad/E09000009` has no robots meta; `/brief`, `/civic`, `/compare` and `/save-listing` stay
       `noindex, follow`; a 404 says "Page not found".
+- [ ] Crawler trap (FLAGS.md `CLOSE_KNIT_TRAP_FREE_CRAWL`): every group of `/robots.txt` disallows `/full-index`
+      (or `/`). Crawlers keep robots.txt up to 24 h, so for two days after the first public deploy with the trap
+      read the visits (`docker compose logs api | grep 'crawler trap'`: banned or why not, user agent, network); a
+      browser that did not follow the link and a user agent naming a bot are never banned, so a jump there is worth a look. To lift every ban, set the flag to `1` and recreate api and mcp:
+      pages follow within 30 s, the web needs no restart.
 - [ ] `/claude` shows the `claude mcp add` command and
       `/downloads/find-a-home.zip` downloads; `/privacy/legitimate-interests` opens.
 - [ ] `/agents` (Claude tab, v4.6) shows `/plugin marketplace add bmsdave/getcloseknit` then

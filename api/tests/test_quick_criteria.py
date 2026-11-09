@@ -19,6 +19,8 @@ class FakeQuickConnection:
         self.statements = []
 
     def execute(self, sql, params=()):
+        if sql.startswith("SET LOCAL statement_timeout"):  # personal_places._cold_load
+            return []
         marker = sql.split("\n", 1)[0]
         self.statements.append(marker)
         if marker == "-- evidence:quick-noise":
@@ -131,6 +133,8 @@ class QuickPlacesTests(unittest.TestCase):
 
         class Connection:
             def execute(self, sql, params=()):
+                if sql.startswith("SET LOCAL statement_timeout"):  # personal_places._cold_load
+                    return []
                 assert sql.startswith("-- evidence:commute-area-step-free"), sql
                 return [{"name": "Farringdon", "metres": 605.6}]
         place = {**self.BASE, "target": {"kind": "category", "category": "step_free_station"}}
@@ -144,6 +148,8 @@ class QuickPlacesTests(unittest.TestCase):
 
         class Connection:
             def execute(self, sql, params=()):
+                if sql.startswith("SET LOCAL statement_timeout"):  # personal_places._cold_load
+                    return []
                 return [{"urn": "1", "observations": [obs("Progress 8", 0.2, 150), obs("Grade 5+ in English and maths (%)", 80, 150)]},
                         {"urn": "2", "observations": [obs("Progress 8", 0.9, 120), obs("Grade 5+ in English and maths (%)", 40, 120)]},
                         {"urn": "3", "observations": [obs("Progress 8", 2.0, 8)]}]
@@ -156,14 +162,20 @@ class QuickPlacesTests(unittest.TestCase):
             statements = []
 
             def execute(self, sql, params=()):
-                self.statements.append(sql.split("\n", 1)[0])
-                return [{"geography_id": "a", "metres": 480.0}]
+                if sql.startswith("SET LOCAL statement_timeout"):  # personal_places._cold_load
+                    return []
+                marker = sql.split("\n", 1)[0]
+                self.statements.append(marker)
+                if marker == "-- evidence:place-area-points":
+                    return [{"geography_id": "a", "name": "A", "lon": -0.1, "lat": 51.5, "station_walk": None}]
+                # A step-free station 480 m north of the area's point.
+                return [{"id": "s1", "lon": -0.1, "lat": 51.5 + 480 / 111_257.0}]
         personal_places.clear_cache()
         connection = Connection()
         metres = personal_places._nearest(connection, "rel", {"kind": "category", "category": "step_free_station"})
-        self.assertEqual(metres, {"a": 480.0})
-        self.assertEqual(connection.statements, ["-- evidence:place-nearest-step-free"])
-        self.assertIn("s.step_free", personal_places.NEAREST_STEP_FREE_SQL)
+        self.assertAlmostEqual(metres["a"], 480.0, delta=1)
+        self.assertEqual(connection.statements, ["-- evidence:place-step-free-points", "-- evidence:place-area-points"])
+        self.assertIn("s.step_free", personal_places.STEP_FREE_POINTS_SQL)
 
 
 class QuickClaudeTests(unittest.TestCase):

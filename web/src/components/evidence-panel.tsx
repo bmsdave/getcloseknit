@@ -68,6 +68,7 @@ import { AreaPanelActions, SaveAreaButton } from "./area-save-actions";
 import { WatchListings } from "./watch-listings";
 import { KnitIcon } from "./knit/knit-icon";
 import { scopeName } from "@/lib/scope-name";
+import { track } from "@/lib/usage";
 
 export type PriceUnit = AreaUnit;
 
@@ -189,6 +190,12 @@ export function EvidencePanel(props: EvidencePanelProps) {
     if (document.activeElement?.matches("[data-testid='sheet-handle']")) return;
     if (props.selected && props.open) heading.current?.focus({ preventScroll: true });
   }, [props.selected, props.open]);
+  // Journey 1's "opened an area" (docs/critical-user-journeys.md): once per area the view shows, from My match's
+  // list or pins (it has a way back to My match) or the map.
+  const openedFrom = props.back ? "shortlist" : "map";
+  useEffect(() => {
+    if (props.selected) track("area_open", { from: openedFrom, area: props.selected });
+  }, [props.selected, openedFrom]);
 
   // UX-42: before anything is selected there is no content to fill a panel:
   // one line names the next action and the map stays visible.
@@ -216,7 +223,7 @@ export function EvidencePanel(props: EvidencePanelProps) {
       data-view={full ? "full" : "peek"} aria-live={full ? undefined : "polite"}>
       <header className="area-brief__head">
         {props.back && !props.back.inHeader && (
-          <button type="button" className="area-brief__back link-button" data-testid="area-view-back" onClick={props.back.onBack}>
+          <button type="button" className="area-brief__back link-button" data-control="area.back" data-testid="area-view-back" onClick={props.back.onBack}>
             <span aria-hidden="true">← </span>{props.back.label}
           </button>
         )}

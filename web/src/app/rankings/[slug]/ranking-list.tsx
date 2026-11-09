@@ -87,7 +87,7 @@ export function RankingList({ rows, column, showParent }: {
                   <Link href={row.href}>{row.name}</Link>
                   {showParent && <span className="area-page__note area-page__parent-inline">{row.parentName ?? UNKNOWN}</span>}
                   {/* A full load: the map reads its query on boot. */}
-                  <a href={row.mapHref} className="ranking-list__map" data-testid="ranking-on-map" aria-label={`${row.name} on the map`}>
+                  <a href={row.mapHref} className="ranking-list__map" data-control="rankings.row-map" data-testid="ranking-on-map" aria-label={`${row.name} on the map`}>
                     On map <span aria-hidden="true">↗</span>
                   </a>
                 </th>
@@ -99,7 +99,7 @@ export function RankingList({ rows, column, showParent }: {
                 {comparable && (
                   <td className="ranking-list__action">
                     {row.compareId && (
-                      <button type="button" className="area-save-actions__button ranking-list__compare" data-testid="ranking-add-to-compare"
+                      <button type="button" className="area-save-actions__button ranking-list__compare" data-control="rankings.compare" data-testid="ranking-add-to-compare"
                         aria-pressed={inCompare} aria-label={`Add ${row.name} to compare`}
                         onClick={() => toggle(row)}>
                         {mark(inCompare ? "check" : "swap")}<span className="ranking-list__compare-label">{inCompare ? "In compare" : "Add to compare"}</span>
@@ -116,12 +116,12 @@ export function RankingList({ rows, column, showParent }: {
         <div className="ranking-next" data-testid="ranking-next">
           <div className="ranking-next__row" role="group" aria-label="Next steps">
             {top.length > 1 && (
-              <button type="button" className="area-save-actions__button" data-testid="ranking-compare-top" onClick={compareTop}>
+              <button type="button" className="area-save-actions__button" data-control="rankings.compare" data-testid="ranking-compare-top" onClick={compareTop}>
                 {mark("swap")} Compare the top {top.length}
               </button>
             )}
             {/* r3 #26 (CUJ05 board step 3): My match with the household's own budget (to buy), else asking for one. */}
-            <a className="area-save-actions__button" href={findBudgetHref(budget)} data-testid="ranking-in-budget">
+            <a className="area-save-actions__button" href={findBudgetHref(budget)} data-control="rankings.find-budget" data-testid="ranking-in-budget">
               {mark("search")} In my budget
             </a>
           </div>

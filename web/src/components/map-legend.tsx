@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
+import { BUILD_ERAS, isCategoricalLayer } from "@/lib/build-age";
 import type { MapDefinition } from "@/lib/contracts";
 import { visibleTicks } from "@/lib/legend-ticks";
 import { effectiveScaleMode, linearRampPosition, percentileStops, type LegendScaleMode, type LegendStop } from "@/lib/legend-scale";
@@ -27,6 +28,7 @@ import {
   stopsRange,
 } from "@/lib/price-scale";
 
+import { showsPlanningControls } from "@/lib/map-planning-controls";
 import { BivariateLegendCompact } from "./bivariate-legend";
 import { RampSatin, SatinSquare } from "./ramp-knit";
 
@@ -152,7 +154,7 @@ export function useViewBreaks(props: Pick<MapLegendProps, "inView" | "metric">):
 
 /** The store key of the reader's own scale for this legend's layer (lib/legend-range.ts); null where none applies. */
 export function ownScaleKey(props: Pick<MapLegendProps, "metric" | "scaleMode">): string | null {
-  if (props.metric.bivariate || props.metric.id === "personal-match") return null;
+  if (props.metric.bivariate || props.metric.id === "personal-match" || isCategoricalLayer(props.metric.id)) return null;
   return legendScaleKey(props.metric.id, effectiveScaleMode(props.metric.id, props.scaleMode, false));
 }
 
@@ -218,6 +220,12 @@ function RampLegend(props: MapLegendProps) {
             <span className="map-legend-key" aria-hidden="true" style={{ background: noDataColour(theme) }} />
             {" "}{NO_DATA_LABEL}
           </span>
+        </span>
+      )}
+      {showsPlanningControls(props.metric.id) && (
+        <span className="map-legend-typical map-legend-keys" data-testid="legend-planning-controls">
+          <span><span className="map-legend-outline map-legend-outline--dashed" aria-hidden="true" /> Conservation area</span>
+          <span><span className="map-legend-outline map-legend-outline--dotted" aria-hidden="true" /> Article 4</span>
         </span>
       )}
       {isWildlifeMetric(props.metric.id) && <span className="map-legend-note" data-testid="legend-wildlife-note">Seen, not absent</span>}
@@ -369,6 +377,18 @@ function legendScale(
   }
   const breaks = (stopsOverride ?? metric.legend).map((stop) => stop.value);
   const stops = stopsOverride ?? metric.legend;
+  if (isCategoricalLayer(metric.id)) {
+    // One satin block per era, oldest first, each ticked with its first year under its middle.
+    const count = BUILD_ERAS.length;
+    return {
+      colours: BUILD_ERAS.map((era) => era.colour),
+      ticks: BUILD_ERAS.map((era, index) => ({ position: (index + 0.5) / count, label: era.tick })),
+      testId: "legend-eras", note: "Coloured by the era most homes were built in",
+      ariaLabel: `${metric.label} colour legend: ${BUILD_ERAS.map((era) => `${era.label} ${era.years}`).join(", ")}`,
+      steps: count,
+      position: (value) => Math.min(1, Math.max(0, (value - 0.5) / count)),
+    };
+  }
   if (metric.id === "personal-match") {
     // 7 bands by percentile among the scored areas, one block each, least like the search (deep red)
     // to best match (deep blue); an area that fails a Must is hatched (keyed). Per user only.

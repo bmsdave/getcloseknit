@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { AreaFullPage } from "@/components/area-full-page";
 import { SectionSeedProvider } from "@/components/section-seed";
+import { packSeed } from "@/lib/section-seed";
 import { readAreaPageSeed } from "@/lib/area-page-seed";
 import { beginRender } from "@/lib/server-render";
 import { areaGuideMetadata } from "@/components/area-pages-guide";
@@ -15,13 +16,13 @@ import { loadAreaTrail } from "@/lib/area-pages-data";
 import { areaCrumbs } from "@/lib/entity-nav";
 import { formatPricePerSquareMetre } from "@/lib/overview-scorecard";
 import type { AddressId, GeographyId, Carrier } from "@/lib/contracts";
-import { isTransientStatus, serverArea, serverStandouts } from "@/lib/deployment";
+import { isTransientStatus, serverArea, serverDefaults, serverStandouts } from "@/lib/deployment";
 import { unavailablePage } from "@/components/unavailable-page";
 import { applyEnvDefaults, parseMapState } from "@/lib/map-state";
 import { isUprn } from "@/lib/property-profile";
 import { loadPropertyProfile } from "@/lib/property-profile-server";
 import { regionScope, scopeName } from "@/lib/scope-name";
-import { areaSearchDescription, areaSearchTitle, NOT_FOUND_METADATA, pageMetadata, placeJsonLd, siteOrigin } from "@/lib/seo";
+import { areaSearchDescription, areaSearchTitle, gssIdentifier, NOT_FOUND_METADATA, pageMetadata, placeJsonLd, releaseDate, siteOrigin } from "@/lib/seo";
 import { BreadcrumbData } from "@/components/breadcrumb-data";
 
 interface AreaPageProps {
@@ -57,13 +58,19 @@ export async function generateMetadata({ params }: Pick<AreaPageProps, "params">
   return pageMetadata({ title: headline.title, description: headline.description, path: areaPath({ geographyId: geography }), image: null });
 }
 
-/** schema.org Place for the area, beside the page. */
+/**
+ * schema.org Place for the area, beside the page: its GSS code and the areas, region and country it sits in, and
+ * the page's dateModified (the day the served data release was cut).
+ */
 async function PlaceData({ geography }: { geography: GeographyId }) {
-  const [headline, origin, trail] = await Promise.all([areaHeadline(geography), siteOrigin(), loadAreaTrail(geography)]);
+  const [headline, origin, trail, defaults] = await Promise.all([areaHeadline(geography), siteOrigin(), loadAreaTrail(geography), serverDefaults()]);
   if (!headline || !origin) return null;
+  const parents = trail.filter((area) => area.geographyId !== geography)
+    .map((area) => ({ name: area.name, path: areaPath(area), administrative: area.carrier === "lad" }));
   const data = placeJsonLd(origin, {
     name: headline.name, path: areaPath({ geographyId: geography }), description: headline.description,
     region: scopeName(regionScope(trail[0]?.regionCode)), administrative: geography.startsWith("uk:lad:"),
+    identifier: gssIdentifier(geography), parents, dateModified: releaseDate(defaults.served?.productReleaseId),
   });
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: data }} />;
 }
@@ -112,7 +119,7 @@ export default async function AreaPage({ params, searchParams }: AreaPageProps) 
   ]);
   const crumbs = areaCrumbs(trail, area.friendly?.friendlyName?.trim() || area.summary?.name || null);
   return (
-    <SectionSeedProvider seed={seed}>
+    <SectionSeedProvider seed={packSeed(seed)}>
     <AreaFullPage
       geographyId={geography}
       mode={mode}

@@ -106,5 +106,95 @@ class ReportCardObservationTests(unittest.TestCase):
                          [("inspection-legacy", "Overall effectiveness", "Good")])
 
 
+def final_row(urn, period, attainment8, grade5, pupils="180", breakdown="Total"):
+    return {"school_urn": urn, "time_period": period, "breakdown_topic": "Total", "breakdown": breakdown,
+            "attainment8_average": attainment8, "engmath_95_percent": grade5, "pupil_count": pupils}
+
+
+class UngradedVisitTests(unittest.TestCase):
+    def year(self, **dates):
+        row = {**LONDON, "Ungraded inspection overall outcome": "School remains Outstanding", **dates}
+        [visit] = [o for o in etl_schools.observations(row, "src") if o["measure"] == "Ungraded inspection"]
+        return visit["academicYear"]
+
+    def test_a_visit_counts_in_the_year_it_took_place(self):
+        self.assertEqual(self.year(**{"Date of latest ungraded inspection": "03/07/2024",
+                                      "Ungraded inspection publication date": "18/09/2024"}), "2023/24")
+
+    def test_the_publication_date_stands_in_when_the_visit_has_no_date(self):
+        self.assertEqual(self.year(**{"Date of latest ungraded inspection": "NULL",
+                                      "Ungraded inspection publication date": "18/09/2024"}), "2024/25")
+
+
+class FinalKs4Tests(unittest.TestCase):
+    """A full run labels GCSE results from DfE's final 2024/25 school table, not the provisional file."""
+
+    def test_the_final_years_whole_cohort_rows(self):
+        results = etl_schools.ks4_results([
+            final_row("1", "202425", "52.1", "61.0"), final_row("1", "202324", "50.0", "58.0"),
+            final_row("2", "202425", "40.0", "30.0", breakdown="Boys")])
+        self.assertEqual(list(results), ["1"])
+        self.assertEqual(results["1"]["attainment8_average"], "52.1")
+
+    def test_observations_name_the_final_release(self):
+        observations = etl_schools.ks4_observations(final_row("1", "202425", "52.1", "z"))
+        self.assertEqual([(o["measure"], o["value"], o["suppressed"], o["cohortSize"]) for o in observations],
+                         [("Attainment 8", 52.1, False, 180), ("Grade 5+ in English and maths (%)", None, True, 180)])
+        self.assertTrue(all(o["academicYear"] == "2024/25" and o["sourceRelease"] == "src-dfe-ks4-2024-25-final"
+                            for o in observations))
+        self.assertNotIn("provisional", etl_schools.KS4_RELEASE)
+
+
+class LatestKs4Tests(unittest.TestCase):
+    """`etl_schools.py ks4`: the attributes the map card and REST ranking read take the newest KS4 year the
+    active release holds in school_observation, with that year's own release (provisional or final)."""
+    RELEASE = "src-dfe-ks4-schools-2025-26-provisional"
+    URL = "https://api.education.gov.uk/statistics/v1/data-sets/x/csv"
+    ATTRIBUTES = {"observations": [
+        {"kind": "performance", "academicYear": "2024/25", "measure": "Attainment 8", "value": 50.0,
+         "sourceRelease": "src-dfe-ks4-2024-25-provisional"},
+        {"kind": "performance", "academicYear": "2023/24", "measure": "Progress 8", "value": 0.4},
+        {"kind": "inspection-legacy", "measure": "Overall effectiveness", "value": "Good"}],
+        "missingObservations": ["Progress 8 for 2024/25 (not published; 2023/24 shown)", "Other"]}
+
+    def rows(self):
+        def row(urn, kind, year, value, release, cohort=180):
+            return {"urn": urn, "observation_kind": kind, "academic_year": year, "cohort_size": cohort,
+                    "value": {"value": value, "suppressed": value is None}, "source_release_id": release,
+                    "source_url": self.URL}
+        return [row("1", "ks4-attainment8", "2025/26", 51.5, self.RELEASE),
+                row("1", "ks4-em-grade5", "2025/26", None, self.RELEASE),
+                row("1", "ks4-attainment8", "2024/25", 50.2, "src-dfe-cscp-ks4-2024-25"),
+                row("2", "ks4-attainment8", "2024/25", 44.0, "src-dfe-cscp-ks4-2024-25")]
+
+    def test_only_the_newest_year(self):
+        year, results = etl_schools.latest_ks4(self.rows())
+        self.assertEqual(year, "2025/26")
+        self.assertEqual(sorted(results), ["1"])
+        self.assertEqual(sorted(results["1"]), ["ks4-attainment8", "ks4-em-grade5"])
+
+    def test_replaces_the_gcse_observations_and_rewrites_the_notes(self):
+        year, results = etl_schools.latest_ks4(self.rows())
+        updated = etl_schools.with_ks4(self.ATTRIBUTES, results["1"], year)
+        gcse = [(o["measure"], o["academicYear"], o["value"], o["suppressed"], o["sourceRelease"], o["sourceUrl"])
+                for o in updated["observations"] if o["measure"] in ("Attainment 8", "Grade 5+ in English and maths (%)")]
+        self.assertEqual(gcse, [("Attainment 8", "2025/26", 51.5, False, self.RELEASE, self.URL),
+                                ("Grade 5+ in English and maths (%)", "2025/26", None, True, self.RELEASE, self.URL)])
+        self.assertIn({"kind": "inspection-legacy", "measure": "Overall effectiveness", "value": "Good"},
+                      updated["observations"])
+        self.assertEqual(updated["missingObservations"],
+                         ["Other", "Progress 8 for 2024/25 and 2025/26 (not published; 2023/24 shown)"])
+
+    def test_a_school_without_the_newest_year_says_so(self):
+        updated = etl_schools.with_ks4(self.ATTRIBUTES, {}, "2025/26")
+        self.assertFalse([o for o in updated["observations"] if o["measure"] == "Attainment 8"])
+        self.assertIn("GCSE results 2025/26 (no published school-level figures)", updated["missingObservations"])
+
+    def test_reads_only_the_active_releases_ks4_measures(self):
+        sql = etl_schools.LATEST_KS4_SQL
+        self.assertIn("active_product_release", sql)
+        self.assertIn("observation_kind = ANY(%(kinds)s)", sql)
+
+
 if __name__ == "__main__":
     unittest.main()

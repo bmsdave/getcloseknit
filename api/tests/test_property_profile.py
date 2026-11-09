@@ -747,7 +747,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(len(out["candidates"]), 2)
         self.assertTrue(all(candidate["uprn"] is None for candidate in out["candidates"]))
         self.assertEqual(out["confidence"], "none")
-        self.assertIn("addressId", out["caveats"][-1])
+        self.assertIn("addressId", out["caveats"][-2])  # [-1]: the alias move (tool_aliases)
 
     def test_home_prices_tool_valuation_only_with_the_flag(self):
         tools._CATALOGUE["rel-test"] = {"productReleaseId": "rel-test", "metrics": []}

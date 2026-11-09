@@ -12,9 +12,10 @@
 
 export type UsageName =
   | "page_view" | "engagement" | "search" | "search_empty" | "match_run" | "area_open"
-  | "portal_click" | "brief_share" | "watch_open" | "client_error" | "wizard_open" | "wizard_review" | "wizard_show"
+  | "portal_click" | "brief_share" | "watch_open" | "client_error" | "match_open"
+  | "guided_open" | "guided_close" | "guided_done"
   | "layer_view" | "layer_subview" | "layer_time" | "area_select" | "map_view" | "zone_change" | "section_open"
-  | "tailor_saved" | "profile_link" | "match_edit";
+  | "tailor_saved" | "profile_link" | "match_edit" | "share_save" | "ui_click" | "panel_open" | "panel_close";
 export type UsageProps = Record<string, string | number | boolean | null | undefined>;
 export type AnalyticsMode = "off" | "anonymous" | "counted";
 
@@ -60,28 +61,47 @@ export function pagePath(pathname: string): string {
 }
 
 const KNOWN_SOURCES: [RegExp, string][] = [
-  [/(^|\.)claude\.ai$/, "claude"], [/(^|\.)chatgpt\.com$|(^|\.)openai\.com$/, "chatgpt"],
+  // AI assistants: one name per engine, from its referrer or a utm_source it adds (ChatGPT sends
+  // utm_source=chatgpt.com). api/area_api/usage.py AI_SOURCES knows the same names and groups them as "ai".
+  [/(^|\.)claude\.ai$|^claude$/, "claude"], [/(^|\.)chatgpt\.com$|(^|\.)openai\.com$|^chatgpt$|^openai$/, "chatgpt"],
+  [/(^|\.)perplexity\.ai$|^perplexity$/, "perplexity"], [/^(gemini|bard)\.google\.com$|^gemini$/, "gemini"],
+  [/^copilot\.microsoft\.com$|^copilot\.cloud\.microsoft$|^copilot$/, "copilot"],
+  [/(^|\.)deepseek\.com$|^deepseek$/, "deepseek"], [/(^|\.)grok\.com$|^grok$/, "grok"],
+  [/^chat\.mistral\.ai$|^mistral$/, "mistral"], [/(^|\.)meta\.ai$/, "meta-ai"], [/(^|\.)phind\.com$/, "phind"],
   [/(^|\.)google\./, "google"], [/(^|\.)bing\.com$/, "bing"], [/(^|\.)duckduckgo\.com$/, "duckduckgo"],
-  [/(^|\.)perplexity\.ai$/, "perplexity"], [/(^|\.)t\.me$|telegram/, "telegram"], [/whatsapp/, "whatsapp"],
+  [/(^|\.)t\.me$|telegram/, "telegram"], [/whatsapp/, "whatsapp"],
 ];
+
+/** A referring host or a utm_source as the source's one name: chatgpt.com and chat.openai.com are both chatgpt. */
+export function sourceName(raw: string): string {
+  const host = raw.replace(/^www\./, "");
+  return KNOWN_SOURCES.find(([pattern]) => pattern.test(host))?.[1] ?? host.slice(0, 60);
+}
 
 /** Where a visit came from: an invite, a utm_source, or the referring site's name; null within the site. */
 export function trafficSource(referrer: string, search: string, origin: string): string | null {
   const params = new URLSearchParams(search);
   if (params.has("invite")) return "invite";
   const utm = params.get("utm_source")?.toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 40);
-  if (utm) return utm;
+  if (utm) return sourceName(utm);
   if (!referrer) return null;
   let host: string;
   try {
     const url = new URL(referrer);
     // An accepted invite posts from /?invite=… and lands on / (api/area_api/invites.py).
     if (url.origin === origin) return url.searchParams.has("invite") ? "invite" : null;
-    host = url.hostname.replace(/^www\./, "");
+    host = url.hostname;
   } catch {
     return null;
   }
-  return KNOWN_SOURCES.find(([pattern]) => pattern.test(host))?.[1] ?? host.slice(0, 60);
+  return sourceName(host);
+}
+
+/** A link's campaign tags (utm_medium, utm_campaign): short slugs only, never the rest of the address. */
+export function campaignTags(search: string): { medium: string | null; campaign: string | null } {
+  const params = new URLSearchParams(search);
+  const slug = (key: string) => params.get(key)?.toLowerCase().replace(/[^a-z0-9_.-]/g, "").slice(0, 40) || null;
+  return { medium: slug("utm_medium"), campaign: slug("utm_campaign") };
 }
 
 /** A shared link's kind from the address fragment (never its contents): a search, a shortlist or a brief. */
@@ -112,7 +132,13 @@ let queue: QueuedEvent[] = [];
 // The map layer on screen, so engaged time can be split by layer (UsageTracker reads it on each tick).
 let currentLayer: string | null = null;
 let lastMapView = 0;
+// Told of every event, even with analytics off: panels (usage-panels.ts) count My match's edits as choices.
+let observer: ((name: UsageName) => void) | null = null;
 const MAP_VIEW_GAP_MS = 2000;
+
+export function observeUsage(next: (name: UsageName) => void): void {
+  observer = next;
+}
 
 export function setUsageLayer(layer: string | null): void {
   currentLayer = layer;
@@ -222,6 +248,7 @@ if (typeof window !== "undefined") teamBrowser();
 
 /** Queue one event; batches go out every few seconds and when the page is hidden. */
 export function track(name: UsageName, props: UsageProps = {}): void {
+  observer?.(name);
   if (currentMode() === "off") return;
   queue.push({ name, props });
   if (queue.length >= MAX_QUEUE) flushUsage();

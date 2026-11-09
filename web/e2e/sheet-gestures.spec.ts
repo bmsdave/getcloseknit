@@ -578,12 +578,28 @@ test("a phone on its side shows the area as a right-side panel", async ({ page }
   await expect(page.getByTestId("sheet-handle")).toBeHidden();
 });
 
-test("the explorer page itself never scrolls or rubber-bands", async ({ page }) => {
+test("a drag on the top bar or the sheet never scrolls the page, and it never rubber-bands", async ({ page }) => {
   await openArea(page);
   const overscroll = await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY);
   expect(overscroll).toBe("none");
   const viewport = await page.evaluate(() => document.querySelector("meta[name='viewport']")?.getAttribute("content"));
   expect(viewport, "safe-area insets apply only with viewport-fit=cover").toContain("viewport-fit=cover");
-  const sizes = await page.evaluate(() => ({ scroll: document.scrollingElement!.scrollHeight, view: innerHeight }));
-  expect(sizes.scroll).toBeLessThanOrEqual(sizes.view);
+  // Browse areas under the map (SEO board item 4) makes the page taller than the screen; a finger up the top bar
+  // used to scroll it 24px under the fixed bar and sheet.
+  const pill = (await page.getByTestId("top-bar-pill").boundingBox())!;
+  await drag(page, pill.x + 60, pill.y + pill.height / 2, 1);
+  expect(await page.evaluate(() => scrollY), "the top bar").toBe(0);
+  await drag(page, 200, 700, 300);
+  expect(await page.evaluate(() => scrollY), "the sheet").toBe(0);
+});
+
+test("a swipe up off the bar and the sheet still scrolls the page down to Browse areas", async ({ page }) => {
+  await openArea(page);
+  const browse = page.getByTestId("browse-areas");
+  await expect(browse).not.toBeInViewport();
+  const legend = (await page.getByTestId("map-legend").first().boundingBox())!;
+  const y = legend.y + legend.height / 2;
+  await drag(page, legend.x + legend.width / 2, y, Math.max(1, y - 260));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await expect(browse).toBeInViewport();
 });

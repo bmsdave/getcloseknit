@@ -107,6 +107,29 @@ class PayloadTests(unittest.TestCase):
             uk_hpi.area_hpi(FakeReader(), "not-an-area")
 
 
+class PublishedChangeTests(unittest.TestCase):
+    """Kensington and Chelsea over a year: indices 94.7 -> 81.7 give -13.7, HMLR publishes -13.8."""
+    AUG_2025, AUG_2026 = date(2025, 8, 1), date(2026, 8, 1)
+
+    def test_the_published_12_month_change_wins(self):
+        series = {self.AUG_2025: (1396156, 94.7, 2.8), self.AUG_2026: (1204072, 81.7, -13.8)}
+        self.assertEqual(uk_hpi.change_pct(series, self.AUG_2026, 1), -13.8)
+
+    def test_without_it_the_unrounded_index_from_the_average_price(self):
+        series = {self.AUG_2025: (1396156, 94.7, None), self.AUG_2026: (1204072, 81.7, None)}
+        self.assertEqual(uk_hpi.change_pct(series, self.AUG_2026, 1), -13.8)
+        older = {date(2016, 8, 1): (1000000, 70.0, None), self.AUG_2026: (1204072, 81.7, -13.8)}
+        self.assertEqual(uk_hpi.change_pct(older, self.AUG_2026, 10), 20.4)  # not 16.7 from the indices
+        self.assertIsNone(uk_hpi.change_pct(older, self.AUG_2026, 5))
+
+    def test_payload_reads_the_published_change_of_the_latest_month(self):
+        rows = [{**row, "change_12m": -10.0} if row["borough"] == "E09000007" and row["month"] == date(2026, 7, 1)
+                else row for row in _rows()]
+        payload = uk_hpi.hpi_payload("uk:lad:E09000007", {"id": "uk:lad:E09000007", "name": "Camden"}, rows, [])
+        self.assertEqual(payload["types"][0]["change"], {"1y": -10.0, "5y": -5.2, "10y": 9.2})
+        self.assertEqual(payload["types"][0]["regionChange"]["1y"], -3.2)  # London's has none here: its prices
+
+
 @unittest.skipIf(TestClient is None, "fastapi is not installed")
 class RouteTests(unittest.TestCase):
     def test_route_serves_the_envelope(self):

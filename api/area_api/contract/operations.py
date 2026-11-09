@@ -55,6 +55,28 @@ OPERATIONS: dict[str, dict[str, Any]] = {
                     "/api/v1/tiles/areas; London's alone with the flag off.",
         response_description="The map's coverage",
         responses=errors({503: NO_RELEASE})),
+    "getReachMeta": dict(
+        response_model=models.ReachMetaResponse,
+        description="The reach map's order and bands (docs/reach-map.md), fetched once when reach opens. Behind "
+                    "CLOSE_KNIT_REACH_MAP: off, available is false, reason is withheld, every key is kept with a null "
+                    "value and no data is read. A flag-on network with nothing loaded says reason not-loaded. "
+                    "?coverage=england returns England's order and bands (every England LSOA), behind "
+                    "CLOSE_KNIT_REACH_ENGLAND, which also needs CLOSE_KNIT_REACH_ALL_TRANSPORT.",
+        response_description="reach-meta.v1",
+        responses=errors({503: NO_RELEASE})),
+    "getReachRow": dict(
+        response_model=models.ReachRowResponse,
+        description="One destination LSOA's minutes from every origin in meta's order, one byte each as base64: 0-120 "
+                    "minutes, 255 none. Direction: from the origin to this LSOA. The LSOA id is all the request "
+                    "says about a pin. Behind CLOSE_KNIT_REACH_MAP; a weak band (late-evening, saturday) also behind "
+                    "CLOSE_KNIT_REACH_WEAK_BANDS: off, the same shape with nulls and withheld names the flag. "
+                    "Immutable with ?v= at the row's matrixVersion. ?coverage=england reads England's sparse matrix "
+                    "(behind CLOSE_KNIT_REACH_ENGLAND), dense in England's order, with `computed` naming the origins "
+                    "routed so far.",
+        response_description="reach-row.v1",
+        responses=errors({400: "invalid-area, invalid-band, invalid-mode or invalid-coverage, with what is allowed",
+                          404: "outside-reach: London's reach covers London only; England's has no row for the "
+                               "area"})),
     "getScope": dict(
         response_model=models.ScopeResponse,
         description="{schemaVersion, id, level: region|nation, name, served: [{id, code, name}], bbox: [west, "
@@ -64,6 +86,14 @@ OPERATIONS: dict[str, dict[str, Any]] = {
                     "does.",
         response_description="The served scope",
         responses=errors({400: "Unknown region code"})),
+    "getAreaPairs": dict(
+        response_model=models.AreaPairsResponse,
+        description="The pairs behind the \"<area> vs <area>\" pages: each pair of local authorities of the same "
+                    "region that share a border or face each other across water (under 500 m, no other council "
+                    "between; migration 138), once, a < b by id. Never two regions' councils and never every pair "
+                    "of a region. Cut to the served scope (London with CLOSE_KNIT_ENGLAND off); empty before "
+                    "migration 138.",
+        response_description="The neighbouring pairs"),
     "getMapLabels": dict(
         response_description="GeoJSON FeatureCollection of Points whose properties are kind (borough or district), "
                              "code (GSS code or outward code), label (\"Bromley\", \"BR6 · Orpington\"), name (or "
@@ -254,7 +284,8 @@ OPERATIONS: dict[str, dict[str, Any]] = {
         responses=errors({400: "invalid-query (point outside London, or limit out of range)"})),
     "getAreaFlood": dict(
         response_description="area-flood.v1: available, riversSea and surfaceWater ({shares: {very-low, low, "
-                             "medium, high}, highestBand} or null when not loaded), dwelling ({uprn, riversSea, "
+                             "medium, high}, highestBand, highestMappedBand, atRiskShare, highestBandRule} or null "
+                             "when not loaded), dwelling ({uprn, riversSea, "
                              "surfaceWater} or null), sourceVersion, attribution, caveats",
         responses=errors({400: "invalid-query",
                           404: "area-not-found",
@@ -318,6 +349,36 @@ OPERATIONS: dict[str, dict[str, Any]] = {
         responses=errors({400: "invalid-query",
                           404: "area-not-found",
                           503: "release-unavailable"})),
+    "getAreaBuildAge": dict(
+        response_description="area-build-age.v1 evidence envelope: value null before load, else {geographyId, "
+                             "period, homes, datedHomes, unknownHomes, eras [{id, label, years, homes, share}] "
+                             "oldest first (victorian = before 1900, edwardian, interwar, postwar, late-20th, "
+                             "modern), dominant {id, label, years, era 1-6, share, mostly} (null under 50 homes of "
+                             "known period), line (the card's words, null with dominant), sourceVersions}; "
+                             "confidence, evidence (build-age), sources, caveats. Homes on the valuation list, "
+                             "never one home's build period.",
+        responses=errors({400: "invalid-query",
+                          404: "area-not-found",
+                          503: "release-unavailable"})),
+    "getAreaPlanningTrends": dict(
+        response_description="area-planning-trends.v1 evidence envelope: value null before load, else {geographyId, "
+                             "window {first, last} (three full years), source (datahub = London neighbourhood "
+                             "counts, ps2 = the council's), homeWorks and refusals (each null without enough "
+                             "decisions: {value (a year per 1,000 homes / % refused), decided, carrierId (the area "
+                             "the figure is from), quality, compare {label, value}, line (the card's words)}), years "
+                             "[{year, decided, refused, quarters}] from 2019 (decided null where the datahub feed is "
+                             "incomplete), kinds (London, migration 143; null outside the datahub: [{kind (loft, "
+                             "rear, side, basement, outbuilding, front, windows), label, approval (% granted), "
+                             "decided, granted, carrierId, quality, where (a fallback's area name), compare {label, "
+                             "value: London's}, line}] with 20 decisions or more), renovation (null without its "
+                             "parts: {value (0-100, higher is easier), regionPercentile, approval, "
+                             "restrictedShare, conservationShare, article4Share, listed, homes, decided, quality, "
+                             "carrierId, line}), sourceVersions}; confidence, evidence (planning-home-works, "
+                             "planning-refusal-rate, planning-renovation), sources, caveats. Counts only, never an "
+                             "application.",
+        responses=errors({400: "invalid-query",
+                          404: "area-not-found",
+                          503: "release-unavailable"})),
     "getGoodValue": dict(
         response_description="good-value.v1: homeType, available, minimumSales (20), peers (50), scoreKeys "
                              "(safety, schools, station, quiet, parks, air), areas [{geographyId, typicalPrice, "
@@ -332,7 +393,9 @@ OPERATIONS: dict[str, dict[str, Any]] = {
     "getAreaHome": dict(
         response_description="area-home.v1: available, borough ({id, name}), extend ({restrictedShare, "
                              "conservationShare, article4Share, listed {gradeI, gradeIIStar, gradeII, total}, "
-                             "regionPercentile, regionShare, article4Data published|not-published|null}), "
+                             "regionPercentile, regionShare, article4Data published|not-published|null, "
+                             "otherArticle4 {share, count, directions [{reference, share, verifyUrl}]}: directions on "
+                             "other permitted development such as change of use, null when none are published}), "
                              "broadband ({share, regionPercentile, regionShare, premises, boroughFullFibreShare}), "
                              "settled ({share, regionPercentile, regionShare, residents}), notes, sourceVersions, "
                              "sources, caveats. Aggregates about places, never a person or a home."),
@@ -434,6 +497,15 @@ OPERATIONS: dict[str, dict[str, Any]] = {
         response_description="station-search.v1 (at most 10 stations of the active release)",
         responses=errors({400: "invalid-query",
                           503: "release-unavailable"})),
+    "searchFlightDestinations": dict(
+        response_description="flight-destinations.v1: up to 8 destinations (iata, name, country, ukAirports) with "
+                             "routeSource (caa with CLOSE_KNIT_FLIGHTS_CAA, else eurostat), period, attribution",
+        responses=errors({400: "invalid-query"})),
+    "getFlightDestination": dict(
+        response_description="flight-destination.v1: the destination and each English airport with a direct route "
+                             "(months, monthsLabel, seasonal, maybeEnded, mostlyCharter, flightMinutes); no passenger "
+                             "counts",
+        responses=errors({400: "invalid-query", 404: "destination-not-found"})),
     "listSchools": dict(
         response_model=models.SchoolSearchResponse,
         response_description="School discovery results"),
@@ -492,6 +564,24 @@ OPERATIONS: dict[str, dict[str, Any]] = {
                     "sourceRelease; per-pupil money is the published total ÷ FTE pupils of the same return.",
         response_description="A school-card.v1 payload",
         responses=errors({404: "School not found"})),
+    "listSchoolMeasures": dict(
+        response_model=models.SchoolMeasuresResponse,
+        description="Every measure a custom school ranking can weigh: results, trends, Ofsted, Parent View, "
+                    "admissions demand, workforce, finance and capacity. Pupil-mix measures are rankable only with "
+                    "CLOSE_KNIT_SCHOOL_PUPIL_MIX_RANKED on (withheld lists pupilMixRanked while it is off).",
+        response_description="A school-measures.v1 payload"),
+    "rankSchools": dict(
+        response_model=models.SchoolRankResponse,
+        description="Each state school in the pool (inside the served scope) that passes the Schools filter, the "
+                    "phase and every must range is scored by the weighted mean of its percentiles in the pool "
+                    "(direction-aware, ties share the best). A missing value is listed in missing and the score "
+                    "renormalises; a school with figures for under half the criteria weight counts in unscoredCount. "
+                    "Results values need a cohort of min_cohort. Independent schools come back unranked in independent. "
+                    "While CLOSE_KNIT_SCHOOL_PUPIL_MIX_RANKED is off a pupil-mix criterion is kept with withheld "
+                    "true and scores nothing.",
+        response_description="A school-rank.v1 payload",
+        responses=errors({400: "invalid-arguments (unknown measure, pool or filter; a pool outside the scope)",
+                          503: NO_RELEASE})),
     "getSchoolRanking": dict(
         response_model=models.SchoolRanking,
         description="KS4 axes (secondary only) rank by value, high to low, using the latest year published for the "
@@ -697,6 +787,14 @@ OPERATIONS: dict[str, dict[str, Any]] = {
         responses={**binary("application/vnd.mapbox-vector-tile"),
                    **errors({204: "No road link in this tile, zoom below 13, or migration 066 not applied",
                              400: "invalid-query (tile outside the zoom 0-22 pyramid)"})}),
+    "getPlanningControlTile": dict(
+        response_description="Mapbox Vector Tile; conservation_areas and article4_areas (householder Article 4 "
+                             "directions) carry name. Conservation areas: GLA and planning.data.gov.uk; Article 4: "
+                             "planning.data.gov.uk. Open Government Licence v3.0.",
+        responses={**binary("application/vnd.mapbox-vector-tile"),
+                   **errors({204: "No conservation area or Article 4 direction in this tile, zoom below 10, or "
+                                  "migration 143 not applied",
+                             400: "invalid-query (tile outside the zoom 0-22 pyramid)"})}),
     "getCanopyTile": dict(
         response_description="256 px palette PNG; each 10 m cell whose highest clear summer NDVI (Sentinel-2, 19 "
                              "June and 11 July 2025) is 0.4 or more is leaf green in four strengths (0.4, 0.5, "
@@ -717,6 +815,15 @@ OPERATIONS: dict[str, dict[str, Any]] = {
         responses={**text("text/csv"),
                    **errors({429: "rate-limited",
                              503: "release-unavailable | query-timeout"})}),
+    "downloadQuery": dict(
+        description="The download link of a query tool answer (docs/architecture/mcp-data-api.md §7.7): q is the "
+                    "normalised query, base64url JSON without its page. The rows (at most 50,000, a 20 s timeout) "
+                    "as CSV: rank, id, name, fit, then each fact's value and rating; lines starting with \"# \" "
+                    "carry the notice and the sources. Flags as on /mcp. Rate class default at cost 10.",
+        response_description="Attachment (Content-Disposition), Cache-Control public max-age=3600",
+        responses={**text("text/csv"),
+                   **errors({400: "invalid-query | unknown-field | coverage | people | too-broad",
+                             429: "rate-limited", 503: "release-unavailable | query-timeout"})}),
     "createMatches": dict(
         response_model=models.MatchPack,
         description="One model for every criterion. Each criterion gives an area a fit in [0, 1]: 1 inside its "

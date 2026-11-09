@@ -1,6 +1,7 @@
 """Claude's custom-criteria tools: presets, evaluating a criterion (best/worst areas, a map link that
 carries the criterion only in the fragment) and find_areas weighing custom criteria."""
 import unittest
+from unittest import mock
 from urllib.parse import urlsplit
 
 from tests.test_custom_criteria import KEBAB_CAFE, FakeConnection
@@ -51,6 +52,11 @@ class CustomToolTests(unittest.TestCase):
         self.assertIn(custom_criteria.PLACES_NOT_PEOPLE, out["caveats"])
 
     def test_evaluate_a_preset_in_the_direction_asked(self):
+        # The fixture's areas hold 1-3 places: below SHARE_MIN_SAMPLE the tool would read every share null.
+        with mock.patch.object(custom_criteria, "SHARE_MIN_SAMPLE", 1):
+            self._evaluate_a_preset_in_the_direction_asked()
+
+    def _evaluate_a_preset_in_the_direction_asked(self):
         out = tools.call_tool("evaluate_custom_criterion", self.context,
                               {"preset_id": "kebab-cafe", "direction": "lower", "area_ids": ["uk:lsoa:E01000001"]})
         value = out["value"]
@@ -60,9 +66,14 @@ class CustomToolTests(unittest.TestCase):
         url = urlsplit(value["mapUrl"])
         self.assertEqual(url.query, "layer=custom:kebab-cafe")
         self.assertNotIn("kebab", url.query.replace("custom:kebab-cafe", ""))
+        # The criterion alone (no fresh visitor's crime layer or budget weighting), as a v2 profile.
         profile = share_links.profile_from_link(value["mapUrl"])
-        self.assertEqual(profile["custom"][0]["criterion"]["sets"]["a"]["any"], [{"cuisine": "kebab"}, {"cuisine": "turkish"}])
-        self.assertEqual(profile["custom"][0]["direction"], "lower")
+        self.assertEqual([item["kind"] for item in profile["criteria"]], ["custom"])
+        custom = profile["criteria"][0]
+        self.assertEqual(custom["criterion"]["sets"]["a"]["any"], [{"cuisine": "kebab"}, {"cuisine": "turkish"}])
+        self.assertEqual(custom["direction"], "lower")
+        self.assertIn("layer=custom:kebab-cafe&selected=uk:lsoa:E01000001", value["areas"][0]["links"]["map"])
+        self.assertNotIn("layer=crime", str(value))
         self.assertIn(custom_criteria.PLACES_NOT_PEOPLE, out["caveats"])
         self.assertIn("evaluate_custom_criterion", PRIVATE_TOOLS)
 
@@ -104,6 +115,34 @@ class CustomToolTests(unittest.TestCase):
         plain = tools.call_tool("evaluate_custom_criterion", self.context, {"preset_id": "kebab-cafe"})
         self.assertEqual(plain["value"]["unknownAreaIds"], [])
 
+    def test_a_thin_share_reads_null_in_the_tool_with_its_sample(self):
+        # Persona run 2026-10-30 r2 (M6-indie-cafes): a 0:0 LSOA read its MSOA's single café as 1.0, percentile 51.
+        from tests.test_custom_criteria import AREAS, FAR, MID, NEAR, criterion, place
+        areas = [{**AREAS[0], "parent_id": "uk:msoa:E02000001"}, {**AREAS[1], "parent_id": "uk:msoa:E02000002"},
+                 {**AREAS[2], "parent_id": "uk:msoa:E02000001"}]
+        cafes = ([place(0, a=True, lsoa=NEAR)] + [place(790, a=True, lsoa=MID) for _ in range(4)]
+                 + [place(790, b=True, lsoa=MID) for _ in range(2)])
+
+        class Connection(FakeConnection):
+            def __init__(self):
+                super().__init__(places=cafes)
+
+            def execute(self, sql, params=()):
+                return areas if sql.startswith("-- evidence:place-area-points") else super().execute(sql, params)
+
+        class ShareReader(Reader):
+            _connect = Connection
+
+        context = tools.ToolContext(reader=ShareReader(), load_match_rows=lambda profile: [],
+                                    load_zone_lsoas=lambda zones: None)
+        out = tools.call_tool("evaluate_custom_criterion", context,
+                              {"criterion": criterion(formula="share"), "area_ids": [NEAR, MID, FAR]})
+        value = out["value"]
+        self.assertEqual({a["geographyId"]: (a["value"], a["regionPercentile"], a["sample"]) for a in value["areas"]},
+                         {NEAR: (None, None, 1), MID: (0.667, 0, 6), FAR: (None, None, 1)})
+        self.assertEqual([a["geographyId"] for a in value["best"] + value["worst"]], [MID, MID])
+        self.assertIn(custom_criteria.SHARE_TOO_FEW, out["caveats"])
+
     def test_malformed_area_ids_are_rejected(self):
         for bad in ("garbage", "uk:msoa:E02000829"):
             with self.assertRaises(tools.InvalidToolArguments):
@@ -117,8 +156,8 @@ class CustomToolTests(unittest.TestCase):
         self.assertIn(profile, self.profiles)
         custom = [item for item in profile["criteria"] if item["kind"] == "custom"]
         self.assertEqual(custom[0]["direction"], "lower")  # the preset's default
-        # Importance 5 puts it first with the budget (also 5, given first): budget, kebab-cafe, crime.
-        self.assertEqual([item["kind"] for item in profile["criteria"]], ["budget", "custom", "range"])
+        # Importance 5 puts it first; the default budget (also 5) sorts after the user's own: kebab-cafe, budget, crime.
+        self.assertEqual([item["kind"] for item in profile["criteria"]], ["custom", "budget", "range"])
         self.assertNotIn("schemaVersion", custom[0]["criterion"])
         self.assertEqual(out["value"]["areas"][0]["geographyId"], "uk:lsoa:E01000002")
         self.assertIn("custom:kebab-cafe", [f["factorId"] for f in out["value"]["areas"][0]["factors"]])

@@ -62,6 +62,8 @@ export interface EvidenceRow {
   sourceVersion: string;
   destinationId?: string;
   detail?: Record<string, number | null>;
+  /** A transit place routed through a hub: the quick end of its modelled range (match_model.routed_range_low). */
+  rangeLow?: number | null;
 }
 
 export interface Spec {
@@ -399,7 +401,7 @@ function scoreArea(profile: ModelProfile, criteria: Spec[], areaId: GeographyId,
     }
     components.push(component);
     const fit = component.fit ?? 0;
-    if (entry.must) { if (fit <= 0 && !relaxed.has(entry.id)) failures.push(`${entry.id}:outside`); }
+    if (entry.must) { if (fit <= 0 && !relaxed.has(entry.id) && !component.withinRangeLow) failures.push(`${entry.id}:outside`); }
     else if (fit <= 0) zero = true;
     else logSum += entry.weight * Math.log(fit);
   }
@@ -434,6 +436,11 @@ function componentFor(entry: Spec, profile: ModelProfile, rows: EvidenceRow[], a
   }
   const fit = rangeFit(value, entry.min, entry.max, entry.softMin, entry.softMax);
   const component = finish(entry, row, fit);
+  if (entry.kind === "place" && row.rangeLow !== undefined && row.rangeLow !== null) {
+    // A Must the median misses but the range's quick end meets: kept, unverified (may be within), median shown.
+    component.rangeLow = row.rangeLow;
+    if (fit <= 0 && entry.must && entry.max !== null && row.rangeLow <= entry.max) component.withinRangeLow = true;
+  }
   if (percentile !== null) component.percentile = round(percentile, 1);
   if (entry.kind === "place" && entry.item.kind === "place" && entry.item.targetMinutes !== undefined) component.targetMinutes = entry.item.targetMinutes;
   if (entry.kind === "range") component.layer = entry.layer;

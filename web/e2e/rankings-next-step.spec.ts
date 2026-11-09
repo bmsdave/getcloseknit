@@ -14,8 +14,9 @@ test("a ranking leads with a one-sentence takeaway and a bar beside each figure"
   // Colour is never the only cue: each bar has its figure as text beside it.
   await expect(rows.first().locator(".satin-value-bar__value")).toHaveText(/£[\d,]+ per m²/);
   // The first figure's bar is the longest.
-  const widths = await rows.locator(".satin-value-bar .satin rect").evaluateAll((rects) =>
-    rects.filter((_, index) => index % 3 === 0).map((rect) => Number(rect.getAttribute("width"))));
+  const widths = await rows.locator(".satin-value-bar rect.satin").evaluateAll((rects) =>
+    rects.map((rect) => Number(rect.getAttribute("width"))));
+  expect(widths).toHaveLength(count);
   expect(widths[0]).toBe(Math.max(...widths));
 });
 

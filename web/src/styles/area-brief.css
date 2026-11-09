@@ -175,8 +175,9 @@
 }
 .area-full__more-menu > summary::-webkit-details-marker { display: none; }
 .area-full__more-menu > summary:hover, .area-full__more-menu[open] > summary { border-color: var(--ink); }
+/* The ⋯ ends its row (area and postcode pages): the menu opens leftwards from it, never past the row's end. */
 .area-full__menu {
-  position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; display: grid; min-width: 180px; padding: 6px;
+  position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; display: grid; min-width: 180px; padding: 6px;
   border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); box-shadow: 0 8px 24px rgb(var(--ink-rgb) / .16);
 }
 .area-full__menu a {
@@ -184,8 +185,6 @@
   color: var(--ink); font-size: 14px; font-weight: 700; text-decoration: none;
 }
 .area-full__menu a:hover { background: var(--chip); }
-/* Narrow phones: the menu opens leftwards from the "…" so it never passes the screen edge. */
-@media (max-width: 399px) { .area-full__menu { left: auto; right: 0; } }
 
 /* Sources: the official name and code, and nowhere else. */
 .area-full__sources { margin: 32px 0 0; padding-top: 14px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13px; line-height: 1.5; }

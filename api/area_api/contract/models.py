@@ -560,7 +560,15 @@ class StandingInspection(Contract):
     grade: str | None
     framework: str | None
     year: str | None
+    inspectionDate: Annotated[str | None, Field(description="Start date of the standing inspection")] = None
+    verifyUrl: Annotated[str | None, Field(description="The school's Ofsted page, to check the newest report")] = None
+    note: Annotated[str | None, Field(
+        description="Why a report card has no overall grade, or that a grade over 3 years old needs checking")] = None
     ungradedVisit: UngradedVisit | None = None
+    latestVisitDate: Annotated[str | None, Field(
+        description="Start date of the newest inspection after the standing one (an ungraded visit)")] = None
+    latestVisitOutcome: Annotated[str | None, Field(
+        description="That visit's outcome as Ofsted published it, e.g. School remains Good")] = None
 
 
 class ReportCardArea(Contract):
@@ -585,6 +593,8 @@ class PackSchool(Contract):
     latestInspection: str | None
     standingInspection: StandingInspection | None = None
     reportCard: ReportCard | None = None
+    selective: Annotated[bool, Field(description="A selective (grammar) school: admits by entrance exam")] = False
+    verifyUrl: Annotated[str | None, Field(description="The school's Ofsted page")] = None
     sourceVersion: str
 
 
@@ -901,6 +911,15 @@ class MatchComponent(Contract):
     percentile: Annotated[float, Field(description="London percentile of the value", ge=0.0, le=100.0)] = None
     layer: str = None
     targetMinutes: int = None
+    rangeLow: Annotated[
+        float,
+        Field(description="A transit place routed through a hub: the quick end of its modelled minutes' range"),
+    ] = None
+    withinRangeLow: Annotated[
+        bool,
+        Field(description="A Must whose modelled minutes miss the limit but whose range's quick end (rangeLow) meets"
+                          " it: kept, unverified (may be within)"),
+    ] = None
     weight: Annotated[float, Field(description="Rank-order centroid weight; 0 for a Must", ge=0.0, le=1.0)]
     contribution: Annotated[float, Field(description="weight x fit", ge=0.0, le=1.0)]
     carrierGeographyId: GeographyId
@@ -1177,6 +1196,10 @@ class SchoolSummary(Contract):
     ] = None
     admissionEvidence: AdmissionEvidence
     sourceVersion: str
+    standingInspection: Annotated[StandingInspection | None, Field(
+        description="The standing Ofsted judgement with its dates (area lists)")] = None
+    verifyUrl: Annotated[str | None, Field(description="The school's Ofsted page")] = None
+    resultsUrl: Annotated[str | None, Field(description="The school's DfE performance tables page")] = None
 
 
 class SchoolSummaryResponse(Contract):
@@ -1327,6 +1350,97 @@ class CommuteRequest(Contract):
 
 class CustomCriterionRequest(Contract):
     criterion: dict[str, Any]
+
+
+class SchoolRankCriterion(Contract):
+    measure: Annotated[str, Field(description="A measure id from GET /api/v1/schools/measures")]
+    weight: Annotated[int, Field(ge=1, le=5)] = 3
+    direction: Annotated[Literal["", "higher", "lower"], Field(description="Blank takes the measure's default")] = ""
+    must_min: float | None = None
+    must_max: float | None = None
+
+
+class SchoolRankRequest(Contract):
+    criteria: Annotated[list[SchoolRankCriterion], Field(min_length=1, max_length=8)]
+    pool: Literal["near", "council", "region", "england"] = "region"
+    lat: float | None = None
+    lng: float | None = None
+    radius_km: Annotated[float, Field(ge=0.2, le=5.0)] = 1.5
+    council: Annotated[str | None, Field(description="council pool: the local authority's name")] = None
+    region: Annotated[str, Field(description="region pool: a region code")] = "E12000007"
+    phase: Literal["primary", "secondary", "all"] = "all"
+    filter: Annotated[str, Field(description="Schools filter v2 text, as the map's ?schools=")] = "on"
+    min_cohort: Annotated[int, Field(ge=10, le=100)] = 30
+    limit: Annotated[int, Field(ge=1, le=200)] = 50
+
+
+class SchoolRankPart(Contract):
+    measure: str
+    value: float
+    year: str | None
+    cohortSize: int | None
+    sourceRelease: str | None
+    percentile: float
+    weight: int
+
+
+class SchoolRankRow(Contract):
+    urn: Urn
+    name: str
+    phase: str | None
+    selective: Annotated[bool, Field(description="A selective (grammar) school: admits by entrance exam")] = False
+    rank: int
+    score: Annotated[float, Field(description="Weighted mean of the school's percentiles in the pool, 0-100")]
+    coverage: Annotated[float, Field(description="Share of the criteria weight the school has values for")]
+    parts: list[SchoolRankPart]
+    missing: list[str]
+    grade: Annotated[str | None, Field(description="The standing Ofsted grade; null for a report card")] = None
+    inspectionFramework: str | None = None
+    inspectionDate: Annotated[str | None, Field(description="Start date of the inspection behind the grade")] = None
+    latestVisitDate: Annotated[str | None, Field(description="The newest inspection after it (an ungraded visit)")] = None
+    latestVisitOutcome: str | None = None
+    inspectionNote: str | None = None
+    verifyUrl: Annotated[str | None, Field(description="The school's Ofsted page")] = None
+    resultsUrl: Annotated[str | None, Field(description="The school's DfE performance tables page")] = None
+
+
+class SchoolRankResponse(Contract):
+    schemaVersion: Literal["school-rank.v1"]
+    productReleaseId: str
+    pool: dict[str, Any]
+    phase: str
+    filter: str
+    minCohort: int
+    criteria: list[dict[str, Any]]
+    rankedCount: int
+    schools: list[SchoolRankRow]
+    unscoredCount: int
+    excludedCount: int
+    excluded: list[dict[str, Any]]
+    independent: list[dict[str, Any]]
+    withheld: list[str]
+    withheldCriteria: list[str]
+    warnings: list[str]
+    sources: list[str]
+    caveats: list[str]
+
+
+class SchoolMeasure(Contract):
+    id: str
+    label: str
+    unit: str
+    kind: str
+    defaultDirection: Literal["higher", "lower"]
+    pupilMix: bool
+    rankable: bool
+    description: str
+
+
+class SchoolMeasuresResponse(Contract):
+    schemaVersion: Literal["school-measures.v1"]
+    measures: list[SchoolMeasure]
+    pools: list[str]
+    withheld: list[str]
 
 
 class HomeFacts(Contract):
@@ -1886,7 +2000,8 @@ class SchoolInspectionCounts(Contract):
     weaknesses: int | None = None
     strengthAreas: list[str] | None = None
     weaknessAreas: list[str] | None = None
-    safeguarding: str | None = None
+    safeguarding: Annotated[str | None, Field(description="The published outcome; null when it is not in our data")] = None
+    safeguardingNote: Annotated[str | None, Field(description="Set when safeguarding is null: what the gap means")] = None
     improvePoints: Annotated[int | None, Field(description="null when the report text is not held")] = None
     inspectionDate: str | None = None
     definition: str | None = None
@@ -2708,6 +2823,30 @@ class ScopeResponse(Contract):
     outsideReason: Literal["outside-london", "outside-coverage"]
 
 
+class AreaPairSide(Contract):
+    id: GeographyId
+    name: Annotated[str, Field(description="As people say it (\"Bristol\", never \"Bristol, City of\")")]
+
+
+class AreaPairRegion(Contract):
+    code: Annotated[str, Field(examples=["E12000007"])]
+    name: str
+
+
+class AreaPair(Contract):
+    a: AreaPairSide
+    b: AreaPairSide
+    region: AreaPairRegion
+    acrossWater: Annotated[bool, Field(description="They face each other across water rather than share a border")]
+
+
+class AreaPairsResponse(Contract):
+    """Neighbouring local authorities of the same region (area-pairs.v1)."""
+
+    schemaVersion: Literal["area-pairs.v1"]
+    pairs: list[AreaPair]
+
+
 class CoverageRegion(Contract):
     id: str
     name: str | None
@@ -2743,6 +2882,101 @@ class MapCoverageResponse(Contract):
     regions: list[CoverageRegion]
     chunks: list[CoverageChunk]
     areaTiles: Annotated[AreaTiles | None, Field(description="Absent before migration 116")] = None
+
+
+class ReachBandEntry(Contract):
+    """One departure band of the reach map; every band is always listed."""
+
+    id: Literal["weekday-am", "weekday-day", "weekday-pm", "late-evening", "saturday"]
+    label: str
+    departure: Annotated[str, Field(examples=["Tuesday 08:00-09:00"])]
+    confidence: Literal["normal", "low"]
+    status: Annotated[Literal["ready", "withheld", "not-loaded"],
+                      Field(description="withheld: a weak band with CLOSE_KNIT_REACH_WEAK_BANDS off")]
+    version: Annotated[str | None, Field(description="Pass as ?v= on a row; null unless ready")]
+    caveat: str | None
+
+
+class ReachModeEntry(Contract):
+    """One way of travelling on the reach map; every mode is always listed."""
+
+    id: Literal["transit", "walk", "cycle", "car"]
+    label: str
+    status: Annotated[Literal["ready", "withheld", "not-loaded"],
+                      Field(description="withheld: a street mode with CLOSE_KNIT_REACH_STREET_MODES off")]
+    version: Annotated[str | None, Field(description="A street mode's ?v=; null for transit, whose bands carry theirs")]
+    caveat: str | None
+
+
+class ReachPinBlend(Contract):
+    """How the browser turns an exact tap into minutes (CLOSE_KNIT_REACH_EXACT_PINS): the `neighbours` area points
+    nearest the tap, weighted 1/max(km, floorKm)^power; a cell with trips under `minShare` of the weight is 255; a
+    street walk (the line times `detour`, `walkMetresPerMinute`) from each origin's point caps transit's minutes within
+    the cap; street ways (`paceModes`) instead scale each neighbour at least `paceMinKm` from the origin by the origin's
+    walk to the tap over its walk to that neighbour; the line at the way's top speed (`floorMetresPerMinute`, by way)
+    floors them, and a floor past the cap is 255."""
+
+    neighbours: int
+    power: int
+    floorKm: float
+    minShare: float
+    walkMetresPerMinute: int
+    detour: float
+    floorMetresPerMinute: dict[str, int]
+    paceMinKm: float
+    paceModes: list[str]
+
+
+class ReachMetaResponse(Contract):
+    """reach-meta.v1: the published LSOA order and the bands. Flag off, every key stays with a null value."""
+
+    schemaVersion: Literal["reach-meta.v1"]
+    available: bool
+    reason: Literal["withheld", "not-loaded"] | None
+    withheld: list[str]
+    coverage: Annotated[Literal["london", "england"], Field(description=(
+        "london: London's dense matrix; england (?coverage=england, behind CLOSE_KNIT_REACH_ENGLAND): every England "
+        "LSOA in the order"))]
+    networkReleaseId: str | None
+    orderHash: Annotated[str | None, Field(description="First 12 hex of the sha256 of the order, one id per line")]
+    order: Annotated[list[LsoaId] | None, Field(description="The published order, origins and destinations alike")]
+    points: Annotated[list[tuple[float, float] | None] | None,
+                      Field(description="Each LSOA's public [lng, lat] at four decimals, in order")]
+    nationalRailOnly: Annotated[list[int] | None, Field(description="Indexes into order")]
+    transitSource: Annotated[Literal["tfl", "all"] | None,
+                             Field(description="all: the matrix with National Rail, BODS buses, coaches and ferries")]
+    modes: list[ReachModeEntry] | None
+    unreachable: Annotated[int, Field(description="The byte for over the cap or no trip found")]
+    capMinutes: int
+    rangeMarginMinutes: int
+    defaultBand: str | None
+    bands: list[ReachBandEntry] | None
+    attribution: str | None
+    caveats: list[str] | None
+    pinBlend: Annotated[ReachPinBlend | None, Field(description="Null while exact pins are withheld")]
+
+
+class ReachRowResponse(Contract):
+    """reach-row.v1: one destination's p10, p50 and p90 by origin. Flag off, every key stays with a null value."""
+
+    schemaVersion: Literal["reach-row.v1"]
+    available: bool
+    reason: Literal["withheld", "not-loaded"] | None
+    withheld: list[str]
+    lsoaId: LsoaId
+    mode: Literal["transit", "walk", "cycle", "car"]
+    band: Annotated[str, Field(description="any for a street mode")]
+    coverage: Annotated[Literal["london", "england"], Field(description="The matrix and order the row is in")]
+    matrixVersion: str | None
+    orderHash: str | None
+    encoding: Literal["base64-u8"] | None
+    length: Annotated[int | None, Field(description="Origins per percentile, as meta's order")]
+    p10: str | None
+    p50: str | None
+    p90: str | None
+    computed: Annotated[str | None, Field(description=(
+        "England: base64 of a bit per origin in the order, most significant first; a 0 bit is an origin not routed "
+        "yet (no answer, not over the cap). Null for London, where every origin is routed"))]
 
 
 class MetricValuesResponse(Contract):

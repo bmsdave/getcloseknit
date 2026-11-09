@@ -38,7 +38,7 @@
 1. [ ] **`/mcp` отдаёт публичные значения флагов** (этот PR задеплоен, `CLOSE_KNIT_MCP_ACCESS` не задан, G1 пройден). Проверка: `tools/call get_home_prices` на проде → `withheld` не пуст.
 2. [x] Сайт публичный, G2/G3 закрыты; открываются HTTPS-ссылки privacy, terms, поддержка и сайт.
 3. [ ] G4 (лимиты) в проде — сделано; G5 (`ui.domain`) — в коде, ждёт релиза.
-4. [ ] Организация OpenAI: верификация личности или бизнеса; сабмитит owner или роль «Apps Management Write» ([submission](https://developers.openai.com/apps-sdk/deploy/submission)).
+4. [x] Организация OpenAI верифицирована (2026-10-30). ZIP, тексты листинга и шаги владельца: [chatgpt-plugin-submission.md](chatgpt-plugin-submission.md). Было: верификация личности или бизнеса; сабмитит owner или роль «Apps Management Write» ([submission](https://developers.openai.com/apps-sdk/deploy/submission)).
 5. [ ] Тест в developer mode: chatgpt.com → plugins → «+» → Add custom MCP server → URL `/mcp` → no auth ([testing](https://developers.openai.com/apps-sdk/deploy/testing)). Плюс MCP Inspector.
 6. [ ] Ровно 5 позитивных тест-кейсов (`tools_triggered`, `expected_behavior`) и 3 негативных. Черновик ниже.
 7. [ ] Демо-видео, скриншоты (опционально). Квадратная иконка ≥48 px — сделано: `web/public/icon.png`, PNG 512×512 (`https://getcloseknit.com/icon.png` после выкладки).

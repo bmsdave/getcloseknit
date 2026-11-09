@@ -35,6 +35,40 @@ test("the ≡ menu's AI agents opens /agents on Claude: the address, three rows 
   await expect(page.getByTestId("agents-tab-claude")).toHaveAttribute("aria-current", "page");
 });
 
+test("/agents is the MCP server page: its title, h1, examples, FAQ and SoftwareApplication JSON-LD", async ({ page }) => {
+  await page.goto("/agents");
+  await expect(page).toHaveTitle(/MCP server/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Close Knit MCP server");
+  await expect(page.getByTestId("agents-examples").locator("figure")).toHaveCount(3);
+  await expect(page.getByTestId("agents-faq").locator("details")).not.toHaveCount(0);
+  const data = (await page.locator('script[type="application/ld+json"]').allTextContents()).map((text) => JSON.parse(text));
+  expect(data.map((each) => each["@type"])).toEqual(expect.arrayContaining(["SoftwareApplication", "FAQPage"]));
+  // No API in the test server: no tool list rather than a copied one.
+  await expect(page.getByTestId("agents-tools")).toHaveCount(0);
+  // An app's own page: its own h1, title and description, without the server sections.
+  await page.goto("/agents/chatgpt");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Close Knit in ChatGPT");
+  await expect(page).toHaveTitle(/^Close Knit in ChatGPT/);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /ChatGPT/);
+  await expect(page.getByTestId("agents-lead")).toContainText("ChatGPT");
+  await expect(page.getByTestId("agents-examples")).toHaveCount(0);
+});
+
+test("Use in AI assistant from an area: /agents asks about it with its id, keeps it across apps, canonical without it", async ({ page }) => {
+  await page.goto("/agents?area=uk%3Alsoa%3AE01000001");
+  await expect(page.getByTestId("agents-ask-about")).toHaveText(/^Ask about St James's/);
+  await expect(page.getByTestId("agents-sample-prompt")).toContainText("(uk:lsoa:E01000001) like to live in?");
+  await expect(page.getByTestId("agents-example-search")).toHaveCount(0);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/agents$/);
+  await expect(page.getByTestId("agents-tab-chatgpt")).toHaveAttribute("href", "/agents/chatgpt?area=uk%3Alsoa%3AE01000001");
+  await page.goto("/agents/chatgpt?area=W5-1");
+  await expect(page.getByTestId("agents-ask-about")).toHaveText("Ask about sector W5 1");
+  // Anything else is ignored: the usual sample prompt.
+  await page.goto("/agents?area=nonsense");
+  await expect(page.getByTestId("agents-ask-about")).toHaveCount(0);
+  await expect(page.getByTestId("agents-example-search")).toHaveCount(1);
+});
+
 test("Claude Code keeps the connector command and the plugin from its marketplace", async ({ page, baseURL }) => {
   const origin = new URL(baseURL ?? page.url()).origin;
   await page.goto("/agents/claude-code");
@@ -44,7 +78,7 @@ test("Claude Code keeps the connector command and the plugin from its marketplac
 });
 
 for (const [slug, text] of [
-  ["chatgpt", "Developer mode"],
+  ["chatgpt", "Add custom MCP server"],
   ["codex", "~/.codex/config.toml"],
   ["perplexity", "Add MCP connector"],
 ] as const) {

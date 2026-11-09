@@ -26,7 +26,10 @@ export function itemName(item: MatchCriterion): string {
 
 /** What a range measures, for the card's head ("Safer streets · crime"). */
 export function itemMeasure(item: MatchCriterion): string | null {
-  if (item.kind === "place") return item.target.kind === "point" || item.target.kind === "any-of" ? "door to door" : null;
+  if (item.kind === "place") {
+    if (item.target.kind === "flight") return "to the airport";
+    return item.target.kind === "point" || item.target.kind === "any-of" ? "door to door" : null;
+  }
   return chipFor(criterionId(item))?.measure ?? null;
 }
 
@@ -87,6 +90,10 @@ export function itemLine(item: MatchCriterion, profile: PreferenceProfile, value
     const target = `${word} ≤ ${budgetMoney(profile.targetBudget, profile.market)}`;
     return profile.maximumBudget > profile.targetBudget ? `${target} · stretch to ${budgetMoney(profile.maximumBudget, profile.market)}` : target;
   }
+  if (item.kind === "place" && item.target.kind === "flight") {
+    // The limit is minutes to the airport (board "Flights · direct", Option A); door to destination is only a line.
+    return item.must ? `≤ ${item.targetMinutes} min to the airport` : `≤ ${item.targetMinutes} min to the airport · up to ${placeSoftMinutes(item)}`;
+  }
   if (item.kind === "place") return item.must ? `≤ ${item.targetMinutes} min` : `≤ ${item.targetMinutes} min · up to ${placeSoftMinutes(item)} min`;
   if (item.kind === "where") {
     const soft = item.softMetres ?? DEFAULT_SOFT_METRES;
@@ -119,6 +126,10 @@ export function softenedWords(before: MatchCriterion, after: MatchCriterion, pro
 export function valueWords(item: MatchCriterion, component: MatchComponent, profile: PreferenceProfile): string {
   // A pinned place's minutes without a route (no hub near it, or outside London's routing) are a straight-line
   // estimate, said as on the area page ("12 min · estimate"): G-E14.
+  if (item.kind === "place" && item.target.kind === "flight") {
+    const airport = (component.detail as { airport?: string } | undefined)?.airport;
+    return `${flightPlaceName(item)} ${hoursMinutes(component.rawValue)}${airport ? ` · ${airport}` : ""}${component.quality === "fallback" ? " est." : ""}`;
+  }
   if (item.kind === "place") return `${item.label} ${Math.round(component.rawValue)}′${pinned(item) && component.quality === "fallback" ? " est." : ""}`;
   if (item.kind === "budget") return profile.market === "rent" ? `rent ${budgetMoney(component.rawValue, "rent")}` : `typical ${formatMoney(component.rawValue)}`;
   if (item.kind === "where") return component.rawValue <= 0 ? "in your Where" : `${(component.rawValue / 1000).toFixed(1)} km outside Where`;
@@ -126,6 +137,18 @@ export function valueWords(item: MatchCriterion, component: MatchComponent, prof
   const chip = chipFor(criterionId(item));
   if (chip?.why && component.percentile !== undefined) return chip.why(component.percentile);
   return `${(rangeLayer(item.layer)?.short ?? itemName(item)).toLowerCase()} ${formatRangeValue(item.layer, component.rawValue)}`;
+}
+
+/** "45 min", "1 h 20", "2 h 00" (the flights board's way of writing a trip). */
+export function hoursMinutes(minutes: number): string {
+  const whole = Math.round(minutes);
+  if (whole < 60) return `${whole} min`;
+  return `${Math.floor(whole / 60)} h ${String(whole % 60).padStart(2, "0")}`;
+}
+
+/** A flight place's destination as its card names it: "Flights · Palma" -> "Palma". */
+export function flightPlaceName(item: Extract<MatchCriterion, { kind: "place" }>): string {
+  return item.label.replace(/^Flights · /, "");
 }
 
 function pinned(item: Extract<MatchCriterion, { kind: "place" }>): boolean {

@@ -19,7 +19,7 @@ const TILE_ICON: Record<string, string> = {
 
 function Row({ tile }: { tile: LinkTile }) {
   return (
-    <a className="sc-link-row" href={tile.href} target="_blank" rel="noopener" onClick={count(tile.portal)} data-testid="school-link" data-link={tile.key}>
+    <a className="sc-link-row" href={tile.href} target="_blank" rel="noopener" onClick={count(tile.portal)} data-control="school.link" data-control-value={tile.key} data-testid="school-link" data-link={tile.key}>
       <KnitIcon name={TILE_ICON[tile.key] ?? "arrow-out"} className="sc-link-row__icon" />
       <span className="sc-link-row__text">
         <span className="sc-link-row__title">{tile.title}</span>
@@ -37,7 +37,7 @@ export function SchoolLinksBody({ links, standing }: { links: SchoolLinks; stand
     <div className="sc-links" data-testid="school-links">
       <div className="sc-links__visit">
         {website?.href ? (
-          <a className="sc-link-site" href={website.href} target="_blank" rel="noopener" onClick={count(website.portal)} data-testid="school-website">
+          <a className="sc-link-site" href={website.href} target="_blank" rel="noopener" onClick={count(website.portal)} data-control="school.website" data-testid="school-website">
             <KnitIcon name="globe" colour="currentColor" className="sc-link-site__icon" />
             <span className="sc-link-row__text">
               <span className="sc-link-site__title">School website</span>
@@ -45,16 +45,16 @@ export function SchoolLinksBody({ links, standing }: { links: SchoolLinks; stand
             </span>
             <KnitIcon name="arrow-out" colour="currentColor" className="sc-link-row__out" />
           </a>
-        ) : <p className="sc-unknown" data-testid="school-website">No website listed on GIAS</p>}
+        ) : <p className="sc-unknown" data-control="school.website" data-testid="school-website">No website listed on GIAS</p>}
         <div className="sc-links__pair">
           {admissions.href && (
-            <a className="sc-link-tile" href={admissions.href} target="_blank" rel="noopener" onClick={count(admissions.portal)} data-testid="school-admissions-link">
+            <a className="sc-link-tile" href={admissions.href} target="_blank" rel="noopener" onClick={count(admissions.portal)} data-control="school.admissions" data-testid="school-admissions-link">
               <span className="sc-link-tile__title"><KnitIcon name="calendar" className="sc-link-tile__icon" />Admissions &amp; open days</span>
               <span className="sc-link-row__sub">{admissions.via === "website" ? "See the school website" : "See the council's page"}</span>
             </a>
           )}
           {phone && (
-            <a className="sc-link-tile" href={phone.href} onClick={count("school-phone")} data-testid="school-phone">
+            <a className="sc-link-tile" href={phone.href} onClick={count("school-phone")} data-control="school.phone" data-testid="school-phone">
               <span className="sc-link-tile__title"><KnitIcon name="phone" className="sc-link-tile__icon" />Call</span>
               <span className="sc-link-row__sub">{phone.number}</span>
             </a>

@@ -21,7 +21,7 @@ export function SaveItemButton({ item, testId = "save-item", className = "save-h
   }
   return (
     <>
-      <button type="button" className={className} data-testid={testId} aria-pressed={saved} aria-label={`Save ${item.name}`}
+      <button type="button" className={className} data-control="site.save-item" data-testid={testId} aria-pressed={saved} aria-label={`Save ${item.name}`}
         title={saved ? "Saved" : "Save"} onClick={toggle}>
         <SaveHeart filled={saved} />
       </button>

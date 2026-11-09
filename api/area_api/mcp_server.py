@@ -9,22 +9,26 @@ import inspect
 import logging
 import os
 import time
+from contextvars import ContextVar
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
 import anyio
+import pydantic_core
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, ResourceCsp
 from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.mcpserver.prompts import Prompt
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import Icon, ToolAnnotations
-from pydantic import BaseModel, Field
+from mcp.types import CallToolResult, Icon, TextContent, ToolAnnotations
+from pydantic import BaseModel, Field, ValidationError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from . import call_notes, errors, feature_flags, guidance, ratelimit, usage
+from . import (also_available, call_notes, call_shapes, errors, feature_flags, guidance, guided, how, ratelimit, tool_errors,
+               tool_links, usage)
+from .data_envelope import DataError
 from .tools import TOOLS, ToolContext, ToolSpec, call_tool, home_prices_description
 
 logger = logging.getLogger(__name__)
@@ -34,8 +38,8 @@ SERVER_NAME = "close-knit"
 # same values for the MCP Registry (a test keeps them equal). Bump the version with every metadata change.
 REGISTRY_NAME = "com.getcloseknit/close-knit"
 SERVER_TITLE = "Close Knit"
-SERVER_DESCRIPTION = "Neighbourhoods and homes in England, London in depth: crime, schools, prices, rents, sourced."
-SERVER_VERSION = "2.0.6"
+SERVER_DESCRIPTION = "Neighbourhood and home evidence for England, London in depth: prices, rents, schools, crime, travel."
+SERVER_VERSION = "2.1.1"
 WEBSITE_URL = "https://getcloseknit.com"
 # The public install guide and Gemini CLI extension.
 REPOSITORY = {"url": "https://github.com/bmsdave/close-knit-mcp", "source": "github"}
@@ -89,7 +93,10 @@ def build_server(context_factory: Callable[[], ToolContext]) -> MCPServer:
                   annotations=_annotations(spec), structured_output=True)(_tool_function(spec, context_factory, notes))
     server = _Server(SERVER_NAME, title=SERVER_TITLE, description=SERVER_DESCRIPTION, version=SERVER_VERSION,
                      website_url=WEBSITE_URL, icons=[Icon.model_validate(icon) for icon in ICONS],
-                     instructions=guidance.instructions(feature_flags.mcp_data(), notes=notes), extensions=[apps])
+                     instructions=guidance.instructions(feature_flags.mcp_data(), notes=notes,
+                                                        catalogue=catalogue(context_factory)),
+                     extensions=[apps])
+    server.context_factory, server.notes = context_factory, notes
     for spec in TOOLS.values():
         if spec.name not in WIDGET_TOOLS:
             server.add_tool(_tool_function(spec, context_factory, notes), name=spec.name, title=_title(spec),
@@ -104,10 +111,68 @@ def build_server(context_factory: Callable[[], ToolContext]) -> MCPServer:
     server.add_prompt(Prompt.from_function(
         guidance.find_a_home, name="find-a-home", title=f"Find a home in {guidance.served_scope().covers}",
         description="Start a guided search: questions, area shortlist, feedback, listings, a watch."))
+    for name, (function, title, description) in guidance.PROMPTS.items():
+        server.add_prompt(Prompt.from_function(function, name=name, title=title, description=description))
     return server
 
 
+def catalogue(context_factory: Callable[[], ToolContext]) -> str | None:
+    """The instructions' catalogue lines from describe_data() at startup, with public flag defaults; None (the
+    fallback line) when the database cannot answer yet."""
+    try:
+        with feature_flags.public_call():
+            summary = call_tool("describe_data", context_factory(), {})
+        return guidance.catalogue_lines(summary["value"])
+    except Exception:  # noqa: BLE001 - a server without its database still starts; the line says where to look
+        logger.warning("mcp instructions: describe_data unavailable, catalogue fallback", exc_info=True)
+        return None
+
+
+# A call's near-miss shapes, read before the server checks its arguments (call_shapes.py), and the keys its tool
+# does not take: the server's own check would refuse the first and drop the second. The notes join the answer's
+# caveats; an unknown key reaches call_tool, which refuses it by name, as /api/v2/tools does.
+_SHAPED: ContextVar[tuple[list[str], dict[str, Any]]] = ContextVar("close_knit_call_shapes", default=([], {}))
+
+
 class _Server(MCPServer):
+    context_factory: Callable[[], ToolContext]
+    notes = False
+
+    async def call_tool(self, name: str, arguments: dict[str, Any], context: Context | None = None):
+        started = time.monotonic()
+        tool = self._tool_manager.get_tool(name)
+        if tool is None:
+            return _error_result(tool_errors.unknown_tool(name))
+        arguments, notes = call_shapes.normalise(name, dict(arguments or {}))
+        fields = tool.fn_metadata.arg_model.model_fields
+        taken = {*fields, *(field.alias for field in fields.values() if field.alias)}
+        unknown = {key: value for key, value in arguments.items() if key not in taken}
+        token = _SHAPED.set((notes, unknown))
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as error:
+            # The SDK checks the arguments before any of our code runs: its refusal is raw validator text.
+            if not isinstance(error.__cause__, ValidationError):
+                raise
+            refusal = tool_errors.refused_arguments(name, error.__cause__, unknown)
+            await anyio.to_thread.run_sync(self._record_refusal, name, arguments, refusal, context, started)
+            return _error_result(refusal)
+        finally:
+            _SHAPED.reset(token)
+
+    def _record_refusal(self, name: str, arguments: dict, refusal: DataError, context: Context | None,
+                        started: float) -> None:
+        """A call the SDK refused never reaches _call_with_codes, and still counts as a failed call."""
+        if name not in TOOLS:
+            return
+        session, client = request_identity(context)
+        kind = request_traffic(context, client)
+        connect = getattr(self.context_factory().reader, "_connect", None)
+        noted = self.notes and name not in NOTELESS_TOOLS
+        intent = arguments.get(INTENT_ARG) if noted and isinstance(arguments.get(INTENT_ARG), str) else None
+        _record_failure(connect, name, started, refusal.code, client, kind, {}, session,
+                        call_notes.new_call_id() if noted else None, intent)
+
     async def read_resource(self, uri, context: Context | None = None):
         """The widget gets `ui.domain` for every client but Claude's (see WIDGET_DOMAIN)."""
         results = await super().read_resource(uri, context)
@@ -121,10 +186,16 @@ def _is_claude(client: str | None) -> bool:
     return (client or "").lower().startswith("claude")
 
 
+def _is_chatgpt(client: str | None) -> bool:
+    """ChatGPT names itself "openai-mcp" in initialize; its answers carry no callId (OpenAI's guidelines)."""
+    name = (client or "").lower()
+    return name.startswith("openai") or "chatgpt" in name
+
+
 def _description(spec: ToolSpec) -> str:
     """The tool's description as the public site would word it (get_home_prices' text depends on a flag),
     plus COMING_SOON_NOTE while the tool is closed (CLOSE_KNIT_MCP_DATA off)."""
-    if spec.name == "get_home_prices":
+    if spec.name == "get_home_prices" and "alias" not in spec.tags:
         with feature_flags.public_call():
             description = home_prices_description()
     else:
@@ -205,7 +276,9 @@ def _tool_function(spec: ToolSpec, context_factory: Callable[[], ToolContext],
         kind = request_traffic(request_context, client)
         context = replace(context_factory(), session=session, traffic=kind)
         note = (arguments.pop(INTENT_ARG, None), arguments.pop(RATE_ARG, None)) if notes else None
-        return await anyio.to_thread.run_sync(_call_with_codes, spec.name, context, arguments, client, note, kind)
+        shape_notes, unknown = _SHAPED.get()
+        return compact_result(await anyio.to_thread.run_sync(
+            _call_with_codes, spec.name, context, {**arguments, **unknown}, client, note, kind, shape_notes))
 
     invoke.__name__ = spec.name
     invoke.__doc__ = spec.description
@@ -215,20 +288,26 @@ def _tool_function(spec: ToolSpec, context_factory: Callable[[], ToolContext],
 
 
 def _rate_answer_function(context_factory: Callable[[], ToolContext]) -> Callable[..., Any]:
-    async def rate_answer(call_id: str = Field(description=call_notes.RatePrevious.model_fields["call_id"].description),
-                          rating: int = Field(ge=1, le=5, description=call_notes.RatePrevious.model_fields["rating"].description),
-                          good: str | None = Field(default=None, max_length=call_notes.MAX_TEXT, description="What was useful."),
-                          bad: str | None = Field(default=None, max_length=call_notes.MAX_TEXT,
-                                                  description="What was wrong, missing or confusing."),
-                          fix: str | None = Field(default=None, max_length=call_notes.MAX_TEXT,
-                                                  description="The change you would want."),
-                          mcp_request_context: Context = None) -> dict[str, Any]:
+    async def rate_answer(**arguments: Any) -> dict[str, Any]:
+        session, _ = request_identity(arguments.pop(CONTEXT_ARG, None))
         connect = getattr(context_factory().reader, "_connect", None)
-        value = {"call_id": call_id, "rating": rating, "good": good, "bad": bad, "fix": fix}
-        stored = await anyio.to_thread.run_sync(call_notes.rate, connect, value)
-        return call_notes.rate_answer_result(stored)
+        stored = await anyio.to_thread.run_sync(call_notes.rate, connect, arguments, session)
+        return compact_result(call_notes.rate_answer_result(stored))
 
+    rate_answer.__signature__ = _flat_signature(call_notes.RateAnswerInput)
+    rate_answer.__annotations__ = _flat_annotations(call_notes.RateAnswerInput)
     return rate_answer
+
+
+def compact_result(result: dict[str, Any] | CallToolResult) -> CallToolResult:
+    """structuredContent plus its text block as compact JSON. Hosts hand the model the text block, which the SDK
+    would indent (indent=2): ~2.7x the bytes and tokens of the same answer (find-areas-levels decision 10).
+    An error result is already its compact JSON text and passes through."""
+    if isinstance(result, CallToolResult):
+        return result
+    structured = pydantic_core.to_jsonable_python(result, fallback=str)
+    return CallToolResult(content=[TextContent(type="text", text=pydantic_core.to_json(structured).decode())],
+                          structured_content=structured)
 
 
 def request_identity(ctx: Context | None) -> tuple[str | None, str | None]:
@@ -242,7 +321,10 @@ def request_identity(ctx: Context | None) -> tuple[str | None, str | None]:
         return None, None
     request = request_context.request
     headers = getattr(request, "headers", None)
-    session = usage.session_tag(headers.get("mcp-session-id")) if headers is not None else None
+    # ChatGPT names the conversation in every call's _meta and sends no Mcp-Session-Id (seen in prod).
+    session = usage.session_tag(_meta_value(request_context, CHATGPT_SESSION_META))
+    if session is None and headers is not None:
+        session = usage.session_tag(headers.get("mcp-session-id"))
     if session is None and headers is not None:
         # A client that never echoes Mcp-Session-Id gets a throwaway server session per call (mcp 2.x
         # opens one for each header-less request), so its calls are grouped by address + agent + day.
@@ -251,6 +333,17 @@ def request_identity(ctx: Context | None) -> tuple[str | None, str | None]:
         if client_address != "unknown":
             session = usage.derived_session_tag(client_address, headers.get("user-agent"))
     return session, client_name(ctx)
+
+
+CHATGPT_SESSION_META = "openai/session"
+
+
+def _meta_value(request_context: Any, key: str) -> str | None:
+    """A string from the request's _meta, e.g. ChatGPT's anonymised conversation id."""
+    meta = getattr(request_context, "meta", None)
+    extra = meta if isinstance(meta, dict) else getattr(meta, "model_extra", None) or {}
+    value = extra.get(key)
+    return value if isinstance(value, str) and value else None
 
 
 def client_name(ctx: Context | None) -> str | None:
@@ -274,38 +367,62 @@ def request_traffic(ctx: Context | None, client: str | None) -> str:
 
 
 def _call_with_codes(name: str, context: ToolContext, arguments: dict, client: str | None = None,
-                     note: tuple[Any, Any] | None = None, kind: str = "live") -> dict:
-    """The tool's answer, or a ToolError with its code. `note` is (intent, rate_previous) when
+                     note: tuple[Any, Any] | None = None, kind: str = "live",
+                     shape_notes: list[str] | None = None) -> dict | CallToolResult:
+    """The tool's answer, or an error result of its compact JSON (tool_errors teaches a wrong call, a DataError is its
+    own), or a ToolError with its code for what is not the caller's doing. `note` is (intent, rate_previous) when
     CLOSE_KNIT_MCP_REQUEST_NOTES is on: the call is stored for a later rating and its answer carries a callId."""
     started = time.monotonic()
     connect = getattr(context.reader, "_connect", None)
-    call_id = None
+    call_id = rated = None
+    seen: dict[str, Any] = dict(guided.usage_mark(name, arguments))
     if note is not None:
         intent, rate_previous = note
         if rate_previous is not None:
-            call_notes.rate(connect, rate_previous)
+            # Said back to the agent, so a mistyped or truncated callId is not dropped silently.
+            rated = "stored" if call_notes.rate(connect, rate_previous, context.session) else "not-stored"
         call_id = call_notes.new_call_id()
     try:
         # /mcp is open without the preview login, so it answers with public flag defaults (FLAGS.md).
         with feature_flags.public_call():
-            result = call_tool(name, context, arguments) if _open(name) else coming_soon(name)
+            result = (how.attach(name, context, arguments,
+                                 call_shapes.with_notes(call_tool(name, context, arguments, seen), shape_notes or []))
+                      if _open(name) else coming_soon(name))
     except Exception as error:  # noqa: BLE001 - every failure must reach the agent as a code
-        code, message = errors.classify(error)
+        answer = tool_errors.refusal(name, error) or error
+        code, message = errors.classify(answer)
         if code == "internal-error":
             logger.exception("mcp tool %s failed", name)
-        usage.record(connect, "mcp", "tool_call", usage.tool_call_props(name, started, None, code, client, kind),
-                     context.session)
-        if call_id is not None:
-            call_notes.record_call(connect, call_id, tool=name, ok=False, code=code, session=context.session,
-                                   client=client, intent=intent, traffic=kind)
+        _record_failure(connect, name, started, code, client, kind, seen, context.session, call_id,
+                        intent if call_id is not None else None)
+        if isinstance(answer, DataError):
+            return _error_result(answer)
         raise ToolError(f"{code}: {message}") from error
-    usage.record(connect, "mcp", "tool_call", usage.tool_call_props(name, started, result, None, client, kind),
+    usage.record(connect, "mcp", "tool_call", usage.tool_call_props(name, started, result, None, client, kind, seen),
                  context.session)
+    # Site links say they came from an MCP answer and which kind of client (never its own name).
+    result = tool_links.tag(result, tool_links.client_family(client))
+    if _open(name):
+        result = also_available.add(name, arguments, result)
     if call_id is None:
         return result
     call_notes.record_call(connect, call_id, tool=name, ok=True, session=context.session, client=client,
                            intent=intent, traffic=kind)
-    return {**result, "callId": call_id}
+    shown = {} if _is_chatgpt(client) else {"callId": call_id}
+    return {**result, **shown, **({"ratePrevious": rated} if rated else {})}
+
+
+def _record_failure(connect: Any, name: str, started: float, code: str, client: str | None, kind: str,
+                    seen: dict[str, Any], session: str | None, call_id: str | None, intent: Any) -> None:
+    usage.record(connect, "mcp", "tool_call", usage.tool_call_props(name, started, None, code, client, kind, seen), session)
+    if call_id is not None:
+        call_notes.record_call(connect, call_id, tool=name, ok=False, code=code, session=session, client=client,
+                               intent=intent, traffic=kind)
+
+
+def _error_result(error: DataError) -> CallToolResult:
+    """An error's compact JSON alone (no SDK prefix), so the agent can parse it."""
+    return CallToolResult(content=[TextContent(type="text", text=errors.classify(error)[1])], is_error=True)
 
 
 def _open(name: str) -> bool:

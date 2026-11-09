@@ -96,23 +96,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/llms.txt": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Plain-text guide for agents */
-        get: operations["llms_txt_llms_txt_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/health": {
         parameters: {
             query?: never;
@@ -238,6 +221,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reach/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The reach map's published LSOA order and departure bands (reach-meta.v1), behind CLOSE_KNIT_REACH_MAP
+         * @description The reach map's order and bands (docs/reach-map.md), fetched once when reach opens. Behind CLOSE_KNIT_REACH_MAP: off, available is false, reason is withheld, every key is kept with a null value and no data is read. A flag-on network with nothing loaded says reason not-loaded. ?coverage=england returns England's order and bands (every England LSOA), behind CLOSE_KNIT_REACH_ENGLAND, which also needs CLOSE_KNIT_REACH_ALL_TRANSPORT.
+         */
+        get: operations["getReachMeta"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reach/rows/{lsoa_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One destination's minutes from every origin in one departure band (reach-row.v1), behind CLOSE_KNIT_REACH_MAP; public and cacheable: an LSOA id is all the request says about a pin
+         * @description One destination LSOA's minutes from every origin in meta's order, one byte each as base64: 0-120 minutes, 255 none. Direction: from the origin to this LSOA. The LSOA id is all the request says about a pin. Behind CLOSE_KNIT_REACH_MAP; a weak band (late-evening, saturday) also behind CLOSE_KNIT_REACH_WEAK_BANDS: off, the same shape with nulls and withheld names the flag. Immutable with ?v= at the row's matrixVersion. ?coverage=england reads England's sparse matrix (behind CLOSE_KNIT_REACH_ENGLAND), dense in England's order, with `computed` naming the origins routed so far.
+         */
+        get: operations["getReachRow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/scope": {
         parameters: {
             query?: never;
@@ -250,6 +273,26 @@ export interface paths {
          * @description {schemaVersion, id, level: region|nation, name, served: [{id, code, name}], bbox: [west, south, east, north], outsideReason: outside-london|outside-coverage}. London with CLOSE_KNIT_ENGLAND off; England with it on (the MCP and the extension read it as off while the site is private). ?regions= narrows England to those regions, as POST /api/v1/matches does.
          */
         get: operations["getScope"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/area-pairs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Neighbouring local authorities of the same region (area-pairs.v1): the "<area> vs <area>" pages' pairs
+         * @description The pairs behind the "<area> vs <area>" pages: each pair of local authorities of the same region that share a border or face each other across water (under 500 m, no other council between; migration 138), once, a < b by id. Never two regions' councils and never every pair of a region. Cut to the served scope (London with CLOSE_KNIT_ENGLAND off); empty before migration 138.
+         */
+        get: operations["getAreaPairs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -734,6 +777,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/areas/{area_id}/build-age": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** When the area's homes were built: homes in six eras (VOA), the era most were built in, its share and the area card's line */
+        get: operations["getAreaBuildAge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/areas/{area_id}/planning-trends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home works and refusals: householder planning decisions by year (MHCLG PS2; London neighbourhoods from the GLA datahub), the rate per 1,000 homes, the refusal share and the area card's lines */
+        get: operations["getAreaPlanningTrends"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/good-value": {
         parameters: {
             query?: never;
@@ -998,6 +1075,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/flights/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search destinations with a direct flight from an English airport (My match › Flights to) */
+        get: operations["searchFlightDestinations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/flights/destinations/{iata}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** English airports flying direct to a destination: months, seasonal flags, flight minutes */
+        get: operations["getFlightDestination"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schools": {
         parameters: {
             query?: never;
@@ -1069,6 +1180,46 @@ export interface paths {
         get: operations["getUniversityPoints"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/measures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The rankable school measures for POST /api/v1/schools/rank (school-measures.v1)
+         * @description Every measure a custom school ranking can weigh: results, trends, Ofsted, Parent View, admissions demand, workforce, finance and capacity. Pupil-mix measures are rankable only with CLOSE_KNIT_SCHOOL_PUPIL_MIX_RANKED on (withheld lists pupilMixRanked while it is off).
+         */
+        get: operations["listSchoolMeasures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/rank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A custom school ranking (school-rank.v1, issue #197): 1-8 weighted criteria in a pool (near a point, a council, a region or England) and the Schools filter. The same scorer as the MCP rank_schools tool. POST and never cached: the criteria are part of a household's search.
+         * @description Each state school in the pool (inside the served scope) that passes the Schools filter, the phase and every must range is scored by the weighted mean of its percentiles in the pool (direction-aware, ties share the best). A missing value is listed in missing and the score renormalises; a school with figures for under half the criteria weight counts in unscoredCount. Results values need a cohort of min_cohort. Independent schools come back unranked in independent. While CLOSE_KNIT_SCHOOL_PUPIL_MIX_RANKED is off a pupil-mix criterion is kept with withheld true and scores nothing.
+         */
+        post: operations["rankSchools"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1555,6 +1706,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tiles/planning-controls/{z}/{x}/{y}.pbf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vector tile of planning controls (migration 143, zoom 10+, empty below): `conservation_areas` and `article4_areas` (householder Article 4 directions) as polygons with their name, drawn as outlines over the Renovation layer. GLA and planning.data.gov.uk, Open Government Licence v3.0 */
+        get: operations["getPlanningControlTile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tiles/canopy/{z}/{x}/{y}.png": {
         parameters: {
             query?: never;
@@ -1584,6 +1752,26 @@ export interface paths {
          * @description Offered because the place tiles and nearby lists are produced from a database that contains OpenStreetMap data (ODbL share-alike). Lines starting with "# " carry the licence notice and the sources' attribution, then a CSV header: id, name, category, group, brand, sources (;-joined), confidence, score, specialty_score, hygiene_rating, lsoa_id, lon, lat, osm_id, fhrs_id, overture_id, fsq_id, tags (JSON), source_release_id. Built once per place release; rate class "download" (2/minute, 4/hour, 10/day per client).
          */
         get: operations["downloadPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v2/query.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A data API query's rows as CSV (up to 50,000): q is the download link's normalised query, as the query tool's answer gives it; '#' notice lines with the sources precede the header
+         * @description The download link of a query tool answer (docs/architecture/mcp-data-api.md §7.7): q is the normalised query, base64url JSON without its page. The rows (at most 50,000, a 20 s timeout) as CSV: rank, id, name, fit, then each fact's value and rating; lines starting with "# " carry the notice and the sources. Flags as on /mcp. Rate class default at cost 10.
+         */
+        get: operations["downloadQuery"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2082,6 +2270,29 @@ export interface components {
                 [key: string]: unknown;
             } | null;
             sources: unknown[];
+        };
+        AreaPair: {
+            a: components["schemas"]["AreaPairSide"];
+            b: components["schemas"]["AreaPairSide"];
+            region: components["schemas"]["AreaPairRegion"];
+            /** @description They face each other across water rather than share a border */
+            acrossWater: boolean;
+        };
+        AreaPairRegion: {
+            /** @example E12000007 */
+            code: string;
+            name: string;
+        };
+        AreaPairSide: {
+            id: components["schemas"]["GeographyId"];
+            /** @description As people say it ("Bristol", never "Bristol, City of") */
+            name: string;
+        };
+        /** @description Neighbouring local authorities of the same region (area-pairs.v1). */
+        AreaPairsResponse: {
+            /** @constant */
+            schemaVersion: "area-pairs.v1";
+            pairs: components["schemas"]["AreaPair"][];
         };
         AreaPeopleResponse: {
             /** @constant */
@@ -2965,6 +3176,10 @@ export interface components {
             percentile?: number;
             layer?: string;
             targetMinutes?: number;
+            /** @description A transit place routed through a hub: the quick end of its modelled minutes' range */
+            rangeLow?: number;
+            /** @description A Must whose modelled minutes miss the limit but whose range's quick end (rangeLow) meets it: kept, unverified (may be within) */
+            withinRangeLow?: boolean;
             /** @description Rank-order centroid weight; 0 for a Must */
             weight: number;
             /** @description weight x fit */
@@ -3253,6 +3468,13 @@ export interface components {
             latestInspection: string | null;
             standingInspection?: components["schemas"]["StandingInspection"] | null;
             reportCard?: components["schemas"]["ReportCard"] | null;
+            /**
+             * @description A selective (grammar) school: admits by entrance exam
+             * @default false
+             */
+            selective: boolean;
+            /** @description The school's Ofsted page */
+            verifyUrl?: string | null;
             sourceVersion: string;
         };
         PackSchools: {
@@ -3626,6 +3848,125 @@ export interface components {
             distanceMetres: number | null;
             academicYear: string | null;
         };
+        /** @description One departure band of the reach map; every band is always listed. */
+        ReachBandEntry: {
+            /** @enum {string} */
+            id: "weekday-am" | "weekday-day" | "weekday-pm" | "late-evening" | "saturday";
+            label: string;
+            /** @example Tuesday 08:00-09:00 */
+            departure: string;
+            /** @enum {string} */
+            confidence: "normal" | "low";
+            /**
+             * @description withheld: a weak band with CLOSE_KNIT_REACH_WEAK_BANDS off
+             * @enum {string}
+             */
+            status: "ready" | "withheld" | "not-loaded";
+            /** @description Pass as ?v= on a row; null unless ready */
+            version: string | null;
+            caveat: string | null;
+        };
+        /** @description reach-meta.v1: the published LSOA order and the bands. Flag off, every key stays with a null value. */
+        ReachMetaResponse: {
+            /** @constant */
+            schemaVersion: "reach-meta.v1";
+            available: boolean;
+            reason: ("withheld" | "not-loaded") | null;
+            withheld: string[];
+            /**
+             * @description london: London's dense matrix; england (?coverage=england, behind CLOSE_KNIT_REACH_ENGLAND): every England LSOA in the order
+             * @enum {string}
+             */
+            coverage: "london" | "england";
+            networkReleaseId: string | null;
+            /** @description First 12 hex of the sha256 of the order, one id per line */
+            orderHash: string | null;
+            /** @description The published order, origins and destinations alike */
+            order: components["schemas"]["LsoaId"][] | null;
+            /** @description Each LSOA's public [lng, lat] at four decimals, in order */
+            points: ([
+                number,
+                number
+            ] | null)[] | null;
+            /** @description Indexes into order */
+            nationalRailOnly: number[] | null;
+            /** @description all: the matrix with National Rail, BODS buses, coaches and ferries */
+            transitSource: ("tfl" | "all") | null;
+            modes: components["schemas"]["ReachModeEntry"][] | null;
+            /** @description The byte for over the cap or no trip found */
+            unreachable: number;
+            capMinutes: number;
+            rangeMarginMinutes: number;
+            defaultBand: string | null;
+            bands: components["schemas"]["ReachBandEntry"][] | null;
+            attribution: string | null;
+            caveats: string[] | null;
+            /** @description Null while exact pins are withheld */
+            pinBlend: components["schemas"]["ReachPinBlend"] | null;
+        };
+        /** @description One way of travelling on the reach map; every mode is always listed. */
+        ReachModeEntry: {
+            /** @enum {string} */
+            id: "transit" | "walk" | "cycle" | "car";
+            label: string;
+            /**
+             * @description withheld: a street mode with CLOSE_KNIT_REACH_STREET_MODES off
+             * @enum {string}
+             */
+            status: "ready" | "withheld" | "not-loaded";
+            /** @description A street mode's ?v=; null for transit, whose bands carry theirs */
+            version: string | null;
+            caveat: string | null;
+        };
+        /**
+         * @description How the browser turns an exact tap into minutes (CLOSE_KNIT_REACH_EXACT_PINS): the `neighbours` area points
+         *     nearest the tap, weighted 1/max(km, floorKm)^power; a cell with trips under `minShare` of the weight is 255; a
+         *     street walk (the line times `detour`, `walkMetresPerMinute`) from each origin's point caps transit's minutes within
+         *     the cap; street ways (`paceModes`) instead scale each neighbour at least `paceMinKm` from the origin by the origin's
+         *     walk to the tap over its walk to that neighbour; the line at the way's top speed (`floorMetresPerMinute`, by way)
+         *     floors them, and a floor past the cap is 255.
+         */
+        ReachPinBlend: {
+            neighbours: number;
+            power: number;
+            floorKm: number;
+            minShare: number;
+            walkMetresPerMinute: number;
+            detour: number;
+            floorMetresPerMinute: {
+                [key: string]: number;
+            };
+            paceMinKm: number;
+            paceModes: string[];
+        };
+        /** @description reach-row.v1: one destination's p10, p50 and p90 by origin. Flag off, every key stays with a null value. */
+        ReachRowResponse: {
+            /** @constant */
+            schemaVersion: "reach-row.v1";
+            available: boolean;
+            reason: ("withheld" | "not-loaded") | null;
+            withheld: string[];
+            lsoaId: components["schemas"]["LsoaId"];
+            /** @enum {string} */
+            mode: "transit" | "walk" | "cycle" | "car";
+            /** @description any for a street mode */
+            band: string;
+            /**
+             * @description The matrix and order the row is in
+             * @enum {string}
+             */
+            coverage: "london" | "england";
+            matrixVersion: string | null;
+            orderHash: string | null;
+            encoding: "base64-u8" | null;
+            /** @description Origins per percentile, as meta's order */
+            length: number | null;
+            p10: string | null;
+            p50: string | null;
+            p90: string | null;
+            /** @description England: base64 of a bit per origin in the order, most significant first; a 0 bit is an origin not routed yet (no answer, not over the cap). Null for London, where every origin is routed */
+            computed: string | null;
+        };
         /**
          * @description #226: the newest report card whole (no single grade): each graded area named, and safeguarding Met / Not
          *     met.
@@ -3859,7 +4200,10 @@ export interface components {
             weaknesses?: number | null;
             strengthAreas?: string[] | null;
             weaknessAreas?: string[] | null;
+            /** @description The published outcome; null when it is not in our data */
             safeguarding?: string | null;
+            /** @description Set when safeguarding is null: what the gap means */
+            safeguardingNote?: string | null;
             /** @description null when the report text is not held */
             improvePoints?: number | null;
             inspectionDate?: string | null;
@@ -3930,6 +4274,24 @@ export interface components {
             eAdmissions: components["schemas"]["SchoolLink"];
             goodSchoolsGuide: components["schemas"]["SchoolLink"];
             locrating: components["schemas"]["SchoolLink"];
+        };
+        SchoolMeasure: {
+            id: string;
+            label: string;
+            unit: string;
+            kind: string;
+            /** @enum {string} */
+            defaultDirection: "higher" | "lower";
+            pupilMix: boolean;
+            rankable: boolean;
+            description: string;
+        };
+        SchoolMeasuresResponse: {
+            /** @constant */
+            schemaVersion: "school-measures.v1";
+            measures: components["schemas"]["SchoolMeasure"][];
+            pools: string[];
+            withheld: string[];
         };
         SchoolMissing: {
             measure: string;
@@ -4090,6 +4452,121 @@ export interface components {
             /** @description The best state school within 1 km, which the rank describes */
             school: components["schemas"]["RankedSchool"];
         };
+        SchoolRankCriterion: {
+            /** @description A measure id from GET /api/v1/schools/measures */
+            measure: string;
+            /** @default 3 */
+            weight: number;
+            /**
+             * @description Blank takes the measure's default
+             * @default
+             * @enum {string}
+             */
+            direction: "" | "higher" | "lower";
+            must_min?: number | null;
+            must_max?: number | null;
+        };
+        SchoolRankPart: {
+            measure: string;
+            value: number;
+            year: string | null;
+            cohortSize: number | null;
+            sourceRelease: string | null;
+            percentile: number;
+            weight: number;
+        };
+        SchoolRankRequest: {
+            criteria: components["schemas"]["SchoolRankCriterion"][];
+            /**
+             * @default region
+             * @enum {string}
+             */
+            pool: "near" | "council" | "region" | "england";
+            lat?: number | null;
+            lng?: number | null;
+            /** @default 1.5 */
+            radius_km: number;
+            /** @description council pool: the local authority's name */
+            council?: string | null;
+            /**
+             * @description region pool: a region code
+             * @default E12000007
+             */
+            region: string;
+            /**
+             * @default all
+             * @enum {string}
+             */
+            phase: "primary" | "secondary" | "all";
+            /**
+             * @description Schools filter v2 text, as the map's ?schools=
+             * @default on
+             */
+            filter: string;
+            /** @default 30 */
+            min_cohort: number;
+            /** @default 50 */
+            limit: number;
+        };
+        SchoolRankResponse: {
+            /** @constant */
+            schemaVersion: "school-rank.v1";
+            productReleaseId: string;
+            pool: {
+                [key: string]: unknown;
+            };
+            phase: string;
+            filter: string;
+            minCohort: number;
+            criteria: {
+                [key: string]: unknown;
+            }[];
+            rankedCount: number;
+            schools: components["schemas"]["SchoolRankRow"][];
+            unscoredCount: number;
+            excludedCount: number;
+            excluded: {
+                [key: string]: unknown;
+            }[];
+            independent: {
+                [key: string]: unknown;
+            }[];
+            withheld: string[];
+            withheldCriteria: string[];
+            warnings: string[];
+            sources: string[];
+            caveats: string[];
+        };
+        SchoolRankRow: {
+            urn: components["schemas"]["Urn"];
+            name: string;
+            phase: string | null;
+            /**
+             * @description A selective (grammar) school: admits by entrance exam
+             * @default false
+             */
+            selective: boolean;
+            rank: number;
+            /** @description Weighted mean of the school's percentiles in the pool, 0-100 */
+            score: number;
+            /** @description Share of the criteria weight the school has values for */
+            coverage: number;
+            parts: components["schemas"]["SchoolRankPart"][];
+            missing: string[];
+            /** @description The standing Ofsted grade; null for a report card */
+            grade?: string | null;
+            inspectionFramework?: string | null;
+            /** @description Start date of the inspection behind the grade */
+            inspectionDate?: string | null;
+            /** @description The newest inspection after it (an ungraded visit) */
+            latestVisitDate?: string | null;
+            latestVisitOutcome?: string | null;
+            inspectionNote?: string | null;
+            /** @description The school's Ofsted page */
+            verifyUrl?: string | null;
+            /** @description The school's DfE performance tables page */
+            resultsUrl?: string | null;
+        };
         SchoolRanking: {
             /** @constant */
             schemaVersion: "school-ranking.v1";
@@ -4164,6 +4641,12 @@ export interface components {
             topBadge?: components["schemas"]["SchoolTopBadge"] | null;
             admissionEvidence: components["schemas"]["AdmissionEvidence"];
             sourceVersion: string;
+            /** @description The standing Ofsted judgement with its dates (area lists) */
+            standingInspection?: components["schemas"]["StandingInspection"] | null;
+            /** @description The school's Ofsted page */
+            verifyUrl?: string | null;
+            /** @description The school's DfE performance tables page */
+            resultsUrl?: string | null;
         };
         SchoolSummaryResponse: {
             /** @constant */
@@ -4369,7 +4852,17 @@ export interface components {
             grade: string | null;
             framework: string | null;
             year: string | null;
+            /** @description Start date of the standing inspection */
+            inspectionDate?: string | null;
+            /** @description The school's Ofsted page, to check the newest report */
+            verifyUrl?: string | null;
+            /** @description Why a report card has no overall grade, or that a grade over 3 years old needs checking */
+            note?: string | null;
             ungradedVisit?: components["schemas"]["UngradedVisit"] | null;
+            /** @description Start date of the newest inspection after the standing one (an ungraded visit) */
+            latestVisitDate?: string | null;
+            /** @description That visit's outcome as Ofsted published it, e.g. School remains Good */
+            latestVisitOutcome?: string | null;
         };
         StationLine: {
             id: string;
@@ -4681,26 +5174,6 @@ export interface operations {
             };
         };
     };
-    llms_txt_llms_txt_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-        };
-    };
     health_health_get: {
         parameters: {
             query?: never;
@@ -4968,6 +5441,94 @@ export interface operations {
             };
         };
     };
+    getReachMeta: {
+        parameters: {
+            query?: {
+                coverage?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description reach-meta.v1 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReachMetaResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description No active product release */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getReachRow: {
+        parameters: {
+            query?: {
+                band?: string;
+                mode?: string;
+                v?: string | null;
+                coverage?: string;
+            };
+            header?: never;
+            path: {
+                lsoa_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description reach-row.v1 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReachRowResponse"];
+                };
+            };
+            /** @description invalid-area, invalid-band, invalid-mode or invalid-coverage, with what is allowed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description outside-reach: London's reach covers London only; England's has no row for the area */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     getScope: {
         parameters: {
             query?: {
@@ -4994,6 +5555,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getAreaPairs: {
+        parameters: {
+            query?: {
+                regions?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The neighbouring pairs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AreaPairsResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -6062,7 +6654,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description area-flood.v1: available, riversSea and surfaceWater ({shares: {very-low, low, medium, high}, highestBand} or null when not loaded), dwelling ({uprn, riversSea, surfaceWater} or null), sourceVersion, attribution, caveats */
+            /** @description area-flood.v1: available, riversSea and surfaceWater ({shares: {very-low, low, medium, high}, highestBand, highestMappedBand, atRiskShare, highestBandRule} or null when not loaded), dwelling ({uprn, riversSea, surfaceWater} or null), sourceVersion, attribution, caveats */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6429,6 +7021,114 @@ export interface operations {
             };
         };
     };
+    getAreaBuildAge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                area_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description area-build-age.v1 evidence envelope: value null before load, else {geographyId, period, homes, datedHomes, unknownHomes, eras [{id, label, years, homes, share}] oldest first (victorian = before 1900, edwardian, interwar, postwar, late-20th, modern), dominant {id, label, years, era 1-6, share, mostly} (null under 50 homes of known period), line (the card's words, null with dominant), sourceVersions}; confidence, evidence (build-age), sources, caveats. Homes on the valuation list, never one home's build period. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description invalid-query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description area-not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description release-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAreaPlanningTrends: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                area_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description area-planning-trends.v1 evidence envelope: value null before load, else {geographyId, window {first, last} (three full years), source (datahub = London neighbourhood counts, ps2 = the council's), homeWorks and refusals (each null without enough decisions: {value (a year per 1,000 homes / % refused), decided, carrierId (the area the figure is from), quality, compare {label, value}, line (the card's words)}), years [{year, decided, refused, quarters}] from 2019 (decided null where the datahub feed is incomplete), kinds (London, migration 143; null outside the datahub: [{kind (loft, rear, side, basement, outbuilding, front, windows), label, approval (% granted), decided, granted, carrierId, quality, where (a fallback's area name), compare {label, value: London's}, line}] with 20 decisions or more), renovation (null without its parts: {value (0-100, higher is easier), regionPercentile, approval, restrictedShare, conservationShare, article4Share, listed, homes, decided, quality, carrierId, line}), sourceVersions}; confidence, evidence (planning-home-works, planning-refusal-rate, planning-renovation), sources, caveats. Counts only, never an application. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description invalid-query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description area-not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description release-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getGoodValue: {
         parameters: {
             query?: {
@@ -6488,7 +7188,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description area-home.v1: available, borough ({id, name}), extend ({restrictedShare, conservationShare, article4Share, listed {gradeI, gradeIIStar, gradeII, total}, regionPercentile, regionShare, article4Data published|not-published|null}), broadband ({share, regionPercentile, regionShare, premises, boroughFullFibreShare}), settled ({share, regionPercentile, regionShare, residents}), notes, sourceVersions, sources, caveats. Aggregates about places, never a person or a home. */
+            /** @description area-home.v1: available, borough ({id, name}), extend ({restrictedShare, conservationShare, article4Share, listed {gradeI, gradeIIStar, gradeII, total}, regionPercentile, regionShare, article4Data published|not-published|null, otherArticle4 {share, count, directions [{reference, share, verifyUrl}]}: directions on other permitted development such as change of use, null when none are published}), broadband ({share, regionPercentile, regionShare, premises, boroughFullFibreShare}), settled ({share, regionPercentile, regionShare, residents}), notes, sourceVersions, sources, caveats. Aggregates about places, never a person or a home. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7139,6 +7839,93 @@ export interface operations {
             };
         };
     };
+    searchFlightDestinations: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description flight-destinations.v1: up to 8 destinations (iata, name, country, ukAirports) with routeSource (caa with CLOSE_KNIT_FLIGHTS_CAA, else eurostat), period, attribution */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description invalid-query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getFlightDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                iata: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description flight-destination.v1: the destination and each English airport with a direct route (months, monthsLabel, seasonal, maybeEnded, mostlyCharter, flightMinutes); no passenger counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description invalid-query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description destination-not-found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     listSchools: {
         parameters: {
             query?: {
@@ -7227,6 +8014,73 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UniversityPointsResponse"];
                 };
+            };
+        };
+    };
+    listSchoolMeasures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A school-measures.v1 payload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolMeasuresResponse"];
+                };
+            };
+        };
+    };
+    rankSchools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchoolRankRequest"];
+            };
+        };
+        responses: {
+            /** @description A school-rank.v1 payload */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolRankResponse"];
+                };
+            };
+            /** @description invalid-arguments (unknown measure, pool or filter; a pool outside the scope) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description No active product release */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -8526,6 +9380,53 @@ export interface operations {
             };
         };
     };
+    getPlanningControlTile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                z: number;
+                x: number;
+                y: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mapbox Vector Tile; conservation_areas and article4_areas (householder Article 4 directions) carry name. Conservation areas: GLA and planning.data.gov.uk; Article 4: planning.data.gov.uk. Open Government Licence v3.0. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.mapbox-vector-tile": string;
+                };
+            };
+            /** @description No conservation area or Article 4 direction in this tile, zoom below 10, or migration 143 not applied */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description invalid-query (tile outside the zoom 0-22 pyramid) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     getCanopyTile: {
         parameters: {
             query?: never;
@@ -8589,6 +9490,59 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            /** @description rate-limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description release-unavailable | query-timeout */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    downloadQuery: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attachment (Content-Disposition), Cache-Control public max-age=3600 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "text/csv": string;
+                };
+            };
+            /** @description invalid-query | unknown-field | coverage | people | too-broad */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
             /** @description rate-limited */

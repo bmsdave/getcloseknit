@@ -74,14 +74,51 @@ class RentLevelsToolTests(unittest.TestCase):
     def test_lsoa_msoa_and_borough_ids_get_the_borough_rent(self):
         ids = ["uk:lsoa:E01000907", "uk:msoa:E02000166", "uk:lad:E09000007"]
         out = self._call(ids)
-        self.assertEqual(out["confidence"], "high")
+        # A borough's figure standing for an LSOA or MSOA is a fallback: medium.
+        self.assertEqual(out["confidence"], "medium")
         for level, area_id in zip(out["value"], ids):
-            self.assertEqual(level, {"geographyId": area_id, "medianMonthlyRent": 3112, "borough": "Camden",
+            self.assertEqual(level, {"geographyId": area_id, "averageMonthlyRent": 3112, "medianMonthlyRent": 3112,
+                                     "carrier": "lad", "carrierGeographyId": "uk:lad:E09000007", "borough": "Camden",
                                      "month": "2026-08", "sourceVersion": "src-ons-pipr-2026-09"})
+        self.assertEqual(self._call(["uk:lad:E09000007"])["confidence"], "high")
+
+    def test_old_month_says_a_newer_edition_may_be_out(self):
+        # Round 3 m2: get_rent_levels read August's rents at the end of October with no word that they were old.
+        from datetime import date
+
+        from area_api import area_rents
+        for today, stale in ((date(2026, 10, 30), True), (date(2026, 10, 1), False)):
+            with mock.patch.object(area_rents, "date", wraps=date) as patched:
+                patched.today.return_value = today
+                caveats = self._call(["uk:lad:E09000007"])["caveats"]
+            self.assertEqual(area_rents.STALE_CAVEAT in caveats, stale, today)
 
     def test_an_area_without_rent_stays_empty(self):
         level = self._call(["uk:lsoa:E01000001"])["value"][0]
-        self.assertIsNone(level["medianMonthlyRent"])
+        self.assertIsNone(level["averageMonthlyRent"])
+
+
+class StaleEditionTests(unittest.TestCase):
+    """Round 3 m2: rents read August 2026 at the end of October. ONS publishes a month about seven weeks after it
+    ends, so a month over STALE_DAYS past its end means a newer edition may be out."""
+
+    def test_stale_edition_caveat(self):
+        from datetime import date
+
+        from area_api import area_rents
+        self.assertEqual(area_rents.stale_caveat("2026-08", date(2026, 10, 30)), area_rents.STALE_CAVEAT)
+        self.assertEqual(area_rents.STALE_CAVEAT, "ONS publishes monthly; a newer month may be out.")
+        self.assertIsNone(area_rents.stale_caveat("2026-09", date(2026, 10, 30)))  # the 21 Oct edition
+        self.assertIsNone(area_rents.stale_caveat("2026-09-01", date(2026, 11, 19)))
+        self.assertIsNotNone(area_rents.stale_caveat("2026-09-01", date(2026, 11, 20)))
+        self.assertIsNone(area_rents.stale_caveat(None, date(2026, 10, 30)))
+        borough = {"id": "uk:lad:E09000007", "name": "Camden"}
+        rows = [{"area_code": "E09000007", "period": "2026-08", "bedrooms": "all", "monthly_rent": 2950,
+                 "annual_change_pct": None, "source_release_id": "src-ons-pipr-2026-09", "attribution": "ONS"}]
+        with mock.patch.object(area_rents, "date", wraps=date) as today:
+            today.today.return_value = date(2026, 10, 30)
+            payload = area_rents.rents_payload("uk:lad:E09000007", "rel", borough, rows)
+        self.assertIn(area_rents.STALE_CAVEAT, payload["caveats"])
 
 
 if __name__ == "__main__":

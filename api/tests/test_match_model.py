@@ -35,6 +35,40 @@ def _lsoa(index):
     return f"uk:lsoa:E{1000000 + index:08d}"
 
 
+class MustPlaceTests(unittest.TestCase):
+    """B1 (persona run 2026-10-30): a National Rail-only area at 84 TfL minutes scored 96-100 under a 35-minute must
+    (fitKind out, weight 0 added to missing). A must always filters, on the rail estimate when that is the number."""
+
+    PLACE = {"kind": "place", "id": "cw", "label": "Canary Wharf", "mode": "transit", "targetMinutes": 35,
+             "target": {"kind": "point", "latitude": 51.5054, "longitude": -0.0235}, "must": True}
+
+    def row(self, area_id, minutes, **extra):
+        return {"geography_id": area_id, "name": area_id[-4:], "factor_id": "place:cw", "raw_value": minutes,
+                "utility": None, "unit": "minutes", "carrier_geography_id": area_id, "quality": "observed",
+                "source_release_id": "src-tfl", "nationalRailNotModelled": True, **extra}
+
+    def test_a_rail_estimate_over_the_limit_is_out_and_one_inside_is_kept_unverified(self):
+        estimate = {"quality": "fallback", "nationalRailEstimate": True, "basis": "rail-estimate",
+                    "source_release_id": "estimate-straight-line-v1"}
+        rows = [self.row(_lsoa(1), 39.0, **estimate), self.row(_lsoa(2), 30.0, **estimate), self.row(_lsoa(3), 84.0)]
+        pack = match_model.score_pack(_v2(self.PLACE), rows)
+        by_id = {item["geographyId"]: item for item in pack["values"]}
+        self.assertEqual(by_id[_lsoa(1)]["unmetLimits"], ["place:cw:outside"])
+        self.assertEqual(by_id[_lsoa(3)]["unmetLimits"], ["place:cw:outside"])  # TfL minutes over, no estimate
+        kept = by_id[_lsoa(2)]
+        self.assertFalse(kept["excluded"])
+        [component] = kept["components"]
+        self.assertEqual((component["verified"], component["nationalRailEstimate"], component["basis"], component["fitKind"]),
+                         (False, True, "rail-estimate", "in"))
+        self.assertEqual(kept["missingWeight"], 0)
+
+    def test_routed_minutes_are_verified(self):
+        pack = match_model.score_pack(_v2(self.PLACE), [{**self.row(_lsoa(1), 20.0), "nationalRailNotModelled": False}])
+        [component] = pack["values"][0]["components"]
+        self.assertTrue(component["verified"])
+        self.assertNotIn("basis", component)
+
+
 class WeightTests(unittest.TestCase):
     def test_rank_order_centroid(self):
         self.assertEqual(match_model.roc_weights(1), [1.0])
@@ -144,6 +178,17 @@ class RankTests(unittest.TestCase):
         self.assertEqual(len(pack["bottom"]), 10)
         self.assertEqual([item["geographyId"] for item in pack["bottom"][:2]], [_lsoa(99), _lsoa(11)])
         self.assertEqual(pack["criteria"][0]["valueBounds"]["max"], 20.0)  # the 50th percentile's value
+
+    def test_a_score_tie_weighs_every_criterion_not_the_first_alone(self):
+        # All areas sit inside both bands (score 100). Area A is the lowest crime by a hair; area B is next on
+        # crime and far the quietest. By the first criterion alone A wins; weighed by both, B does.
+        a, b = _lsoa(1), _lsoa(2)
+        crime = {a: (1.0, 10.0), b: (1.1, 10.1), **{_lsoa(10 + i): (5.0, 20.0 + 5 * i) for i in range(5)}}
+        noise = {a: (60.0, 45.0), b: (40.0, 5.0), **{_lsoa(10 + i): (50.0, 20.0 + 2 * i) for i in range(5)}}
+        pack = build_match_pack(_v2(_range(), _range("noise")),
+                                _rows(crime) + _rows(noise, factor_id="range:noise"))
+        self.assertEqual({value["score"] for value in pack["values"]}, {100})
+        self.assertEqual([value["geographyId"] for value in pack["values"][:2]], [b, a])
 
     def test_components_say_in_edge_or_out(self):
         pack = build_match_pack(_v2(_range()), _rows({_lsoa(1): (5, 10), _lsoa(2): (60, 60), _lsoa(3): (90, 90)}))

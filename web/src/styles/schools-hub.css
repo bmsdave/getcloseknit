@@ -2,6 +2,8 @@
    Tiles and group heads come from app/rankings/rankings.css; tokens only, Day and Night alike. */
 .schools-hub__stats { margin: 6px 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .schools-hub__stats strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+/* "Compare · N": the saved schools side by side, beside the counts once two are saved. */
+.schools-hub__stats .compare-saved-schools { margin-left: 8px; vertical-align: middle; }
 
 /* The search: the site search's field with its knitted ring, then the page's one primary action. */
 .schools-search { position: relative; display: flex; gap: 8px; margin-top: 14px; max-width: 560px; }
@@ -21,12 +23,12 @@
 .schools-table__ofsted { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .schools-table__swatch { flex: none; }
 
-/* Your tops: not built yet, a calm disabled chip. */
+/* Your tops (/schools/rank): a calm chip link. */
 .schools-hub__own {
-  margin-top: 12px; min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--radius-pill);
-  color: var(--muted); background: var(--chip); font: inherit; font-size: var(--fs-sm); font-weight: 700; cursor: not-allowed;
+  display: inline-flex; align-items: center; margin-top: 12px; min-height: 44px; padding: 0 14px; border-radius: var(--radius-pill);
+  color: var(--ink); background: var(--chip); font-size: var(--fs-sm); font-weight: 700; text-decoration: none;
 }
-.schools-hub__own:hover { background: var(--chip); }
+.schools-hub__own:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* By borough: 33 calm links, two columns on a phone, more on wider screens. */
 .schools-boroughs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }

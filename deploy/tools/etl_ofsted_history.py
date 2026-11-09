@@ -8,13 +8,14 @@ Sources (Ofsted, OGL v3.0), raw files kept under ~/data/ofsted-history/<YYYY-MM>
     each academic year 2018/19 - 2024/25 (csv).
   * Monthly management information, all inspections year to date: the last cumulative file of
     each inspection year 2019/20 - 2024/25 (31 Aug 2020, 31 Aug 2021, 31 Oct 2022, 31 Oct 2023,
-    31 Oct 2024, 30 Sep 2025), 31 Oct 2025, and 31 Aug 2026 (2025/26, report cards from
-    10 November 2025). When a later 2025/26 file is published, add it to SOURCES.
+    31 Oct 2024, 30 Sep 2025), 31 Oct 2025, 31 Aug 2026 and 30 Sep 2026 (2025/26, report cards
+    from 10 November 2025). When a later 2025/26 file is published, add it to SOURCES.
   * The latest-inspections file etl_schools.py reads ($AE_DATA/ofsted/), for any latest
     inspection the files above miss.
 
   fetch [db-url]   download the files once
-  load [db-url]    fetch, then upsert every inspection of a school in table `school`
+  load [db-url]    fetch, then upsert every inspection of a school in table `school` and stage the
+                   files it used in a product release (stage())
 
 One row per inspection: deduplicated by inspection number (else inspected URN + start date),
 the later file winning. Rows under a predecessor's URN are mapped to the current school with
@@ -88,6 +89,9 @@ SOURCES = (
     ("src-ofsted-mi-ytd-2026-08-31",
      ASSETS + "6aa0175292e72b8ac437ef36/Management_information_-_state-funded_schools_-_all_inspections_-_year_to_date_published_by_31_August_2026.csv",
      "2026-09-10", "Monthly management information (provisional): 2025/26 inspections published by 31 August 2026; report cards have no overall grade."),
+    ("src-ofsted-mi-ytd-2026-09-30",
+     ASSETS + "6ad095a7a57ddfe32196ad4f/Management_information_-_state-funded_schools_-_all_inspections_-_year_to_date_published_by_30_Sep__2026.csv",
+     "2026-10-16", "Monthly management information (provisional): 2025/26 inspections published by 30 September 2026; report cards have no overall grade."),
 )
 
 
@@ -323,8 +327,28 @@ COLUMNS = ("urn", "inspection_number", "inspected_urn", "start_date", "publicati
            "framework", "overall", "judgements", "report_url", "source_release_id")
 
 
+ACTIVE_SQL = """SELECT source_release_id FROM product_release_member
+WHERE release_id = (SELECT release_id FROM active_product_release)"""
+
+
+def stage(cur, used: set[str]) -> str | None:
+    """Stage the releases the load used that the active one lacks, in place of the history files no row reads any
+    more (an earlier monthly file a later one took over); dict rows. The API reads school_inspection through the
+    active release. Latest-inspections releases are never dropped here: etl_schools.py cites them too."""
+    import stage_release
+
+    active = {row["source_release_id"] for row in cur.execute(ACTIVE_SQL)}
+    new = sorted(used - active)
+    replace = tuple(sorted((active & {release for release, *_ in SOURCES}) - used))
+    if not new and not replace:
+        print("ofsted-history: the active release already holds every file")
+        return None
+    return stage_release.stage(cur, "ofsted", new, replace=replace)
+
+
 def load(url: str) -> None:
     import psycopg
+    from psycopg.rows import dict_row
 
     shas = fetch()
     latest = latest_file()
@@ -351,6 +375,8 @@ def load(url: str) -> None:
         cur.execute("""DELETE FROM school_inspection s WHERE source_release_id = ANY(%s) AND NOT EXISTS
                          (SELECT 1 FROM staging_inspection t
                           WHERE t.urn = s.urn AND t.inspection_number = s.inspection_number)""", (releases,))
+        with conn.cursor(row_factory=dict_row) as rows:
+            stage(rows, {row["source_release_id"] for row in loaded})
     write_unmapped(unmapped)
     schools = len({row["urn"] for row in loaded})
     print(f"ofsted-history: {len(loaded)} inspections of {schools} schools loaded; "

@@ -160,7 +160,7 @@ export function compactDataStatus(status: string): { shown: string; hidden: stri
     ? { shown: status.slice(0, -DEMO_REST.length), hidden: DEMO_REST }
     : { shown: status, hidden: "" };
 }
-export const REAL_PUBLISHED_LAYERS: readonly MapLayerId[] = ["crime", "price-per-square-metre", "deprivation", "income", "social-renting", "stock-value-per-square-metre", "station-access", "food-hygiene", "road-collisions", "noise", "air-no2", "typical-price", "typical-price-flat", "typical-price-terraced", "typical-price-semi", "typical-price-detached", ...CENSUS_METRIC_IDS, ...NATURE_METRIC_IDS, "hpi-change-5y", "hpi-change-10y", ...DETAIL_LAYER_IDS, "personal-match", "mobile-4g-indoor", "mobile-5g-outdoor", "future-station-distance", "rent-change-1y", "rent-change-5y", "council-tax-band-mean", "short-lets-per-1000", "pipeline-homes-per-1000", "hmo-per-1000", "typical-rent", "typical-rent-1-bed", "typical-rent-3-bed", "flood-risk", "good-schools-nearby", "good-schools-nearby-secondary", "student-share", "supermarket-walk", "gp-walk", "broadband-gigabit"];
+export const REAL_PUBLISHED_LAYERS: readonly MapLayerId[] = ["crime", "price-per-square-metre", "deprivation", "income", "social-renting", "stock-value-per-square-metre", "station-access", "food-hygiene", "road-collisions", "noise", "air-no2", "typical-price", "typical-price-flat", "typical-price-terraced", "typical-price-semi", "typical-price-detached", ...CENSUS_METRIC_IDS, ...NATURE_METRIC_IDS, "hpi-change-5y", "hpi-change-10y", ...DETAIL_LAYER_IDS, "personal-match", "mobile-4g-indoor", "mobile-5g-outdoor", "future-station-distance", "rent-change-1y", "rent-change-5y", "council-tax-band-mean", "build-age", "planning-home-works", "planning-refusal-rate", "planning-renovation", "short-lets-per-1000", "pipeline-homes-per-1000", "hmo-per-1000", "typical-rent", "typical-rent-1-bed", "typical-rent-3-bed", "flood-risk", "good-schools-nearby", "good-schools-nearby-secondary", "student-share", "supermarket-walk", "gp-walk", "broadband-gigabit"];
 
 const RELEASE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -705,6 +705,10 @@ const LINKABLE_LAYERS: readonly MapLayerId[] = [
     "rent-change-1y",
     "rent-change-5y",
     "council-tax-band-mean",
+    "build-age",
+    "planning-home-works",
+    "planning-refusal-rate",
+    "planning-renovation",
     "pipeline-homes-per-1000",
     "hmo-per-1000",
     "typical-rent",

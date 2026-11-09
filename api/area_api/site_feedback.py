@@ -11,12 +11,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+from . import rollups
 from .feedback import scrub
 from .usage import parse_traffic
+
+logger = logging.getLogger(__name__)
 
 RETENTION_DAYS = 365
 MAX_MESSAGE = 2000
@@ -123,10 +127,13 @@ def clean(payload: Any, team_header: str | None = None) -> tuple:
 
 
 def store(connect: Callable[[], Any], row: tuple) -> None:
-    """Purge items past RETENTION_DAYS, then insert the row or update its vote, rating, reasons and text."""
+    """Insert the row or update its vote, rating, reasons and text, then purge items past RETENTION_DAYS (purge)."""
     with connect() as connection:
-        connection.execute(PURGE_SQL, (_now() - timedelta(days=RETENTION_DAYS),))
         connection.execute(UPSERT_SQL, row)
+    try:
+        purge(connect)
+    except Exception:  # noqa: BLE001 - a failed count purges nothing; the item is stored
+        logger.warning("site feedback purge skipped", exc_info=True)
 
 
 def recent(connect: Callable[[], Any], days: int = 30, traffic: tuple[str, ...] = ("live",)) -> list[dict]:
@@ -135,8 +142,11 @@ def recent(connect: Callable[[], Any], days: int = 30, traffic: tuple[str, ...] 
 
 
 def purge(connect: Callable[[], Any]) -> int:
+    """Delete items past RETENTION_DAYS, after counting their days into feedback_daily (rollups.before_purge)."""
+    cutoff = _now() - timedelta(days=RETENTION_DAYS)
     with connect() as connection:
-        return list(connection.execute(PURGE_SQL, (_now() - timedelta(days=RETENTION_DAYS),)))[0]["purged"]
+        rollups.before_purge(connection, "site_feedback", cutoff)
+        return list(connection.execute(PURGE_SQL, (cutoff,)))[0]["purged"]
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -77,6 +77,25 @@ def normalise_query(text: str | None, *, keep: str = "") -> str:
     return " ".join(key.split())
 
 
+# Street-type words as people type them, and the form Open Names spells.
+STREET_WORDS = {"st": "street", "rd": "road", "ave": "avenue", "av": "avenue", "ln": "lane", "dr": "drive",
+                "cl": "close", "ct": "court", "pl": "place", "sq": "square", "gdns": "gardens", "cres": "crescent",
+                "ter": "terrace", "gr": "grove", "pk": "park", "wy": "way", "hts": "heights"}
+STREET_ENDINGS = frozenset(STREET_WORDS.values()) | frozenset(
+    "walk mews row hill green gardens lane way road street avenue drive close court place square crescent "
+    "terrace grove park rise".split())
+
+
+def street_key(text: str | None) -> str | None:
+    """A typed or stored street name in one form ("Clifton St." and "clifton street" are "clifton street"), or
+    None when it does not end in a street word (so "clifton" or "camden town" is not a street name)."""
+    words = normalise_query(text).split()
+    if len(words) < 2:
+        return None
+    words[-1] = STREET_WORDS.get(words[-1], words[-1])
+    return " ".join(words) if words[-1] in STREET_ENDINGS else None
+
+
 def like_escape(needle: str) -> str:
     """The needle as a LIKE literal: \\, % and _ no longer act as wildcards (pair with ESCAPE '\\')."""
     return needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

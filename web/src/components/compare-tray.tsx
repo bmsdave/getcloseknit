@@ -18,7 +18,7 @@ export function CompareTray() {
     <div className="compare-tray" data-testid="compare-tray" role="region" aria-label="Compare">
       <strong className="compare-tray__count">Compare · {compared.length}</strong>
       {compared.length >= 2
-        ? <Link className="compare-tray__open" href={compareHref("places", compared)} data-testid="compare-tray-open">Compare</Link>
+        ? <Link className="compare-tray__open" href={compareHref("places", compared)} data-control="map.compare-open" data-testid="compare-tray-open">Compare</Link>
         : <span className="compare-tray__hint">Add one more</span>}
       <button type="button" className="compare-tray__clear" aria-label="Clear compare" onClick={() => writeCompared([])}>
         <KnitIcon name="cross" className="knit-glyph" style={{ width: 14, height: 14 }} />

@@ -309,8 +309,11 @@ export function fitRows(result: MatchResult, profile: PreferenceProfile, pack: M
     if (place) {
       const minutes = Math.round(component.rawValue);
       const within = component.rawValue <= place.targetMinutes;
-      rows.push({ id, name: place.label, value: `${minutes} min`, state: component.fitKind ?? (within ? "in" : place.must ? "out" : "edge"),
-        note: within ? null : `over ${place.targetMinutes}` });
+      // Over the limit on the route model's median, inside it at the range's quick end: ≈, may be within (unverified).
+      const maybe = component.withinRangeLow === true;
+      rows.push({ id, name: place.label, value: `${minutes} min`,
+        state: maybe ? "edge" : component.fitKind ?? (within ? "in" : place.must ? "out" : "edge"),
+        note: within ? null : maybe ? `may be within ${place.targetMinutes}` : `over ${place.targetMinutes}` });
       continue;
     }
     if (id === "affordability") {

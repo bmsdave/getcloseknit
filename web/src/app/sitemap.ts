@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { connection } from "next/server";
 
 import { availableRankings } from "@/lib/area-pages";
+import { changelogPath } from "@/lib/changelog";
 import { loadChangelog } from "@/lib/changelog-files";
 import { loadAreaPages } from "@/lib/area-pages-data";
 import { fetchApi, serverDefaults, SITEMAP_FETCH_TIMEOUT_MS } from "@/lib/deployment";
@@ -39,7 +40,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [loaded, schools, defaults] = await Promise.all([loadAreaPages(), schoolIndex(), serverDefaults()]);
   if (!loaded && evidenceServiceUrl()) throw new Error("sitemap: London's areas did not load");
   const areas = loaded?.index.data.areas ?? [];
+  const changelog = loadChangelog();
   const paths = sitemapPaths(areas, availableRankings(loaded?.index ?? null), schools.urns, [],
-    loadChangelog().map((entry) => entry.slug), schools.boroughs);
-  return sitemapEntries(origin, paths.slice(0, SITEMAP_LIMIT), defaults.served?.productReleaseId);
+    changelog.map((entry) => entry.slug), schools.boroughs);
+  const dates = Object.fromEntries(changelog.map((entry) => [changelogPath(entry.slug), entry.date]));
+  return sitemapEntries(origin, paths.slice(0, SITEMAP_LIMIT), defaults.served?.productReleaseId, dates);
 }

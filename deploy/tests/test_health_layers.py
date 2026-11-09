@@ -156,3 +156,24 @@ class GeoRasterCrsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OdsSiteTests(unittest.TestCase):
+    def test_sites_are_placed_by_postcode_with_their_status_and_role(self):
+        # Hardwick Surgery, Banbury: ODS lists its branch K84028001 as inactive.
+        sites = {"practice": [{"OrgId": "K84024", "Name": "WINDRUSH SURGERY", "Status": "Active", "PostCode": "ox169sa",
+                               "LastChangeDate": "2025-05-16"}],
+                 "branch": [{"OrgId": "K84028001", "Name": "HARDWICK AND ARDEN SURGERY ", "Status": "Inactive",
+                             "PostCode": "OX16 1XE", "LastChangeDate": "2025-05-08"},
+                            {"OrgId": "Z1", "Name": "NOWHERE", "Status": "Active", "PostCode": "ZZ1 1ZZ"}]}
+        grid = {"OX16 9SA": (445000.0, 240000.0), "OX16 1XE": (443500.0, 241200.0)}
+        rows = sorted(etl_health.ods_site_rows(sites, grid))
+        self.assertEqual(rows, [
+            ("K84024", "WINDRUSH SURGERY", "practice", "active", "OX16 9SA", 445000.0, 240000.0, "2025-05-16"),
+            ("K84028001", "HARDWICK AND ARDEN SURGERY", "branch", "inactive", "OX16 1XE", 443500.0, 241200.0,
+             "2025-05-08")])
+
+    def test_the_migration_closes_a_surgery_only_by_an_inactive_namesake(self):
+        sql = (Path(__file__).resolve().parents[1] / "migrations" / "147-places-home-point-closed-gp.sql").read_text()
+        self.assertIn("s.status = 'inactive' AND NOT s.service", sql)
+        self.assertIn("a.status = 'active'", sql)

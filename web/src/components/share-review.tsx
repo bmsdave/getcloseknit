@@ -48,7 +48,7 @@ export function ShareReview({ profile, candidates, notes = false, onConfirm, onC
         <p data-testid="share-review-left">Left out: {lines.left.join(" · ")}</p>
       )}
       <div className="share-preview-actions">
-        <button type="button" data-testid="share-review-confirm" onClick={() => onConfirm(inclusions)}>Confirm share</button>
+        <button type="button" className="primary-action" data-testid="share-review-confirm" onClick={() => onConfirm(inclusions)}>Confirm share</button>
         <button type="button" onClick={onCancel}>Cancel share</button>
       </div>
     </div>

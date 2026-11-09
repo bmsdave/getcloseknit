@@ -11,23 +11,27 @@ never clicks. Order inside the period is not enforced, because a reader can come
 day and continue. Each funnel also shows the share of the start and the share of the step before,
 which shows exactly where people drop off.
 
-## 1. Find my area: the main happy path
+## 1. My match: the main happy path
 
-A household that doesn't know where to live answers a few questions, gets a ranked shortlist,
-looks at an area and goes to the homes there.
+A household that doesn't know where to live opens My match, says what matters (budget, places,
+chips), gets a ranked shortlist, opens an area from it and acts on it.
 
 | Step | Event |
 |---|---|
-| 1 opened Find my area | `wizard_open` (`from`: map or area, `first`: nothing asked before) |
-| 2 answered the basics | `wizard_review` (budget, bedrooms and places passed validation) |
-| 3 asked for areas | `wizard_show` (`example`: the ready-made search) |
-| 4 got a shortlist | `match_run` with `results` > 0 |
-| 5 opened an area from it | `area_open` |
-| 6 **acted ★** | `portal_click`, `watch_open` or `brief_share` |
+| 1 opened My match | `match_open` (`from`: button, example, like, schools, load or layers; `first`: nothing asked before) |
+| 2 set criteria | `match_edit` (any change to My match's list: add, remove, must, soften, reorder, budget) |
+| 3 got a shortlist | `match_run` with `results` > 0 |
+| 4 opened an area from it | `area_open` with `from` shortlist (the area view from My match's list or pins) |
+| 5 **acted ★** | `portal_click`, `watch_open` or `brief_share` |
 
-**Success:** step 6. **Warning signs:** people stopping between 1 and 2 (the questions are too
-hard), "Opened Find my area but never asked", and "Shortlists with no area" (the search was too strict).
+**Success:** step 5. **Warning signs:** people stopping between 1 and 2 (the empty list is unclear),
+"Opened My match but set nothing", and "Shortlists with no area" (the search was too strict).
+Someone who opens a shared or saved search without changing it skips step 2, so it counts at step 1 only.
 **Quality:** the shortlist's thumbs-up share and its thumbs-down reasons, on the Feedback dashboard.
+
+**Before 2026-10-18** this was the Find my area wizard (`wizard_open` → `wizard_review` → `wizard_show`),
+removed in v4.1. The dashboard reads `wizard_open` as step 1 and `wizard_review` as step 2, so older periods
+keep their numbers; the API no longer accepts the wizard's events.
 
 ## 2. Look up a place
 
@@ -50,7 +54,7 @@ portals.
 | Step | Event |
 |---|---|
 | 1 opened a home | `search` with kind home, or `page_view` on `/property/:id` |
-| 2 followed its portal links | `portal_click` with `from` home (Rightmove sold prices, Zoopla and OnTheMarket listings) |
+| 2 followed its portal links | `portal_click` with `from` home (Rightmove sold prices, Zoopla and OnTheMarket listings, through `/go` with `from=home`) |
 
 ## 4. Claude: a conversation from shortlist to listings
 

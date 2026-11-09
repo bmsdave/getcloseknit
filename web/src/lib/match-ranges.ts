@@ -187,11 +187,11 @@ export interface MatchChip {
 }
 
 /** The better half of London inside, the soft edge a quarter further (the chip default, as for agents). */
-function lowerHalf(layer: string): MatchCriterion {
+export function lowerHalf(layer: string): MatchCriterion {
   return { kind: "range", layer, scale: "percentile", min: null, max: 100 - DEFAULT_EDGE, softMin: null, softMax: 100 - DEFAULT_EDGE + DEFAULT_SOFT, must: false };
 }
 
-function upperHalf(layer: string): MatchCriterion {
+export function upperHalf(layer: string): MatchCriterion {
   return { kind: "range", layer, scale: "percentile", min: DEFAULT_EDGE, max: null, softMin: DEFAULT_EDGE - DEFAULT_SOFT, softMax: null, must: false };
 }
 

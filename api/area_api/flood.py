@@ -9,14 +9,17 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from . import evidence, schools
+from . import civic, evidence, schools
 
 SCHEMA_VERSION = "area-flood.v1"
+SOURCE_ID = "ea-nafra2"
+SOURCE_NAME = "Environment Agency National Flood Risk Assessment (NaFRA2)"
 BANDS = ("very-low", "low", "medium", "high")
 SOURCES = {"rivers-sea": "riversSea", "surface-water": "surfaceWater"}
 # The highest band must cover at least this share of the land, so a sliver at
 # the area's edge does not label the whole area.
 HIGHEST_BAND_MIN_SHARE = 0.01
+HIGHEST_BAND_RULE = "covers ≥1% of land"
 
 AREA_FLOOD_SQL = """-- evidence:area-flood
 SELECT f.source, f.area_m2, f.low_m2, f.medium_m2, f.high_m2, f.source_release_id,
@@ -27,6 +30,21 @@ WHERE f.geography_id = %s ORDER BY f.source"""
 DWELLING_FLOOD_SQL = """-- evidence:dwelling-flood
 SELECT f.rivers_sea_band, f.surface_water_band FROM dwelling_flood f
 WHERE f.uprn = %s AND NOT EXISTS (SELECT 1 FROM suppressed_dwelling d WHERE d.uprn = f.uprn)"""
+
+# The recorded homes at a postcode (address -> property, the active release) and each one's bands at its OS Open
+# UPRN point; a hidden home (suppressed_dwelling) is never counted.
+POSTCODE_FLOOD_SQL = """-- evidence:postcode-flood
+SELECT DISTINCT p.uprn, f.rivers_sea_band, f.surface_water_band, f.source_release_id
+FROM active_product_release active
+JOIN product_release_member member ON member.release_id = active.release_id
+JOIN address a ON a.source_release_id = member.source_release_id
+JOIN property p ON p.address_id = a.id
+  AND p.source_release_id IN (SELECT m.source_release_id FROM product_release_member m
+                              WHERE m.release_id = active.release_id)
+JOIN dwelling_flood f ON f.uprn = p.uprn
+WHERE a.postcode = %s
+  AND NOT EXISTS (SELECT 1 FROM suppressed_dwelling d WHERE d.uprn = p.uprn OR d.address_id = a.id)
+ORDER BY p.uprn"""
 
 
 def band_name(code: int | None) -> str | None:
@@ -44,7 +62,11 @@ def area_bands(row: Mapping[str, Any]) -> dict | None:
     shares = {"very-low": max(0.0, 1.0 - sum(mapped.values())), **mapped}
     highest = next((band for band in ("high", "medium", "low")
                     if shares[band] >= HIGHEST_BAND_MIN_SHARE), "very-low")
-    return {"shares": {band: round(shares[band], 4) for band in BANDS}, "highestBand": highest}
+    # Beside the 1% rule: the highest band mapped on any of the land, and the land in low, medium or high.
+    mapped_highest = next((band for band in ("high", "medium", "low") if shares[band] > 0), "very-low")
+    return {"shares": {band: round(shares[band], 4) for band in BANDS}, "highestBand": highest,
+            "highestMappedBand": mapped_highest, "atRiskShare": round(sum(mapped.values()), 4),
+            "highestBandRule": HIGHEST_BAND_RULE, "shareOf": "land"}
 
 
 def flood_payload(area_id: str, release_id: str, rows: list[Mapping[str, Any]],
@@ -83,3 +105,25 @@ def area_flood(reader: evidence.EvidenceReader, area_id: str, uprn: str | None =
         rows = list(connection.execute(AREA_FLOOD_SQL, (area_id,)))
         dwelling = list(connection.execute(DWELLING_FLOOD_SQL, (uprn,))) if uprn else []
         return flood_payload(area_id, release_id, rows, dwelling[0] if dwelling else None, uprn)
+
+
+def postcode_bands(reader: evidence.EvidenceReader, postcode: str,
+                   cancel: Callable[[], bool] | None = None) -> dict | None:
+    """How many of a postcode's recorded homes are in each band, per source (round 3 M10: SE15 4QY's surface
+    water is high for 11 of 14 homes, which its area's land shares hide); None when no home there has a band."""
+    evidence._check_cancelled(cancel)
+    normalised = civic.normalise_postcode(postcode)
+    if normalised is None:
+        raise evidence.MalformedQuery(f"invalid postcode: {postcode}")
+    with reader._connect() as connection:
+        homes = list(connection.execute(POSTCODE_FLOOD_SQL, (normalised,)))
+    if not homes:
+        return None
+
+    def counted(column: str) -> dict:
+        counts = {band: sum(1 for home in homes if band_name(home[column]) == band) for band in BANDS}
+        return {"counts": counts, "highestBand": next(band for band in reversed(BANDS) if counts[band])}
+
+    return {"level": "postcode", "postcode": normalised, "homes": len(homes), "shareOf": "homes",
+            "riversSea": counted("rivers_sea_band"), "surfaceWater": counted("surface_water_band"),
+            "sourceVersion": homes[0]["source_release_id"]}

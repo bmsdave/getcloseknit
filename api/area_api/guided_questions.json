@@ -1,0 +1,513 @@
+[
+ {
+  "id": "where",
+  "topic": "basics",
+  "kind": "one",
+  "text": "Where are you looking?",
+  "coverage": "england",
+  "answers": [
+   {
+    "id": "london",
+    "label": "London",
+    "find": {
+     "regions": [
+      "london"
+     ]
+    }
+   },
+   {
+    "id": "elsewhere",
+    "label": "Elsewhere in England",
+    "find": {}
+   }
+  ]
+ },
+ {
+  "id": "market",
+  "topic": "basics",
+  "kind": "one",
+  "text": "Are you buying or renting?",
+  "answers": [
+   {
+    "id": "buy",
+    "label": "Buying",
+    "find": {
+     "market": "buy"
+    }
+   },
+   {
+    "id": "rent",
+    "label": "Renting",
+    "find": {
+     "market": "rent"
+    }
+   }
+  ]
+ },
+ {
+  "id": "budget",
+  "topic": "basics",
+  "kind": "budget",
+  "text": "What's your budget, and how many bedrooms?"
+ },
+ {
+  "id": "home",
+  "topic": "basics",
+  "kind": "one",
+  "text": "What kind of home?",
+  "answers": [
+   {
+    "id": "flat",
+    "label": "A flat",
+    "find": {
+     "property_type": "flat"
+    }
+   },
+   {
+    "id": "house",
+    "label": "A house",
+    "find": {
+     "property_type": "house"
+    }
+   },
+   {
+    "id": "any",
+    "label": "Either",
+    "find": {
+     "property_type": "any"
+    }
+   }
+  ]
+ },
+ {
+  "id": "trips",
+  "topic": "travel",
+  "kind": "place",
+  "text": "Where do you go most, and how long is too long?",
+  "hint": "Work, school, family. You can add more than one."
+ },
+ {
+  "id": "household",
+  "topic": "family",
+  "kind": "one",
+  "text": "Who's moving?",
+  "answers": [
+   {
+    "id": "solo",
+    "label": "Me or a couple",
+    "find": {}
+   },
+   {
+    "id": "sharers",
+    "label": "Friends sharing",
+    "find": {}
+   },
+   {
+    "id": "kids-under5",
+    "label": "Kids under 5",
+    "find": {}
+   },
+   {
+    "id": "kids-primary",
+    "label": "Kids at primary",
+    "find": {}
+   },
+   {
+    "id": "kids-secondary",
+    "label": "Kids at secondary",
+    "find": {}
+   },
+   {
+    "id": "kids-mixed",
+    "label": "Kids, mixed ages",
+    "find": {}
+   },
+   {
+    "id": "55plus",
+    "label": "55+ or downsizing",
+    "find": {}
+   }
+  ]
+ },
+ {
+  "id": "schools",
+  "topic": "family",
+  "kind": "many",
+  "text": "What matters about schools?",
+  "hint": "Living nearby never guarantees a place.",
+  "when": {
+   "question": "household",
+   "answers": [
+    "kids-under5",
+    "kids-primary",
+    "kids-secondary",
+    "kids-mixed"
+   ]
+  },
+  "answers": [
+   {
+    "id": "good-schools",
+    "label": "Good schools around",
+    "find": {
+     "ranges": [
+      {
+       "layer": "schools",
+       "scale": "percentile",
+       "min": 50,
+       "soft_min": 25
+      }
+     ]
+    }
+   },
+   {
+    "id": "top-primary",
+    "label": "A top primary within a walk",
+    "find": {
+     "places": [
+      {
+       "label": "Top primary",
+       "top_school": 100,
+       "school_phase": "primary",
+       "mode": "walk",
+       "max_minutes": 10
+      }
+     ]
+    }
+   },
+   {
+    "id": "no-matter",
+    "label": "Doesn't matter",
+    "find": {}
+   }
+  ]
+ },
+ {
+  "id": "green",
+  "topic": "green",
+  "kind": "one",
+  "text": "How green should it feel?",
+  "answers": [
+   {
+    "id": "leafy",
+    "label": "Leafy and green",
+    "find": {
+     "ranges": [
+      {
+       "layer": "green-share",
+       "scale": "percentile",
+       "min": 50,
+       "soft_min": 25
+      }
+     ]
+    }
+   },
+   {
+    "id": "woodland",
+    "label": "Woods close by",
+    "find": {
+     "ranges": [
+      {
+       "layer": "woodland-share",
+       "scale": "percentile",
+       "min": 50,
+       "soft_min": 25
+      }
+     ]
+    }
+   },
+   {
+    "id": "no-matter",
+    "label": "Doesn't matter",
+    "find": {}
+   }
+  ]
+ },
+ {
+  "id": "street-trees",
+  "topic": "green",
+  "kind": "one",
+  "text": "Trees along the street?",
+  "coverage": "london",
+  "answers": [
+   {
+    "id": "trees",
+    "label": "Yes, tree-lined streets",
+    "find": {
+     "ranges": [
+      {
+       "layer": "green-streets",
+       "scale": "percentile",
+       "min": 50,
+       "soft_min": 25
+      }
+     ]
+    }
+   },
+   {
+    "id": "no-matter",
+    "label": "Doesn't matter",
+    "find": {}
+   }
+  ]
+ },
+ {
+  "id": "park",
+  "topic": "green",
+  "kind": "one",
+  "text": "How close should a park be?",
+  "answers": [
+   {
+    "id": "park-must",
+    "label": "Must be a short walk",
+    "find": {
+     "places": [
+      {
+       "label": "Park",
+       "category": "park",
+       "mode": "walk",
+       "max_minutes": 10,
+       "must": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "park-nice",
+    "label": "Nice to have",
+    "find": {
+     "places": [
+      {
+       "label": "Park",
+       "category": "park",
+       "mode": "walk",
+       "max_minutes": 10
+      }
+     ]
+    }
+   },
+   {
+    "id": "no-matter",
+    "label": "Doesn't matter",
+    "find": {}
+   }
+  ]
+ },
+ {
+  "id": "pace",
+  "topic": "calm",
+  "kind": "one",
+  "text": "Quiet or lively?",
+  "answers": [
+   {
+    "id": "quiet",
+    "label": "Quiet",
+    "find": {
+     "ranges": [
+      {
+       "layer": "noise",
+       "scale": "percentile",
+       "max": 50,
+       "soft_max": 75
+      }
+     ],
+     "custom": [
+      {
+       "preset_id": "quiet-nights",
+       "direction": "lower"
+      }
+     ]
+    }
+   },
+   {
+    "id": "lively",
+    "label": "Lively, plenty going on",
+    "find": {
+     "custom": [
+      {
+       "preset_id": "nightlife",
+       "direction": "higher"
+      }
+     ]
+    }
+   },
+   {
+    "id": "no-matter",
+    "label": "Doesn't matter",
+    "find": {}
+   }
+  ]
+ },
+ {
+  "id": "safety",
+  "topic": "calm",
+  "kind": "many",
+  "text": "What would help you feel safe?",
+  "answers": [
+   {
+    "id": "safer",
+    "label": "Less crime",
+    "find": {
+     "ranges": [
+      {
+       "layer": "crime",
+       "scale": "percentile",
+       "max": 50,
+       "soft_max": 75
+      }
+     ]
+    }
+   },
+   {
+    "id": "calmer",
+    "label": "Less antisocial behaviour",
+    "find": {
+     "ranges": [
+      {
+       "layer": "disorder",
+       "scale": "percentile",
+       "max": 50,
+       "soft_max": 75
+      }
+     ]
+    }
+   },
+   {
+    "id": "no-matter",
+    "label": "Doesn't matter",
+    "find": {}
+   }
+  ]
+ },
+ {
+  "id": "environment",
+  "topic": "calm",
+  "kind": "many",
+  "text": "Anything to avoid?",
+  "answers": [
+   {
+    "id": "flood",
+    "label": "Flood risk",
+    "find": {
+     "ranges": [
+      {
+       "layer": "flood-risk",
+       "scale": "percentile",
+       "max": 50,
+       "soft_max": 75
+      }
+     ]
+    }
+   },
+   {
+    "id": "clean-air",
+    "label": "Poor air",
+    "coverage": "london",
+    "find": {
+     "ranges": [
+      {
+       "layer": "air-no2",
+       "scale": "percentile",
+       "max": 50,
+       "soft_max": 75
+      }
+     ]
+    }
+   },
+   {
+    "id": "no-matter",
+    "label": "Doesn't matter",
+    "find": {}
+   }
+  ]
+ },
+ {
+  "id": "nearby",
+  "topic": "nearby",
+  "kind": "many",
+  "text": "What do you want close by?",
+  "answers": [
+   {
+    "id": "station",
+    "label": "A station",
+    "find": {
+     "ranges": [
+      {
+       "layer": "station-access",
+       "scale": "percentile",
+       "max": 50,
+       "soft_max": 75
+      }
+     ]
+    }
+   },
+   {
+    "id": "cafes",
+    "label": "Cafés",
+    "find": {
+     "places": [
+      {
+       "label": "Café",
+       "category": "cafe",
+       "mode": "walk",
+       "max_minutes": 5
+      }
+     ]
+    }
+   },
+   {
+    "id": "gym",
+    "label": "A gym",
+    "find": {
+     "places": [
+      {
+       "label": "Gym",
+       "category": "gym",
+       "mode": "walk",
+       "max_minutes": 10
+      }
+     ]
+    }
+   },
+   {
+    "id": "shops",
+    "label": "A supermarket",
+    "find": {
+     "ranges": [
+      {
+       "layer": "supermarket-walk",
+       "scale": "percentile",
+       "max": 50,
+       "soft_max": 75
+      }
+     ]
+    }
+   },
+   {
+    "id": "doctor",
+    "label": "A GP",
+    "find": {
+     "ranges": [
+      {
+       "layer": "gp-walk",
+       "scale": "percentile",
+       "max": 50,
+       "soft_max": 75
+      }
+     ]
+    }
+   },
+   {
+    "id": "culture",
+    "label": "Culture",
+    "find": {
+     "custom": [
+      {
+       "preset_id": "culture",
+       "direction": "higher"
+      }
+     ]
+    }
+   }
+  ]
+ }
+]

@@ -10,7 +10,7 @@ from tests.test_production_evidence import seed_production_fixture
 UPRN = "100023336956"
 ADDRESS_ID = "uk:addr:a1b2c3d4e5f6"
 PER_DWELLING_SQL = (evidence.ADDRESS_SEARCH_SQL, evidence.ADDRESS_SQL, evidence.ADDRESS_TXNS_SQL,
-                    evidence.PROPERTY_SQL, evidence.PROPERTY_SEARCH_SQL)
+                    evidence.PROPERTY_SQL, evidence.PROPERTY_SEARCH_SQL, evidence.PROPERTY_SEARCH_FIRST_SQL)
 
 
 class SuppressionTests(unittest.TestCase):

@@ -1,0 +1,19 @@
+/* Data stories (/stories): the ranking page's table and title, plus the CSV beside On map and the index cards.
+   Tokens only, Day and Night. */
+.story-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+.story-page .story-heading { margin: var(--space-6, 24px) 0 var(--space-2, 8px); font: 800 var(--fs-lg)/1.2 var(--font-display); letter-spacing: -0.02em; }
+.story-page .area-page__table { width: 100%; }
+.story-more { margin-top: var(--space-6, 24px); }
+.story-more h2 { font: 800 var(--fs-lg)/1.2 var(--font-display); letter-spacing: -0.02em; }
+.story-more ul { display: grid; gap: var(--space-2, 8px); margin: var(--space-2, 8px) 0 0; padding: 0; list-style: none; }
+.story-more a { font-weight: 700; }
+
+.story-cards { display: grid; gap: 12px; margin: var(--space-4, 16px) 0 0; padding: 0; list-style: none; }
+.story-card {
+  display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface);
+}
+.story-card__icon { flex: none; width: 28px; height: 28px; }
+.story-card__text { display: grid; gap: 4px; min-width: 0; }
+.story-card__text span { color: var(--muted); font-size: var(--fs-sm, .875rem); line-height: 1.4; }
+.story-card__text a { width: fit-content; font-weight: 700; }

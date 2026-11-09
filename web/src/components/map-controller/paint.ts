@@ -20,6 +20,7 @@ import {
   createMorph, createMorphStore, MORPH_WEIGHT_KEY, morphColourExpression, morphOpacityExpression, morphUnknownExpression, qualityKey, type Morph,
 } from "@/lib/map-morph";
 import { PLACE_AREA_FADE, PLACE_MIN_ZOOM } from "@/lib/map-place-layers";
+import { REACH_MASK_LAYER } from "@/lib/map-reach-layer";
 import {
   AREA_FADE_ZOOM, areaFadedUnderHouses, areaFillFade, BLOCK_FILL_LAYER, BLOCK_OUTLINE_LAYER, blockColour, DEFAULT_SOLD_RAMP,
   HOUSE_FADED_FILL, homePaint, opacityOverZoom, PARCEL_FILL_LAYER, PROPERTY_LAYER_IDS, PROPERTY_SOURCE_ID, propertyLayers,
@@ -254,6 +255,8 @@ function mountAreaFills(controller: MapController, tiles: AreaTiles) {
     if (kind !== "borough" && !map.getLayer(areaTileLayers(kind).edge)) map.addLayer(hairlineLayer(kind, source, resolvedUiTheme()), before);
   }
   if (!map.getLayer(LAD_EDGE_LAYER)) map.addLayer(ladEdgeLayer(areaTileSourceId("lad"), resolvedUiTheme()), before);
+  // A reach link's mask can mount before the first paint: it stays over the fills.
+  if (map.getLayer(REACH_MASK_LAYER)) map.moveLayer(REACH_MASK_LAYER, before);
 }
 
 /**

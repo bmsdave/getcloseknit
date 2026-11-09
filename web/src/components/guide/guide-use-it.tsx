@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { KnitIcon } from "@/components/knit/knit-icon";
 import { areaPath } from "@/lib/area-pages";
 import type { GeographyId } from "@/lib/contracts";
+import { AGENTS_LINK } from "@/lib/entity-nav";
 import type { GuideAction } from "@/lib/guide-routes";
 import type { DataMode } from "@/lib/map-state";
 import { useSaved } from "@/lib/saved-items";
@@ -28,15 +29,18 @@ export function GuideUseIt({ action, more, tile, mode }: {
       <h2 id="guide-use-title">Use it</h2>
       <div className="guide-use__actions">
         <Link href={action.href} className="primary-action guide-use__primary"
-          data-testid={action.kind === "map" ? "guide-see-on-map" : "guide-tool-link"}>
+          data-control="guide.use" data-control-value={action.kind} data-testid={action.kind === "map" ? "guide-see-on-map" : "guide-tool-link"}>
           <KnitIcon name={action.kind === "map" ? "layers" : "arrow-right"} colour="var(--on-primary)" className="guide-use__icon" />
           {action.label}
         </Link>
         {more && (
-          <Link href={more.href} className="guide-use__quiet" data-testid="guide-use-more">
+          <Link href={more.href} className="guide-use__quiet" data-control="guide.use-more" data-testid="guide-use-more">
             {more.label}<KnitIcon name="arrow-right" className="guide-use__icon" />
           </Link>
         )}
+        <Link href={AGENTS_LINK.href} className="guide-use__quiet" data-control="guide.agents" data-testid="guide-agents-link">
+          {AGENTS_LINK.label}<KnitIcon name="arrow-right" className="guide-use__icon" />
+        </Link>
       </div>
       {tile && <YourAreas tile={tile} mode={mode} />}
     </section>

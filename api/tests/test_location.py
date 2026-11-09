@@ -190,7 +190,7 @@ class OverviewSourcesTests(unittest.TestCase):
         with mock.patch.object(home_search, "_location", return_value=located):
             out = tools.call_tool("get_area_overview", context, {"area_id": "uk:lsoa:E01000001"})
 
-        self.assertEqual(out["value"]["location"], located)
+        self.assertEqual(out["value"]["location"]["notes"], located["notes"])  # its releases are in sources (P1-13)
         releases = {source["release"] for source in out["sources"]}
         self.assertTrue({"src-gla", "src-tfl"} <= releases)
 

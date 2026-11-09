@@ -97,6 +97,14 @@ export function widerAreaWords(fields: FriendlyAreaFields | null | undefined): s
   return name ? `the wider area around ${name}` : "the wider area";
 }
 
+/** The words after an area's name in its search title and H1. */
+export const AREA_SEARCH_WORDS = "house prices, crime and schools";
+
+/** An area's name as a search title or H1 says it: "Walthamstow Central, E17" for the label "Walthamstow Central · E17". */
+export function searchName(name: string): string {
+  return name.replace(" · ", ", ");
+}
+
 /**
  * The title to show and the official name (kept for the page's Sources). Without a
  * friendly name the official name is the title and nothing sits beneath.

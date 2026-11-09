@@ -1,10 +1,12 @@
 """Street-level search for homes with no recorded sale (migration 042), postcode resolution from
 the ONS Postcode Directory (migration 019) and borough rents for an area (area-rents.v1)."""
+import re
 import unittest
 
 from area_api import area_rents
 from area_api.evidence import (AreaNotFound, EvidenceReader, MalformedQuery, likely_postcode,
                                street_numbers, street_place, street_query)
+from tests.test_site_search import SiteConnection
 from tests.test_production_evidence import OLD_RELEASE, seed_production_fixture
 
 LSOA, BOROUGH = "uk:lsoa:E01000004", "uk:lad:E09000007"
@@ -18,6 +20,7 @@ class StreetConnection:
         self.streets = [] if streets else None  # street rows, None before migration 042
         self.postcodes = {}  # postcode -> postcode-area row
         self.rents = []  # borough_rent rows joined to their attribution
+        self.place_points = {}  # (lower-cased place, "lad" or "locality") -> (lon, lat): the typed place's point
 
     def __getattr__(self, name):
         return getattr(self.base, name)
@@ -44,8 +47,14 @@ class StreetConnection:
                 seen.setdefault((row["name"].lower(), row["borough_id"],
                                  (row["postcode_district"] or "").upper()), row)
             rows = list(seen.values())
-            rows.sort(key=lambda row: (row["name"].lower() != params[5].lower(), row["name"]))
-            return rows[:params[6]]
+            london = params[6] or ()
+            rows.sort(key=lambda row: (row["name"].lower() != params[5].lower(),
+                                       re.sub(r"[0-9].*", "", row["postcode_district"] or "") not in london
+                                       if london else False, row["name"]))
+            return rows[:params[-1]]
+        if marker in ("-- evidence:street-place-lad", "-- evidence:street-place-locality"):
+            point = self.place_points.get((params[0].lower(), marker.rsplit("-", 1)[1]))
+            return [{"lon": point[0], "lat": point[1]}] if point else []
         if marker == "-- evidence:street-homes":
             # md5(street | borough) on sale: the fake matches the upper-cased street in the address
             return [{"display_address": a["display_address"], "postcode": a["postcode"],
@@ -99,6 +108,17 @@ def seeded(streets=True):
     add_home(connection, "uk:addr:0000000000a1", "118 Valley Road, London, NW5 1AA", "NW5 1AA")
     add_home(connection, "uk:addr:0000000000a2", "Flat 2, 122 Valley Road, London, NW5 1AA", "NW5 1AA")
     add_home(connection, "uk:addr:0000000000a3", "7 Valley Road, London, NW5 1AB", "NW5 1AB")
+    return connection
+
+
+def broadview_closes():
+    """Two Broadview Closes, neither in Eastbourne: Ashford's (TN25) and Hailsham's (BN27, nearer Eastbourne)."""
+    connection = seeded()
+    connection.streets[:] = [
+        {**street(name="Broadview Close", locality="Ashford"), "postcode_district": "TN25",
+         "borough_id": "uk:lad:E07000105", "borough_name": "Ashford", "center_lon": 0.87, "center_lat": 51.15},
+        {**street(name="Broadview Close", locality="Hailsham"), "postcode_district": "BN27",
+         "borough_id": "uk:lad:E07000065", "borough_name": "Wealden", "center_lon": 0.25, "center_lat": 50.86}]
     return connection
 
 
@@ -218,6 +238,29 @@ class StreetSearchTests(unittest.TestCase):
         [named] = self.search(connection, "130 Valley Road, Tufnell")
         self.assertEqual(named["street"]["borough"], "Camden")
         self.assertEqual(len(self.search(connection, "130 Valley Road, Nowhere")), 1)
+
+    def test_a_town_no_street_is_in_ranks_the_streets_by_distance_and_says_so(self):
+        # Round 2 m4: "Broadview Close, Eastbourne" came back as Ashford's TN25 street with high confidence. No
+        # Broadview Close is in Eastbourne: the streets of that name are ordered by distance to Eastbourne, each with
+        # its town and postcodes, and placeMatched false (search_places then gives no best match).
+        connection = broadview_closes()
+        connection.place_points[("eastbourne", "lad")] = (0.28, 50.77)
+        results = self.search(connection, "Broadview Close, Eastbourne")
+        self.assertEqual([r["street"]["postcodeDistrict"] for r in results], ["BN27", "TN25"])
+        self.assertEqual([r["street"]["town"] for r in results], ["Hailsham", "Ashford"])
+        self.assertEqual([r["street"]["placeMatched"] for r in results], [False, False])
+        self.assertLess(results[0]["street"]["placeDistanceKm"], results[1]["street"]["placeDistanceKm"])
+        self.assertTrue(all(isinstance(r["street"]["postcodes"], list) for r in results))
+        [named] = self.search(connection, "Broadview Close, Hailsham")
+        self.assertTrue(named["street"]["placeMatched"])
+        self.assertIsNone(self.search(seeded(), "130 Valley Road")[0]["street"]["placeMatched"])
+
+    def test_a_town_that_is_no_council_is_placed_by_open_names(self):
+        connection = broadview_closes()
+        connection.place_points[("willesborough", "locality")] = (0.90, 51.14)
+        results = self.search(connection, "Broadview Close, Willesborough")
+        self.assertEqual([r["street"]["postcodeDistrict"] for r in results], ["TN25", "BN27"])
+        self.assertEqual({r["street"]["placeMatched"] for r in results}, {False})
 
     def test_before_migration_042_nothing_is_found(self):
         self.assertEqual(self.search(seeded(streets=False), "120 Valley Road"), [])
@@ -440,3 +483,131 @@ class SearchAreasPostcodeTests(unittest.TestCase):
     def test_partial_postcode_keeps_substring_behaviour(self):
         rows = EvidenceReader(connect=lambda: self.connection()).search_areas("SE8 3P")["results"]
         self.assertTrue(any("SE8 3PJ" in row["label"] for row in rows if row.get("addressId")))
+
+
+class StreetNameTests(unittest.TestCase):
+    """Round 3 m4: "Chester Road E11" is Chester Road, never Chichester Road."""
+
+    def payload(self, connection, query):
+        return EvidenceReader(connect=lambda: connection).search_areas(query)
+
+    def homes(self, *displays):
+        connection = seeded()
+        for index, display in enumerate(displays):
+            add_home(connection, f"uk:addr:0000000000c{index}", display, display.rsplit(", ", 1)[1])
+        return connection
+
+    def test_word_boundary_street(self):
+        connection = self.homes("12 Chichester Road, London, E11 1AA", "3 West Chester Road, London, E11 1AB",
+                                "5 Chester Road, London, E11 2BB")
+        payload = self.payload(connection, "Chester Road E11")
+        labels = [row["label"] for row in payload["results"]]
+        self.assertEqual(labels[0], "5 Chester Road, London, E11 2BB")
+        self.assertFalse([label for label in labels if "Chichester" in label])
+        self.assertEqual(payload["match"], "street")
+
+    def test_an_unsold_street_of_the_name_beats_homes_on_another(self):
+        connection = self.homes("3 West Chester Road, London, E11 1AB")
+        connection.streets[:] = [{**street(name="Chester Road", locality="Leytonstone"), "postcode_district": "E11"}]
+        payload = self.payload(connection, "Chester Road E11")
+        self.assertEqual(payload["results"][0]["street"]["name"], "Chester Road")
+        self.assertEqual(payload["match"], "street")
+
+    def test_a_street_named_otherwise_is_no_match_with_candidates(self):
+        connection = self.homes("3 West Chester Road, London, E11 1AB")
+        payload = self.payload(connection, "Chester Road E11")
+        self.assertEqual(payload["match"], "none")
+        self.assertEqual([c["label"] for c in payload["candidates"]], ["3 West Chester Road, London, E11 1AB"])
+
+    def test_an_area_or_one_word_query_has_no_street_match(self):
+        self.assertNotIn("match", self.payload(seeded(), "Camden"))
+        self.assertNotIn("match", self.payload(seeded(), "Valley"))  # homes on Valley Road, but no street typed
+
+    def test_the_assistant_tools_say_no_match(self):
+        """search_places and search_areas carry match none to the assistant (low confidence, a caveat)."""
+        from area_api import tools
+        from tests.test_home_search import StubReader, _match_rows
+
+        class Reader(StubReader):
+            def search_stations(self, q, cancel=None):
+                return {"results": []}
+
+            def search_areas(self, q, limit=10, cancel=None):
+                home = {"addressId": "uk:addr:0000000000c0", "geographyId": "uk:lsoa:E01000001",
+                        "label": "3 West Chester Road, London, E11 1AB", "postcode": "E11 1AB"}
+                return {"productReleaseId": "rel", "results": [home], "match": "none",
+                        "candidates": [{key: home[key] for key in ("label", "geographyId", "addressId", "postcode")}]}
+
+        context = tools.ToolContext(reader=Reader(), load_match_rows=_match_rows)
+        places = tools.call_tool("search_places", context, {"q": "Chester Road E11"})
+        self.assertEqual((places["value"]["match"], places["confidence"]), ("none", "low"))
+        self.assertEqual([c["label"] for c in places["value"]["candidates"]], ["3 West Chester Road, London, E11 1AB"])
+        areas = tools.call_tool("search_areas", context, {"q": "Chester Road E11"})
+        self.assertEqual(areas["confidence"], "low")
+        self.assertTrue(any("exactly the street typed" in caveat for caveat in areas["caveats"]))
+
+
+def clifton_streets():
+    """Two exact Clifton Streets (Nottingham's with no sale, London's with one), one sold address on the London one."""
+    connection = seeded()
+    connection.streets[:] = [
+        {**street(name="Clifton Street", locality="Nottingham"), "postcode_district": "NG11",
+         "borough_id": "uk:lad:E06000018", "borough_name": "Nottingham", "center_lon": -1.18, "center_lat": 52.9},
+        {**street(name="Clifton Street", locality="Shoreditch"), "postcode_district": "EC2A",
+         "borough_id": BOROUGH, "borough_name": "Hackney", "center_lon": -0.08, "center_lat": 51.52}]
+    add_home(connection, "uk:addr:0000000000c1",
+             "Eighth Floor Premises, Quick House, 65 Clifton Street, London, EC2A 4HB", "EC2A 4HB")
+    return connection
+
+
+def site_reader():
+    connection = SiteConnection(clifton_streets())
+    return EvidenceReader(connect=lambda: connection)
+
+
+class ExactStreetFirstTests(unittest.TestCase):
+    def test_exact_street_name_returns_street_row_first(self):
+        results = site_reader().search_site("clifton street")["results"]
+
+        self.assertEqual(results[0]["kind"], "street")
+        self.assertEqual(results[0]["label"], "Clifton Street")
+        self.assertIn("EC2A", results[0]["secondaryLabel"])
+        # London first among the streets of that name; the sold address stays below them.
+        self.assertEqual([r["street"]["postcodeDistrict"] for r in results if r.get("street")], ["EC2A", "NG11"])
+        self.assertEqual(results[-1].get("addressId"), "uk:addr:0000000000c1")
+
+    def test_an_abbreviated_street_word_is_the_same_street(self):
+        results = site_reader().search_site("Clifton St")["results"]
+
+        self.assertEqual(results[0]["label"], "Clifton Street")
+
+    def test_a_number_keeps_its_home_first(self):
+        results = site_reader().search_site("65 Clifton Street")["results"]
+
+        self.assertEqual(results[0].get("addressId"), "uk:addr:0000000000c1")
+
+    def test_london_street_survives_the_row_cap(self):
+        connection = clifton_streets()
+        connection.streets[:] = [
+            {**street(name="Church Street", locality=f"Town {n}"), "postcode_district": f"NG{n}",
+             "borough_id": f"uk:lad:E0600000{n}", "borough_name": f"Town {n}", "center_lon": -1.0, "center_lat": 52.9}
+            for n in range(1, 7)] + [
+            {**street(name="Church Street", locality="Stoke Newington"), "postcode_district": "N16",
+             "borough_id": BOROUGH, "borough_name": "Hackney", "center_lon": -0.08, "center_lat": 51.56}]
+        results = EvidenceReader(connect=lambda: SiteConnection(connection)).search_site("church street")["results"]
+
+        self.assertEqual(results[0]["street"]["postcodeDistrict"], "N16")
+
+    def test_a_name_that_is_an_area_keeps_the_area_first(self):
+        connection = clifton_streets()
+        connection.streets[:] = [{**street(name="Parsons Green", locality="Fulham"), "postcode_district": "SW6"}]
+        connection.base.geographies["uk:msoa:parsons"] = {
+            **connection.base.geographies[LSOA], "id": "uk:msoa:parsons", "kind": "msoa",
+            "name": "Parsons Green", "friendly_name": "Parsons Green"}
+        add_home(connection, "uk:addr:0000000000p1", "3 Parsons Green, London, SW6 1AA", "SW6 1AA")
+        results = EvidenceReader(connect=lambda: SiteConnection(connection)).search_site("parsons green")["results"]
+
+        self.assertEqual(results[0]["label"], "Parsons Green")
+        self.assertEqual(results[0]["kind"], "msoa")
+        # The street is not put ahead of the homes when an area already has the name.
+        self.assertNotIn("street", [row["kind"] for row in results])

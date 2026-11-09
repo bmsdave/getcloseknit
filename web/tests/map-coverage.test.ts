@@ -241,7 +241,7 @@ test("no hand-written coverage: with no catalog, or every metric across England,
   for (const overlay of MAP_OVERLAYS) {
     if ("londonOnly" in overlay) assert.ok(!layers.has(overlay.id), `${overlay.id} is a layer: its coverage comes from the catalog`);
   }
-  assert.deepEqual(MAP_OVERLAYS.filter((overlay) => "londonOnly" in overlay).map((overlay) => overlay.id), ["stations", "cycle-lanes", "trees"]);
+  assert.deepEqual(MAP_OVERLAYS.filter((overlay) => "londonOnly" in overlay).map((overlay) => overlay.id), ["stations", "cycle-lanes", "reach", "trees"]);
 });
 
 test("a metric's regions decide which pieces are asked for: London's HMOs send nothing over Manchester", () => {

@@ -90,7 +90,7 @@ export function RankingTop({ map, slug, selected, onSelect, onPin, onClose }: {
     <section className="ranking-top" aria-label={`${title}: top 10 on the map`} data-testid="ranking-top">
       <header className="ranking-top__head">
         <h2>{title} <span>· Top 10</span></h2>
-        <button type="button" className="ranking-top__close" aria-label="Close the top 10" onClick={onClose}>
+        <button type="button" data-control="rankings.top-close" className="ranking-top__close" aria-label="Close the top 10" onClick={onClose}>
           <KnitIcon name="cross" colour="currentColor" className="knit-glyph" style={{ width: 14, height: 14 }} />
         </button>
       </header>
@@ -98,14 +98,14 @@ export function RankingTop({ map, slug, selected, onSelect, onPin, onClose }: {
         <ol className="ranking-top__rows">
           {top.rows.slice(0, 3).map((row) => (
             <li key={row.geographyId}>
-              <button type="button" aria-current={row.geographyId === selected ? "true" : undefined} onClick={() => onSelect(row.geographyId)}>
+              <button type="button" data-control="rankings.top-row" aria-current={row.geographyId === selected ? "true" : undefined} onClick={() => onSelect(row.geographyId)}>
                 <b>{row.rank}</b><span>{row.name}</span><span className="ranking-top__value">{row.display}</span>
               </button>
             </li>
           ))}
         </ol>
       ) : <p className="ranking-top__status">Loading…</p>}
-      <Link className="ranking-top__more" href={`/rankings/${slug}`}>Full ranking <span aria-hidden="true">›</span></Link>
+      <Link data-control="rankings.top-more" className="ranking-top__more" href={`/rankings/${slug}`}>Full ranking <span aria-hidden="true">›</span></Link>
     </section>
   );
 }

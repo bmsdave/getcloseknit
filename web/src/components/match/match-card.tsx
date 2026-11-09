@@ -9,7 +9,8 @@ import { DEFAULT_SOFT_METRES } from "@/lib/match-model";
 import {
   placeSoftMinutes, placeSpan, removeCriterion, replaceCriterion, setBudget, setMust, WHERE_SPAN, type SearchItem, type Span,
 } from "@/lib/match-search";
-import { budgetMoney, cutText, itemLine, itemMeasure, itemName } from "@/lib/match-words";
+import { doorAtLimit, FLIGHT_MINUTES, routeSourceLine } from "@/lib/flights";
+import { budgetMoney, cutText, flightPlaceName, itemLine, itemMeasure, itemName } from "@/lib/match-words";
 import { formatRangeValue, formatRangeValueUnit, rangeDomain, rangeUnit, type RangeDomain } from "@/lib/range-layers";
 import { describeZone, zoneKey } from "@/lib/zones";
 import { track } from "@/lib/usage";
@@ -18,6 +19,7 @@ import { zoneUsage } from "@/lib/usage-layers";
 import { useZoneOptions } from "../zone-fields";
 import { Histogram, RangeSlider, TripChips } from "./criterion-cards";
 import { ZonePortalChips } from "./portal-links";
+import { useFlightAirports } from "./use-flight-options";
 import type { RangeLayerData } from "./use-range-values";
 import { useScope } from "@/components/scope-context";
 import { coversEngland } from "@/lib/scope";
@@ -62,7 +64,7 @@ export function CriterionCard(props: CardProps) {
           <span className="match-card__priority" data-testid="match-card-priority">Priority #{item.rank} of {props.ranked} <small>drag ≡ to change</small></span>
         )}
         {tunable && (
-          <button type="button" className="match-card__fine link-button" aria-expanded={fine} onClick={() => setFine(!fine)} data-testid="fine-tune">
+          <button type="button" className="match-card__fine link-button" aria-expanded={fine} onClick={() => setFine(!fine)} data-control="match.fine-tune" data-testid="fine-tune">
             {fine ? "Simple" : "Fine-tune ›"}
           </button>
         )}
@@ -82,7 +84,7 @@ function CardHead({ item, profile, onChange }: CardProps) {
   return (
     <div className="criterion-card__head">
       <span className="match-card__measure">{measure}</span>
-      <button type="button" className="criterion-must" aria-pressed={item.must} data-testid="match-card-must"
+      <button type="button" className="criterion-must" aria-pressed={item.must} data-control="match.must" data-testid="match-card-must"
         title={item.must ? "Must: a filter, no weight" : "Make it a Must: areas outside are out"}
         onClick={() => onChange(setMust(profile, item.id, !item.must))}>Must</button>
     </div>
@@ -238,17 +240,24 @@ function PlaceItem(props: CardProps & { fine: boolean }) {
   const { item, profile } = props;
   const place = item.criterion as Extract<MatchCriterion, { kind: "place" }>;
   const drag = useDrag(props);
-  const span = placeSpan(place.targetMinutes);
+  const flight = place.target.kind === "flight";
+  // Flights to (board "Flights · direct", Option A): minutes to the airport on 15–120, by car or public transport.
+  const span = flight ? { low: FLIGHT_MINUTES.min, high: FLIGHT_MINUTES.max, step: FLIGHT_MINUTES.step } : placeSpan(place.targetMinutes);
   const soft = place.must ? place.targetMinutes : placeSoftMinutes(place);
   const commit = (next: MatchCriterion) => drag.move(replaceCriterion(profile, item.id, next));
-  const modes = place.target.kind === "point" || place.target.kind === "any-of" ? PLACE_MODES : PLACE_MODES.filter((mode) => mode !== "transit");
+  const modes = flight ? (["transit", "car"] as const)
+    : place.target.kind === "point" || place.target.kind === "any-of" ? PLACE_MODES : PLACE_MODES.filter((mode) => mode !== "transit");
+  const routes = useFlightAirports(place.target.kind === "flight" ? place.target.destination : null);
+  const shortest = routes?.airports.length ? Math.min(...routes.airports.map((airport) => airport.flightMinutes)) : null;
+  const door = flight ? doorAtLimit(place.targetMinutes, shortest, flightPlaceName(place)) : null;
+  const source = flight && routes ? routeSourceLine(routes) : null;
   return (
     <>
       <p className="criterion-card__line"><span data-testid="match-card-line">{itemLine(place, profile)}</span>{cut(props.cut)}</p>
       <OneHandle name={`${place.label}, minutes`} span={span} value={place.targetMinutes} soft={soft} side="below"
         format={(value) => `${value} min`} ends={[`${span.low} min`, `${span.high} min`]}
         onMove={(value) => {
-          const minutes = Math.max(5, value);
+          const minutes = Math.max(flight ? FLIGHT_MINUTES.min : 5, value);
           // An own soft edge keeps its distance from the limit; the default (+50%) follows it.
           const own = place.softMinutes !== undefined ? Math.min(240, Math.max(minutes, place.softMinutes + (minutes - place.targetMinutes))) : undefined;
           commit({ ...place, targetMinutes: minutes, ...(own !== undefined ? { softMinutes: own } : {}) });
@@ -267,6 +276,8 @@ function PlaceItem(props: CardProps & { fine: boolean }) {
         onMinutes={(targetMinutes) => props.onChange(replaceCriterion(profile, item.id, { ...place, targetMinutes,
           ...(place.softMinutes !== undefined ? { softMinutes: Math.max(targetMinutes, place.softMinutes) } : {}) }))}
         onMode={(mode) => props.onChange(replaceCriterion(profile, item.id, { ...place, mode }))} />
+      {door && <p className="match-hint" data-testid="flight-door">{door}</p>}
+      {source && <p className="match-hint" data-testid="flight-source">{source} · flight time from distance, 2 h at the airport</p>}
     </>
   );
 }

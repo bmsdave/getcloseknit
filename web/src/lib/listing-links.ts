@@ -26,6 +26,15 @@ export function homeListingLinks(postcode: string): Record<Portal, string> | nul
   };
 }
 
+/**
+ * The same link through /go (usage.go_target's kind=home), so a click-out from a home is one route with the
+ * site's other portal links. from=home: the page counts it (portal_click, lib/usage.ts), /go only redirects.
+ */
+export function goHomeHref(portal: Portal, postcode: string): string | null {
+  const code = normalisePostcode(postcode);
+  return code ? `/go/${portal}?${new URLSearchParams({ kind: "home", postcode: code, from: "home" }).toString()}` : null;
+}
+
 /** HM Land Registry's own Price Paid search for the postcode: the public record of every sale. */
 export function pricePaidSearchUrl(postcode: string): string {
   return `https://landregistry.data.gov.uk/app/ppd/search?postcode=${encodeURIComponent(postcode).replace(/%20/g, "+")}`;
@@ -54,7 +63,7 @@ export function listingLinks(rawPostcode: string | null): HomeCardLinks | null {
   return {
     postcode,
     priceRecord: pricePaidSearchUrl(postcode),
-    portals: (Object.keys(PORTAL_LABELS) as Portal[]).map((portal) => ({ portal, label: PORTAL_LABELS[portal], href: links[portal] })),
+    portals: (Object.keys(PORTAL_LABELS) as Portal[]).map((portal) => ({ portal, label: PORTAL_LABELS[portal], href: goHomeHref(portal, postcode)! })),
   };
 }
 
@@ -96,6 +105,19 @@ export function areaListingLinks(rawOutcode: string, filter: AreaListingFilter):
     openrent: `https://www.openrent.co.uk/properties-to-rent/${lower}${query([["prices_max", price], ["bedrooms_min", beds]])}`,
   };
   return (Object.keys(links) as AreaPortal[]).map((portal) => ({ portal, label: AREA_PORTAL_LABELS[portal], href: links[portal]! }));
+}
+
+/**
+ * A borough's or council's postcode districts, most of its neighbourhoods first (ties A-Z), at most `limit`:
+ * the districts its "Homes for sale here" links open, as an area page opens its own one.
+ */
+export function busiestDistricts(areas: readonly { postcodeDistrict?: string | null }[], limit = 3): string[] {
+  const counts = new Map<string, number>();
+  for (const area of areas) {
+    const code = area.postcodeDistrict?.trim().toUpperCase();
+    if (code && OUTCODE.test(code)) counts.set(code, (counts.get(code) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([code]) => code);
 }
 
 /** Rightmove's sold prices for a whole postcode district (past listings with their photos). */

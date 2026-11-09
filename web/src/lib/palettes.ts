@@ -36,6 +36,8 @@ export const METRIC_POLARITY: Readonly<Record<string, MetricPolarity>> = {
   noise: "good-low",
   "road-collisions": "good-low",
   "air-no2": "good-low",
+  "planning-refusal-rate": "good-low",
+  "planning-renovation": "good-high",
   "mobile-4g-indoor": "good-high",
   "mobile-5g-outdoor": "good-high",
 };

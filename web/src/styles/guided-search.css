@@ -1,0 +1,60 @@
+/* The guided search (components/guided-search.tsx): the wand on the map's rail, its first-time hint and the dialog. */
+.guided-wand { color: var(--ink); background: var(--yarn-sun); }
+.guided-wand:hover { background: color-mix(in srgb, var(--yarn-sun) 88%, var(--ink)); }
+.guided-wand[data-hint="true"] { animation: guided-wand-shake 1.1s ease-in-out 0.5s 2; transform-origin: 50% 85%; }
+@keyframes guided-wand-shake {
+  0%, 100% { transform: rotate(0deg); }
+  15% { transform: rotate(-14deg); }
+  30% { transform: rotate(12deg); }
+  45% { transform: rotate(-9deg); }
+  60% { transform: rotate(6deg); }
+  75% { transform: rotate(-3deg); }
+}
+@media (prefers-reduced-motion: reduce) { .guided-wand[data-hint="true"] { animation: none; } }
+
+.guided-hint {
+  position: relative; align-self: flex-end; z-index: 5; display: grid; gap: 10px; width: min(262px, calc(100vw - 92px));
+  box-sizing: border-box; padding: 16px; border-radius: var(--radius-panel, 18px); color: var(--ink); background: var(--panel-solid);
+  box-shadow: 0 22px 70px rgb(var(--ink-rgb) / 0.22);
+}
+.guided-hint strong { font-size: 16px; font-weight: 800; letter-spacing: -0.01em; }
+.guided-hint p { margin: 0; }
+.guided-hint__actions, .guided-search__next { display: flex; gap: 8px; }
+.guided-hint .guided-primary { padding: 0 10px; white-space: nowrap; }
+/* On a desktop the hint sits in the rail's column right under the wand; on a phone it floats above the column (layout.css), so appearing late shifts no pill. */
+/* One primary on screen: the star steps back to a calm chip while the hint offers the next step. */
+.map-rail:has(.guided-hint) .find-my-area { color: var(--ink); background: var(--map-control); }
+.map-rail:has(.guided-hint) .find-my-area::after { display: none; }
+
+.guided-primary, .guided-calm {
+  min-height: 44px; padding: 0 16px; border: 0; border-radius: 13px; font: inherit; font-weight: 750; cursor: pointer;
+}
+.guided-primary { flex: 1; color: var(--on-primary); background: var(--primary); outline: 1.5px dashed var(--stitch); outline-offset: -5px; }
+.guided-calm { color: var(--ink); background: var(--chip); }
+
+.guided-search {
+  width: min(460px, 100vw); max-width: 100vw; height: min(720px, 100dvh); max-height: 100dvh; box-sizing: border-box; margin: auto;
+  padding: 16px 22px 22px; border: 0; border-radius: var(--radius-panel, 18px); color: var(--ink); background: var(--panel-solid);
+}
+.guided-search[open] { display: flex; flex-direction: column; gap: 14px; }
+.guided-search::backdrop { background: rgb(var(--ink-rgb) / 0.4); }
+.guided-search h2 { margin: 8px 0 0; font-size: 28px; line-height: 1.05; font-weight: 800; letter-spacing: -0.035em; }
+.guided-search__top { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.guided-search__count, .guided-search__hint { color: var(--muted); }
+.guided-search__count { font-size: 12px; font-weight: 650; }
+.guided-search__hint { margin: 0; }
+.guided-search__bar { flex: none; height: 6px; border-radius: 2.5px; overflow: hidden; background: var(--wool); }
+.guided-search__bar span { display: block; height: 100%; background: var(--chart-1); }
+.guided-link { min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 750; cursor: pointer; }
+.guided-link:disabled { color: var(--muted); cursor: default; }
+.guided-search__answers { display: grid; gap: 8px; overflow: auto; }
+.guided-answer {
+  min-height: 52px; padding: 0 16px; border: 0; border-radius: 13px; text-align: left; font: inherit; font-weight: 700;
+  color: var(--ink); background: var(--chip); cursor: pointer;
+}
+.guided-answer[aria-pressed="true"] { color: var(--on-primary); background: var(--primary); outline: 1.5px dashed var(--stitch); outline-offset: -5px; }
+.guided-search__fields { display: grid; gap: 12px; }
+.guided-search__fields label { display: grid; gap: 4px; font-size: 13.5px; font-weight: 650; }
+.guided-search__fields input { min-height: 44px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--field-line); border-radius: 10px; color: var(--ink); background: var(--surface); font: inherit; font-size: 16px; }
+.guided-search__next { margin-top: auto; }
+@media (max-width: 640px) { .guided-search { width: 100vw; height: 100dvh; border-radius: 0; } }

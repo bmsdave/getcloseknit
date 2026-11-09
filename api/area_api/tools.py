@@ -5,15 +5,22 @@ REST mirror, and every handler calls the same `EvidenceReader` / matching
 code as the v1 routes, so the two surfaces cannot disagree. Descriptions are
 written for a foreign agent: when to call, units, id formats, caveats.
 """
+import difflib
+import statistics
+import typing
 from collections import Counter
 from typing import Any, Literal, Mapping
 
 from pydantic import BaseModel, Field, ValidationError
 
-from . import (contract_aliases, coverage, envelope, evidence, feature_flags, feedback, home_search, market_depth, match_model,
-               property_profile, regions, search_text, share_links, valuation)
+from . import (answer_cache, call_shapes, contract_aliases, coverage, envelope, evidence, feature_flags, feedback, home_search, market_depth,
+               match_model, property_profile, regions, school_rank, search_text, share_links, tool_links, valuation)
+from . import matching
 from .matching import build_match_pack, validate_match_request
-from . import kinds, repository
+from . import kinds, layers, map_chunks, repository
+from . import (data_catalogue, data_get, data_ids, data_places, data_query, data_related, data_saved, data_sections,
+               tool_aliases)
+from .data_envelope import DataError
 from .toolspec import (InvalidToolArguments, NoArguments, StrictInput, ToolContext,  # noqa: F401
                        ToolNotFound, ToolSpec)
 
@@ -28,37 +35,41 @@ FACTOR_THEME = "my-match-factors"
 
 
 class SearchAreasInput(StrictInput):
-    q: str = Field(min_length=2, description="Free text: area name, ONS code (E01…), postcode, or street.")
-    limit: int = Field(default=10, ge=1, le=25, description="Maximum results (1-25).")
+    q: str = Field(min_length=2, description="[search: contains] Any case: area name, ONS code (E01…), street; a full postcode matches exactly.")
+    limit: int = Field(default=10, ge=1, le=25, description="[paging] Maximum results (1-25).")
 
 
 class AreaMetricInput(StrictInput):
-    area_id: str = Field(pattern=AREA_ID_PATTERN, description="Geography id, e.g. uk:lsoa:E01000004.")
-    metric_id: str = Field(description="Metric id from list_metrics, e.g. crime or price-per-square-metre.")
+    area_id: str = Field(pattern=AREA_ID_PATTERN, description="[id] Geography id, e.g. uk:lsoa:E01000004.")
+    metric_id: str = Field(description="[id] Metric id from list_metrics, e.g. crime or price-per-square-metre.")
     period: str | None = Field(default=None, pattern=PERIOD_PATTERN, description=(
-        "Month, YYYY-MM. Defaults to the metric's latest period (defaultPeriod in list_metrics "
+        "[filter: exact] Month, YYYY-MM. Defaults to the metric's latest period (defaultPeriod in list_metrics "
         "detail=[metric_id])."))
 
 
 class ListMetricsInput(StrictInput):
     compact: bool = Field(default=False, description=(
-        "Only id, unit, direction and defaultPeriod per metric: a small reply when you just need "
+        "[option] Only id, unit, direction and defaultPeriod per metric: a small reply when you just need "
         "valid metric_id/period values."))
     detail: list[str] | None = Field(default=None, min_length=1, max_length=50, description=(
-        "Metric ids (e.g. crime) or theme names (e.g. nature) to return in full: periods, defaultPeriod, "
+        "[select fields] Metric ids (e.g. crime) or theme names (e.g. nature) to return in full: periods, defaultPeriod, "
         f"legend, provenance, coverage, caveats. At most {DETAIL_LIMIT} metrics come back in full; name ids "
         "for the rest. Without it the reply lists every metric's id, label and unit by theme."))
 
 
 class RankAreasInput(StrictInput):
-    metric_id: str = Field(description="Metric id from list_metrics.")
+    metric_id: str = Field(description="[id] Metric id from list_metrics.")
     period: str = Field(pattern=PERIOD_PATTERN, description=(
-        "Month, YYYY-MM: defaultPeriod or one of periods in list_metrics detail=[metric_id]."))
-    top_n: int = Field(default=10, ge=1, le=50, description="How many areas to return (1-50).")
-    order: Literal["asc", "desc"] = Field(default="desc", description="desc = highest value first.")
+        "[filter: exact] Month, YYYY-MM: defaultPeriod or one of periods in list_metrics detail=[metric_id]."))
+    top_n: int = Field(default=10, ge=1, le=50, description="[paging] How many areas to return (1-50).")
+    order: Literal["asc", "desc"] = Field(default="desc", description="[sort] desc = highest value first.")
     region: str | None = Field(default=None, max_length=40, description=(
-        "Only areas of one English region: its code (E12000001-E12000009) or name, e.g. 'North West', 'London'. "
+        "[scope] Only areas of one English region: its code (E12000001-E12000009) or name, e.g. 'North West', 'London'. "
         "Omitted: every area Close Knit covers."))
+    level: Literal["lsoa", "msoa", "lad", "region"] | None = Field(default=None, description=(
+        "[option] Rank groups instead of the metric's own areas: msoa (neighbourhoods), lad (local authorities, London's "
+        "boroughs) or region, each by the median of its areas. Each group row names its best area (best); up to 2 "
+        "rows marked standout: true follow. Omitted or lsoa: the metric's own areas."))
 
 
 def region_code(text: str | None) -> str | None:
@@ -74,33 +85,34 @@ def region_code(text: str | None) -> str | None:
 
 class AddressHistoryInput(StrictInput):
     address_id: str = Field(pattern=ADDRESS_ID_PATTERN,
-                            description="Address id returned by search_areas (uk:addr:…).")
+                            description="[id] Address id returned by search_areas (uk:addr:…).")
 
 
 class MarketDepthInput(StrictInput):
     area_id: str = Field(pattern=AREA_ID_PATTERN,
-                         description="LSOA or MSOA geography id, e.g. uk:lsoa:E01000004 (boroughs are unavailable).")
+                         description="[id] LSOA or MSOA geography id, e.g. uk:lsoa:E01000004 (boroughs are unavailable).")
 
 
 class AreaPackInput(StrictInput):
-    area_id: str = Field(pattern=AREA_ID_PATTERN, description="Geography id, e.g. uk:lsoa:E01000004.")
+    area_id: str = Field(pattern=AREA_ID_PATTERN, description="[id] Geography id, e.g. uk:lsoa:E01000004.")
     address_id: str | None = Field(default=None, pattern=ADDRESS_ID_PATTERN, description=(
-        "Optional address id (uk:addr:…) inside the area: adds its building and street sale aggregates."))
+        "[id] Optional address id (uk:addr:…) inside the area: adds its building and street sale aggregates."))
 
 
 class HomePricesInput(StrictInput):
     property_ref: str = Field(min_length=3, description=(
-        "UPRN (digits), an address id (uk:addr:…) as returned by search_places, or an address "
-        "fragment, e.g. '100a Baker Street EN1'."))
+        "[search: contains] An address fragment, any case, e.g. '100a Baker Street EN1'; or exactly a UPRN (digits) or an "
+        "address id (uk:addr:…) from search_places."))
 
 
 class MatchAreasInput(StrictInput):
     profile: dict = Field(description=(
-        "preference-profile.v2 (preferred): {schemaVersion: 'preference-profile.v2', market buy|rent, targetBudget, "
+        "[input value] preference-profile.v2 (preferred): {schemaVersion: 'preference-profile.v2', market buy|rent, targetBudget, "
         "maximumBudget, bedrooms, criteria: [...]} where criteria is ORDERED, most important first, each one of "
         "{kind: budget, must} (fit 1 at or under targetBudget, 0 at maximumBudget; must = within maximumBudget) | "
         "{kind: range, layer (a map layer id from list_metrics, e.g. crime, noise, air-no2, station-access, "
-        "price-per-square-metre, or disorder, schools, epc-share, leasehold-share), scale value|percentile "
+        "price-per-square-metre, or disorder, epc-share, leasehold-share; schools are a place, not a range), "
+        "scale value|percentile "
         "(percentile = percentile 0-100 of the value within the area's region, London's areas among London's, lowest "
         "first), min, max, softMin, softMax, must} | "
         "{kind: place, id, label, target, mode, targetMinutes, softMinutes, must} | "
@@ -110,7 +122,7 @@ class MatchAreasInput(StrictInput):
         "by their place in the list. preference-profile.v1 (factors with weights 0-5) is still accepted and "
         "migrated (weight order, Must kept)."))
     top_n: int = Field(default=20, ge=1, le=100, description=(
-        "How many of the best-scored areas to list (1-100). values is that top-N list, not the whole map; "
+        "[paging] How many of the best-scored areas to list (1-100). values is that top-N list, not the whole map; "
         "scored, unscored, excluded and excludedBy count every area Close Knit covers. For the whole map use mapUrl."))
 
 
@@ -276,9 +288,13 @@ def _search_areas(context: ToolContext, args: SearchAreasInput) -> dict:
     reason = None if payload["results"] else search_text.empty_reason(args.q)  # #230
     return envelope.wrap(
         payload["results"], schema_version="tool-search-areas.v1",
-        release_id=payload["productReleaseId"], confidence="none" if reason else "high",
+        release_id=payload["productReleaseId"],
+        confidence="none" if reason else "low" if payload.get("match") == "none" else "high",
         caveats=["Lookup only: pass a geographyId or addressId to the evidence tools."]
-        + ([search_text.reason_text(reason)] if reason else []))
+        + ([search_text.reason_text(reason)] if reason else [])
+        # Round 3 m4: "Chester Road E11" with only West Chester Road homes is no match, never a silent stand-in.
+        + (["No recorded home or street is on exactly the street typed: the results are on other streets. Ask the "
+            "user which one they mean, or for the postcode."] if payload.get("match") == "none" else []))
 
 
 def _get_area_metric(context: ToolContext, args: AreaMetricInput) -> dict:
@@ -336,6 +352,13 @@ def _rank_areas(context: ToolContext, args: RankAreasInput) -> dict:
         values = [row for row in values if region_map.get(row["geographyId"]) == region]
     scored = [row for row in values if row["value"] is not None]
     scored.sort(key=lambda row: row["value"], reverse=args.order == "desc")
+    level = _group_level(args.level, scored)
+    if level is not None:
+        return _rank_groups(context, args, level, scored, unit, caveats, sources, release_id)
+    if scored and args.level in GROUP_LEVELS:  # e.g. level=msoa on a borough metric: say why these are not groups
+        carrier = kinds.normalise(scored[0].get("carrier")) or kinds.kind_of(scored[0]["geographyId"])
+        caveats = caveats + [f"This metric is published per {carrier}, so level={args.level} does not group it: "
+                             f"these rows are its own areas."]
     counts = Counter(row["value"] for row in scored)
     top = scored[:args.top_n]
     ranked, rank, previous = [], 0, None
@@ -361,6 +384,92 @@ def _rank_areas(context: ToolContext, args: RankAreasInput) -> dict:
         evidence=[envelope.evidence_from_summary(row) for row in top],
         sources=sources,
         caveats=caveats)
+
+
+# rank_areas_by_metric(level=...): groups by the median of their areas, then up to STANDOUT_ROWS top areas of the
+# whole ranking whose group is not listed, so a great area inside a low-ranked group is never lost
+# (find-areas-levels decision 11).
+GROUP_LEVELS = ("msoa", kinds.LAD, "region")
+STANDOUT_ROWS = 2
+LEVEL_CAVEAT = ("Groups rank by the median of their areas' values; best is each group's top area. Rows marked "
+                "standout: true are top areas of the whole ranking (areaRank within 2 x top_n) whose group is not "
+                "listed; groupRank is [their group's rank, groups ranked].")
+
+
+def _group_level(level: str | None, scored: list[Mapping[str, Any]]) -> str | None:
+    """The level to group by; None ranks the metric's own areas (no level, or one not coarser than the rows')."""
+    if not scored or level not in GROUP_LEVELS:
+        return None
+    carrier = kinds.normalise(scored[0].get("carrier")) or kinds.kind_of(scored[0]["geographyId"])
+    return level if level == "region" or map_chunks.coarser(level, carrier) else None
+
+
+def _competition_ranks(values: list) -> list[int]:
+    """Ranks of values already in order, tied values sharing a rank (#220)."""
+    ranks, rank, previous = [], 0, object()
+    for index, value in enumerate(values):
+        if value != previous:
+            rank, previous = index + 1, value
+        ranks.append(rank)
+    return ranks
+
+
+def _rank_groups(context: ToolContext, args: RankAreasInput, level: str, scored: list[Mapping[str, Any]],
+                 unit: str | None, caveats: list[str], sources: list[dict], release_id: str) -> dict:
+    index = context.reader.area_index(cancel=context.cancel)
+
+    def group_of(area_id: str) -> str | None:
+        area = index.areas.get(area_id)
+        return None if area is None else area["region_code"] if level == "region" else index.parent(area_id, level)
+
+    members: dict[str, list[Mapping[str, Any]]] = {}
+    for row in scored:  # best first, so each group's first row is its best area
+        if group := group_of(row["geographyId"]):
+            members.setdefault(group, []).append(row)
+    medians = {group: round(float(statistics.median(row["value"] for row in rows)), 4)
+               for group, rows in members.items()}
+    order = sorted(members, key=medians.__getitem__, reverse=args.order == "desc")
+    group_ranks = dict(zip(order, _competition_ranks([medians[group] for group in order])))
+    counts = Counter(medians.values())
+    listed = order[:args.top_n]
+    area_ranks = _competition_ranks([row["value"] for row in scored])
+    standouts = [(row, rank) for row, rank in zip(scored, area_ranks)
+                 if rank <= 2 * args.top_n and group_of(row["geographyId"]) not in (None, *listed)][:STANDOUT_ROWS]
+    best = [members[group][0] for group in listed]
+    named = [*(listed if level == "msoa" else ()), *(row["geographyId"] for row in best),
+             *(row["geographyId"] for row, _ in standouts)]
+    places = context.reader.area_lookup(named, cancel=context.cancel)["places"] if named else {}
+
+    def name(area_id: str, fallback: str | None) -> str | None:
+        """The name in words: the area's label and outcode ("Highams Park · E4"), else its official name."""
+        place = places.get(area_id) or {}
+        return place.get("title") or place.get("displayName") or fallback
+
+    def group_name(group: str) -> str | None:
+        if level == "region":
+            return coverage.region_name(group)
+        return name(group, (index.areas.get(group) or {}).get("name"))
+
+    ranked = []
+    for group, top in zip(listed, best):
+        rows = members[group]
+        qualities = {row["quality"] for row in rows}
+        ranked.append({"rank": group_ranks[group], "tiedCount": counts[medians[group]], "geographyId": group,
+                       "name": group_name(group), "level": level, "value": medians[group], "unit": unit,
+                       "quality": qualities.pop() if len(qualities) == 1 else "fallback", "areaCount": len(rows),
+                       "best": {"geographyId": top["geographyId"], "name": name(top["geographyId"], top["name"]),
+                                "value": top["value"]}})
+    for row, rank in standouts:
+        group = group_of(row["geographyId"])
+        ranked.append({"standout": True, "areaRank": rank, "geographyId": row["geographyId"],
+                       "name": name(row["geographyId"], row["name"]), "value": row["value"], "unit": unit,
+                       "quality": row["quality"], "group": {"geographyId": group, "name": group_name(group)},
+                       "groupRank": [group_ranks[group], len(order)]})
+    return envelope.wrap(
+        ranked, schema_version="tool-rank-areas.v1", release_id=release_id,
+        confidence=envelope.combined_confidence(envelope.confidence_from_quality(row["quality"]) for row in ranked),
+        evidence=[envelope.evidence_from_summary(row) for row in [*best, *(row for row, _ in standouts)]],
+        sources=sources, caveats=[*caveats, LEVEL_CAVEAT])
 
 
 def _get_address_history(context: ToolContext, args: AddressHistoryInput) -> dict:
@@ -394,8 +503,16 @@ def _get_nearby_sales_summary(context: ToolContext, args: AddressHistoryInput) -
 
 def _get_area_evidence_pack(context: ToolContext, args: AreaPackInput) -> dict:
     payload = context.reader.get_area_pack(args.area_id, args.address_id, cancel=context.cancel)
-    return market_depth.wrap_pack(payload, _catalogue(context, payload["productReleaseId"]),
-                            schema_version="tool-area-evidence-pack.v1")
+    catalogue = _catalogue(context, payload["productReleaseId"])
+    # When the homes were built and householder planning, as get_area_overview gives them, with their releases.
+    blocks = home_search.area_extra_blocks(context, args.area_id)
+    known = {source.get("release") for source in payload["sources"]}
+    extra = sorted({release for block in blocks.values() if block for release in block["sourceVersions"]} - known)
+    sources = [*payload["sources"], *(source for source in home_search.release_sources(context, extra, catalogue)
+                                      if source.get("release"))]
+    payload = {**payload, **blocks, "sources": sources,
+               "caveats": [*payload["caveats"], *home_search.area_block_caveats(blocks["buildAge"], blocks["planning"])]}
+    return market_depth.wrap_pack(payload, catalogue, schema_version="tool-area-evidence-pack.v1")
 
 
 def _match_areas(context: ToolContext, args: MatchAreasInput) -> dict:
@@ -458,7 +575,7 @@ def _get_home_prices(context: ToolContext, args: HomePricesInput) -> dict:
         else:
             found = context.reader.find_property(ref, cancel=context.cancel)
     except evidence.PropertyAmbiguous as ambiguous:
-        return _ambiguous_home_prices(ambiguous)
+        return _ambiguous_home_prices(ambiguous, context)
     home = found["property"]
     if home["uprn"] is None:
         payload = property_profile.address_profile(context.reader._connect, home["addressId"],
@@ -470,6 +587,10 @@ def _get_home_prices(context: ToolContext, args: HomePricesInput) -> dict:
     prices = profile["areaPrices"]
     value = {key: profile[key] for key in ("uprn", "addressId", "displayAddress", "postcode", "areas", "sales")}
     value["areaPrices"] = prices
+    # The one typical price every tool quotes for the home's neighbourhood (all types: the user named a home,
+    # not a type), so get_area_overview and assess_listing read the same figure.
+    lsoa = ((profile.get("areas") or {}).get("lsoa") or {}).get("id")
+    value["typicalPrice"] = _typical_price(context, lsoa) if lsoa else None
     value["valuation"] = profile["valuation"]  # null unless CLOSE_KNIT_PER_HOME_VALUATION is on
     # The key is kept while the point is withheld (AGENTS.md): the home's OS Open UPRN
     # point is served by the property page already, but MCP stays at LSOA precision
@@ -494,15 +615,43 @@ def _get_home_prices(context: ToolContext, args: HomePricesInput) -> dict:
                  *([valuation.WORDING] if profile["valuation"] else [])])
 
 
-def _ambiguous_home_prices(ambiguous: evidence.PropertyAmbiguous) -> dict:
-    """Several homes matched a fragment: no forced single match (B2). The value is
-    null and the candidates (up to 10) go back so the agent can ask which home."""
+def _typical_price(context: ToolContext, area_id: str) -> dict | None:
+    rows = home_search._type_market_rows(context, area_id)
+    return home_search._typical_entry(repository.typical_price(rows)) if rows else None
+
+
+def _ambiguous_home_prices(ambiguous: evidence.PropertyAmbiguous, context: ToolContext | None = None) -> dict:
+    """Several homes matched a fragment: no forced single match (B2). The candidates (up to 10) go back so the
+    agent can ask which home; when they all sit in one neighbourhood, its prices come back too, with no
+    home picked (home null)."""
+    area_id = _shared_area(context, ambiguous.candidates) if context is not None else None
+    typical = _typical_price(context, area_id) if area_id else None
+    value = {"home": None, "areaPrices": {"geographyId": area_id, "typicalPrice": typical}} if area_id else None
     out = envelope.wrap(
-        None, schema_version="tool-home-prices.v1", release_id=ambiguous.product_release_id,
-        confidence="none",
-        caveats=["Several homes match; ask which one, or pass its addressId."])
+        value, schema_version="tool-home-prices.v1", release_id=ambiguous.product_release_id,
+        confidence="low" if value else "none",
+        caveats=["Several homes match; ask which one, or pass its addressId."]
+        + (["They all sit in one neighbourhood: areaPrices is its typical price (an area figure, never one "
+            "home's)."] if value else []))
     out["candidates"] = ambiguous.candidates
     return out
+
+
+def _shared_area(context: ToolContext, candidates: list[Mapping[str, Any]]) -> str | None:
+    """The one LSOA every candidate's postcode resolves to, else None."""
+    postcodes = {candidate.get("postcode") for candidate in candidates}
+    if not postcodes or None in postcodes or len(postcodes) > 3:
+        return None
+    areas = set()
+    for postcode in postcodes:
+        try:
+            areas.add(context.reader.postcode_area(postcode, cancel=context.cancel)["geographyId"])
+        except evidence.Cancelled:
+            raise
+        except Exception:  # noqa: BLE001 - an unknown postcode leaves the answer as it was
+            answer_cache.spoil()
+            return None
+    return areas.pop() if len(areas) == 1 else None
 
 
 def _metric_unit(metric_id: str, catalogue: Mapping[str, Any]) -> str | None:
@@ -549,7 +698,7 @@ def _spec(name: str, description: str, model: type[BaseModel], handler, version:
 AREA_TOOLS = [
     _spec("list_metrics",
           "List every area metric the active release serves by theme (id, label, unit), plus the My match "
-          "factors (theme my-match-factors: disorder, epc-share, leasehold-share, schools) that "
+          "factors (theme my-match-factors: disorder, epc-share, leasehold-share) that "
           "get_area_metric and rank_areas_by_metric also read. Call first to learn valid metric_id values; "
           "detail=[metric ids or themes] returns those in full (periods, defaultPeriod, legend, provenance, "
           "caveats); compact=true returns id, unit, direction and defaultPeriod for every metric. Sources "
@@ -572,7 +721,7 @@ AREA_TOOLS = [
           "borough): on a smaller area they return the enclosing area's value with quality "
           "'fallback' and carrierGeographyId naming where it came from. Period defaults to the "
           "metric's latest. The find_areas factors "
-          "disorder, epc-share, leasehold-share and schools are read the same way for one neighbourhood "
+          "disorder, epc-share and leasehold-share are read the same way for one neighbourhood "
           "(latest value, period ignored), to verify or explain a find_areas result.",
           AreaMetricInput, _get_area_metric, "tool-area-metric.v1"),
     _spec("rank_areas_by_metric",
@@ -583,9 +732,11 @@ AREA_TOOLS = [
           "deprived: order desc), 'the highest household income' (income, GBP a year) or 'the most social "
           "renting' (social-renting, % of households; neutral, never call it better or worse). Areas with "
           "suppressed values are excluded. Census layers (census-*, student-share) describe residents and are refused: "
-          "never rank areas by who lives there. The find_areas factors disorder, epc-share, leasehold-share "
-          "and schools rank too (latest value, period ignored). One metric only: to weigh several criteria, "
-          "budget or commute for a household use find_areas.",
+          "never rank areas by who lives there. The find_areas factors disorder, epc-share and leasehold-share "
+          "rank too (latest value, period ignored). level (lsoa default, msoa, lad, region) ranks groups by the "
+          "median of their areas. Each group row names its best area (best); up to 2 rows marked standout: true "
+          "follow, top areas outside the listed groups: mention one when there is one. One metric only: to weigh "
+          "several criteria, budget or commute for a household use find_areas.",
           RankAreasInput, _rank_areas, "tool-rank-areas.v1"),
     _spec("get_address_history",
           "Recorded achieved sale prices for one address id (HM Land Registry Price Paid, GBP, with the "
@@ -623,28 +774,261 @@ AREA_TOOLS = [
     _spec("get_area_evidence_pack",
           "One cited evidence pack for an area: market depth (as get_market_depth), the latest recorded "
           "crime rate, road and rail noise shares, state schools within 1.5 km with their standing "
-          "Ofsted grade, and, given an address_id inside the area, its building and street sale aggregates. "
-          "Every block names its source release; not advice and not a valuation.",
+          "Ofsted grade, when its homes were built (buildAge), householder planning (planning: home works, the "
+          "share refused, approval by kind of works in London and the Renovation score) and, given an address_id "
+          "inside the area, its building and street sale aggregates. Every block names its source release; not "
+          "advice and not a valuation.",
           AreaPackInput, _get_area_evidence_pack, "tool-area-evidence-pack.v1"),
 ]
 
-TOOLS: dict[str, ToolSpec] = {spec.name: spec for spec in AREA_TOOLS + home_search.TOOLS + feedback.TOOLS}
+# --- the data API (docs/architecture/mcp-data-api.md): describe_data, get, query, get_places ----------------------
+
+def _get(context: ToolContext, args: data_get.GetInput) -> dict:
+    return data_get.get(context, args, related=data_related.builder(context, args))
 
 
-def call_tool(name: str, context: ToolContext, arguments: Mapping[str, Any]) -> dict:
+def _place_section(reader: Any, named: data_ids.Named, cancel: Any) -> dict:
+    """get(["place:…"]): the place as get_places lists it (W2's get_place)."""
+    with reader._connect() as connection:
+        return data_places.get_place(connection, named.ref.public_id)
+
+
+REGION_CHUNK = 12  # query's fields limit: a region's layers are read 12 metrics per group query
+
+
+def _region_metric_ids(reader: Any, region_id: str, cancel: Any) -> tuple[list[str], list[str]]:
+    """The layers a region can show, as an area's layers section lists them (people metrics never: query refuses to
+    rank them): the overview layers first, then the catalogue's order. A metric whose coverage leaves the region out
+    (under data_query.COVERED of its areas) is skipped before any query and named."""
+    code = region_id.rsplit(":", 1)[1]
+    metrics = reader.list_metrics(cancel=cancel)["metrics"]
+    by_id = {entry["id"]: entry for entry in metrics}
+    order = [metric_id for metric_id, _ in layers.OVERVIEW_LAYERS] + [entry["id"] for entry in metrics]
+    kept, skipped = [], []
+    for metric_id in dict.fromkeys(order):
+        entry = by_id.get(metric_id)
+        if entry is None or data_query._people(metric_id, entry) or matching.is_descriptive_layer(metric_id):
+            continue  # Census and other descriptive layers are one area's facts, never a region's median
+        rows = entry.get("coverage")
+        share = None if rows is None else {row["scopeId"]: row["share"] for row in rows}.get(f"uk:region:{code}", 0)
+        (kept if share is None or share >= data_query.COVERED else skipped).append(metric_id)
+    return kept, skipped
+
+
+def _group_tiles(context: ToolContext, named: data_ids.Named, metric_ids: list[str], level: str,
+                 skipped: list[str]) -> tuple[list[dict], str | None]:
+    """An area's own figure of each metric as a layer tile with its method (data_query.group_row, 12 metrics per
+    query), and the first chunk's fit note. A metric the query's coverage guard refuses is skipped, into `skipped`."""
+    facts: dict = {}
+    methods: dict = {}
+    fit_note = None
+    for start in range(0, len(metric_ids), REGION_CHUNK):
+        chunk = metric_ids[start:start + REGION_CHUNK]
+        while chunk:
+            try:
+                row = data_query.group_row(context, named.ref.public_id, chunk, level=level)
+                break
+            except DataError as error:  # a coverage row the catalogue did not hold: skip that metric, said so
+                if error.code not in ("coverage", "people") or error.fields.get("metric") not in chunk:
+                    raise
+                chunk.remove(error.fields["metric"])
+                skipped.append(error.fields["metric"])
+        else:
+            continue
+        facts.update(row.get("f") or {})
+        defs = row.get("defs") or {}
+        methods.update({key: text if text.startswith("official") else (defs.get(key) or {}).get("method") or text
+                        for key, text in (row.get("method") or {}).items()})
+        fit_note = fit_note or row.get("fit")
+    tiles = [{"id": key, "value": (fact or [None])[0], "standing": None, "display": None,
+              **({"method": methods[key]} if key in methods else {})} for key, fact in facts.items()]
+    return tiles, fit_note
+
+
+def _region_layers(reader: Any, named: data_ids.Named, cancel: Any) -> dict:
+    """get(["uk:rgn:…"], sections: ["layers"]): each layer is the region's own figure (_group_tiles): the publisher's
+    where one is published, else the weighted mean of its areas; each tile says its method, which get puts in defs.
+    A metric its coverage leaves out is skipped, said so."""
+    context = ToolContext(reader=reader, cancel=cancel)
+    metric_ids, skipped = _region_metric_ids(reader, named.ref.public_id, cancel)
+    tiles, fit_note = _group_tiles(context, named, metric_ids, "rgn", skipped)
+    caveats = [f"{named.name}'s layers are its own figures: official where the publisher gives the region's, else "
+               f"the weighted mean of its areas ({fit_note or 'no'} areas); defs give each layer's method."]
+    if skipped:
+        named_skips = ", ".join(skipped[:8]) + (f" and {len(skipped) - 8} more" if len(skipped) > 8 else "")
+        caveats.append(f"Not covered in {named.name}: {named_skips}.")
+    return {"layers": tiles, "caveats": caveats}
+
+
+# A council's own rows of these metrics are the publisher's local-authority figures (Ofcom, ONS PIPR).
+COUNCIL_PUBLISHED = ("mobile-4g-indoor", "mobile-5g-outdoor", "typical-rent", "typical-rent-1-bed",
+                     "typical-rent-3-bed", "rent-change-1y", "rent-change-5y")
+# Headline layers kept per small area, read for a council as its own figure in one group query: five keep it near
+# 0.5 s on prod (each metric scans its rows); query(level: "lad", fields) reads any other the same way.
+COUNCIL_FIGURES = ("broadband-gigabit", "hpi-change-5y", "typical-price", "crime", "noise")
+_COUNCIL_ROWS = data_sections.REGISTRY["layers"].calls["lad"]  # the area route's call: the council's own rows
+
+
+def _council_layers(reader: Any, named: data_ids.Named, cancel: Any) -> dict:
+    """get(["uk:lad:…"], sections: ["layers"]): the council's own rows (the publisher's local-authority figures, said
+    "official"), then its own figure of the headline small-area layers (_group_tiles: official, else the weighted
+    mean of its LSOAs), so a council's gigabit or price change is never the median of its LSOAs."""
+    payload = _COUNCIL_ROWS(reader, named, cancel)
+    metrics = {entry["id"]: entry for entry in reader.list_metrics(cancel=cancel)["metrics"]}
+    tiles = []
+    for tile in payload.get("layers") or []:
+        source = ((metrics.get(tile["id"]) or {}).get("provenance") or {}).get("sourceName")
+        tiles.append({**tile, "method": f"official: {source}"} if tile["id"] in COUNCIL_PUBLISHED and source else tile)
+    held = {tile["id"] for tile in tiles}
+    wanted = [metric_id for metric_id in COUNCIL_FIGURES if metric_id in metrics and metric_id not in held]
+    skipped: list[str] = []
+    extra, _ = _group_tiles(ToolContext(reader=reader, cancel=cancel), named, wanted, "lad", skipped) if wanted else ([], None)
+    caveats = list(payload.get("caveats") or [])
+    if extra:
+        caveats.append(f"{named.name}'s small-area layers are its own figures: official where the publisher gives "
+                       "the council's, else the weighted mean of its LSOAs; defs give each layer's method.")
+    return {**payload, "layers": tiles + extra, "caveats": caveats}
+
+
+def _rankings(context: ToolContext) -> dict:
+    return {"rankings": data_saved.list_saved(), "read": "query(saved: 'metric:crime')"}
+
+
+data_sections.register_provider("place", "place", _place_section)
+data_sections.register_provider("layers", "rgn", _region_layers)
+data_sections.register_provider("layers", "lad", _council_layers)
+if _rankings not in data_catalogue.RANKINGS_PROVIDER:
+    data_catalogue.RANKINGS_PROVIDER[:] = [_rankings]
+
+
+def _data_spec(name: str, description: str, model: type[BaseModel], handler, version: str) -> ToolSpec:
+    return ToolSpec(name, description, model, handler, version, ("data",))
+
+
+DATA_TOOLS = [
+    _data_spec("describe_data",
+               "The map of Close Knit's data; call it first, and whenever you are unsure of a metric, path or "
+               "category name. No arguments: a summary (themes with metric counts and 2-3 headline metrics, Census "
+               "in one line, places in one line, the entity kinds). theme='crime' lists that theme's metrics: unit, "
+               "levels, period, coverage (England or London only), better end, what each measures and is not (name "
+               "the metric you use; say when it differs from the question). query='trees' finds metrics with ranked "
+               "within, source, own-row levels and England and region refs, paths, place categories and brands by words. "
+               "kind='place' lists place categories with counts and brands; kind='school' the school measures; "
+               "kind='lsoa' (or msoa, lad, rgn, pc, uprn, sector) the sections and select paths of that kind; "
+               "kind='custom' the place presets; kind='ranking' the saved rankings for query(saved:); kind='guide' the "
+               "site's guide articles, read with get(ids: ['guide:crime']).",
+               data_catalogue.DescribeDataInput, data_catalogue.describe_data, data_catalogue.SCHEMA_VERSION),
+    _data_spec("get",
+               "Everything about 1-10 things by typed id: uk:lsoa:E01…, uk:msoa:E02…, uk:lad:E09…, uk:rgn:E12…, "
+               "sector:e17-4, pc:E17 4PP, uprn:<digits>, school:<URN>, place:osm:n123 (search_places finds ids "
+               "from names), or a guide article, guide:crime, in a call of its own (describe_data(kind: 'guide') lists "
+               "them): the page's text, how a figure is made and what it cannot say. No select: a summary and an index of sections. select takes plain dotted paths "
+               "(safety.rate, layers.air-no2, flood, rents); an unknown path answers didYouMean and the valid "
+               "paths. sections='all' gives every section's headline facts; sections=['layers'] the headline map "
+               "layers (Census only with theme or query); detail='full' adds series by year. Two or more ids add a "
+               "compare view: a row per fact with each id's value and who leads. An unknown id among others is its "
+               "own entry in errors; the rest are answered. Each item has nav (up, inside, "
+               "nearby, act) and the site page url. Figures equal the site's pages; flags as on the site.",
+               data_get.GetInput, _get, data_get.SCHEMA_VERSION),
+    _data_spec("query",
+               "Analyse many areas or schools with a JSON query (never SQL). kind='area' (default): level lsoa, "
+               "msoa, lad or rgn; scope england, london, a region or typed area ids; filters by value "
+               "{metric, min, max}, percentile in scope {metric, pct_min}, vs the scope's reference {metric, vs: "
+               "above}, change over N years {metric, change: {years, min}}, places inside {places: {category, brand, "
+               "min}} or within_m; sort by a metric, a group stat {stat: median, metric} or deviation; above the "
+               "metric's carrier level rows are groups: each metric is the group's own figure (its own row where "
+               "the metric holds one at the level: crime, crime-<category>, green-share, gross-yield; official where "
+               "the publisher gives the council's or region's; else the weighted mean of all its areas; items[].method "
+               "says which), with median, p25-p75, best tenth, count and fit share of the passing areas when asked, "
+               "and group_filters filter them. defs say what each metric measures and is not, with England and region "
+               "refs. kind='school' ranks schools (phase, ofsted, measure, near). saved="
+               "'metric:<id>' or 'custom:<preset>' runs a named ranking (describe_data(kind: 'ranking')). Pages of "
+               "10 (next.release flags moved rows) and a CSV download link. A London-only metric with an England "
+               "scope is the coverage error with a hint; people metrics (Census) are never filtered or ranked.",
+               data_query.QueryInput, data_query.query, data_query.SCHEMA_VERSION),
+    _data_spec("get_places",
+               "The places themselves (2.58 m: shops, gyms, cafes, parks, pubs, GPs, ... in 234 categories) near a "
+               "typed id or {lat, lon} (radius_m 100-3000) or inside an area, by category (describe_data(kind: "
+               "'place') lists them) and brand (PureGym, Waitrose). Each: name, category, brand, metres, walk "
+               "minutes (straight line, an estimate), its LSOA and sources. ODbL attribution; the full places.csv "
+               "download link. Places of worship are never listed.",
+               data_places.GetPlacesInput, data_places.get_places, data_places.SCHEMA_VERSION),
+]
+DATA_TOOL_NAMES = frozenset(spec.name for spec in DATA_TOOLS)
+
+
+def _alias(spec: ToolSpec) -> ToolSpec:
+    """An old tool listed with its old schema and the one-line 'Moved' description; it answers as before plus
+    `moved` until tool_aliases.SUNSET, then the moved error."""
+    def handler(context: ToolContext, args: Any) -> dict:
+        return tool_aliases.call(spec.name, args, lambda: spec.handler(context, args))
+    return ToolSpec(spec.name, tool_aliases.description(spec.name), spec.input_model, handler, spec.schema_version,
+                    (*spec.tags, "alias"))
+
+
+# Every spec as written by its module; an old tool's full description stays here while it is an alias.
+ORIGINAL: dict[str, ToolSpec] = {spec.name: spec for spec in
+                                 DATA_TOOLS + AREA_TOOLS + home_search.TOOLS + feedback.TOOLS + school_rank.TOOLS}
+TOOLS: dict[str, ToolSpec] = {name: _alias(spec) if name in tool_aliases.MOVES else spec
+                              for name, spec in ORIGINAL.items()}
+
+
+def call_tool(name: str, context: ToolContext, arguments: Mapping[str, Any], seen: dict[str, Any] | None = None) -> dict:
+    """The tool's answer. `seen`, when given, is filled for the call's usage event (answer_cache.through)."""
     spec = TOOLS.get(name)
     if spec is None:
         raise ToolNotFound(name)
+    # Near-miss shapes (a priority's id for factor, sort as a list…) read as the documented ones, said in caveats.
+    arguments, notes = call_shapes.normalise(name, dict(arguments))
     try:
         # Old area ids (uk:borough:..., step R2) read as the current ones.
-        args = spec.input_model.model_validate(kinds.canonical_value(dict(arguments)))
+        args = spec.input_model.model_validate(kinds.canonical_value(arguments))
     except ValidationError as error:
-        raise InvalidToolArguments(_format_validation(error)) from error
-    # MCP and /tools answers carry the deprecated old field names too (contract_aliases, step R1).
-    return contract_aliases.with_aliases(spec.handler(context, args))
+        refused = InvalidToolArguments(_format_validation(error, spec.input_model))
+        refused.validation = error
+        raise refused from error
+    answer = answer_cache.through(name, context, args, lambda: spec.handler(context, args), seen)
+    if name in DATA_TOOL_NAMES:  # compact answers: no old field names, items carry their own site url
+        return call_shapes.with_notes(answer, notes)
+    # MCP and /tools answers carry the deprecated old field names too (contract_aliases, step R1), and the
+    # site page their figures came from (tool_links).
+    return contract_aliases.with_aliases(tool_links.with_links(
+        name, args, call_shapes.with_notes(answer, notes)))
 
 
-def _format_validation(error: ValidationError) -> str:
-    parts = [f"{'.'.join(str(p) for p in item['loc']) or '<root>'}: {item['msg']}"
-             for item in error.errors()]
-    return "; ".join(parts)
+def _format_validation(error: ValidationError, model: type[BaseModel] | None = None) -> str:
+    """One short line per field: "places.0.metric: unknown field 'metric'; did you mean 'mode'?"."""
+    names = _field_names(model) if model is not None else set()
+    parts = []
+    for item in error.errors():
+        where = ".".join(str(p) for p in item["loc"]) or "<root>"
+        if item["type"] == "extra_forbidden":
+            field_name = str(item["loc"][-1]) if item["loc"] else ""
+            close = difflib.get_close_matches(field_name, sorted(names), n=1, cutoff=0.5)
+            hint = f"unknown field '{field_name}'" + (f"; did you mean '{close[0]}'?" if close else "")
+            parts.append(f"{where}: {hint}")
+        elif item["type"] == "missing":
+            parts.append(f"{where}: required")
+        else:
+            parts.append(f"{where}: {item['msg']}")
+    return "; ".join(dict.fromkeys(parts))
+
+
+def _field_names(model: type[BaseModel], seen: set | None = None) -> set[str]:
+    """Every field name of the model and the models nested in it (lists, optionals and dicts of models too)."""
+    seen = seen if seen is not None else set()
+    if model in seen:
+        return set()
+    seen.add(model)
+    names: set[str] = set()
+    for name, info in model.model_fields.items():
+        names.add(name)
+        for nested in _models_in(info.annotation):
+            names |= _field_names(nested, seen)
+    return names
+
+
+def _models_in(annotation: Any) -> list[type[BaseModel]]:
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return [annotation]
+    return [model for arg in typing.get_args(annotation) for model in _models_in(arg)]

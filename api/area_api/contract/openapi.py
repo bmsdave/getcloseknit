@@ -1,7 +1,7 @@
 """The OpenAPI document of the app: FastAPI's, plus what FastAPI cannot know.
 
-app.openapi() serves it at /openapi.json; deploy/tools/gen_openapi.py writes it to contracts/openapi.yaml (and
-gate.sh fails when the committed file differs). Added here:
+deploy/tools/gen_openapi.py writes app.openapi() to contracts/openapi.yaml (and gate.sh fails when the committed file
+differs); /openapi.json serves `public()` of it. Added here:
   - the versioning and coverage policy (info.description);
   - the paths the Next.js BFF serves on fixtures (x-status web-fixture), documented by models like any other;
   - each deprecated old field name beside its new one (contract_aliases.DEPRECATED), as every answer carries both;
@@ -108,6 +108,21 @@ def build(app: Any) -> dict[str, Any]:
     _strip_titles(document["components"])
     document["components"]["schemas"] = dict(sorted(schemas.items()))
     return document
+
+
+# What the public /openapi.json leaves out (contracts/openapi.yaml keeps it, for the web's types): health, domain
+# proofs, the objection and correction forms, the browser extension's routes and the map's binary tiles.
+INTERNAL_PATHS = ("/health", "/.well-known/mcp-registry-auth", "/.well-known/glama.json", "/api/v1/objections/",
+                  "/api/v1/corrections", "/api/v1/extension-config", "/api/v1/listing-card", "/api/v1/listing-badges",
+                  "/api/v1/tiles/")
+
+
+def public(document: dict[str, Any], base_url: str) -> dict[str, Any]:
+    """The document agents read at /openapi.json: on the public origin (an absolute server URL), without
+    INTERNAL_PATHS or the BFF's fixture paths (x-status web-fixture: no API serves them)."""
+    paths = {path: item for path, item in document["paths"].items()
+             if not path.startswith(INTERNAL_PATHS) and "x-status" not in item}
+    return {**document, "servers": [{"url": base_url, "description": "Close Knit"}], "paths": paths}
 
 
 def _add_deprecated_names(schema: Any) -> None:

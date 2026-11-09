@@ -11,7 +11,8 @@ CLOSE_KNIT_ETL_COVERAGE=london for the 32 boroughs) and each covered region as a
 Stages (work files go to $AE_WORK, default ~/data/aework/rents):
   build       read the workbook (downloaded by hand into ~/data/rent; see
               DATA-LICENCES.md) and write borough_rent.tsv and sources.json
-  load URL    load the TSV into the migration 029 table (psycopg needed)
+  load URL    load the TSV into the migration 029 table (psycopg needed); the ETL runs
+              deploy/tools/etl_rents.py, which also rebuilds typical-rent and stages the release
 
   python3 -m area_analytics.rents build
   uv run --with 'psycopg[binary]' python -m area_analytics.rents load postgresql://...
@@ -35,12 +36,12 @@ from . import coverage
 
 DATA = os.environ.get("AE_DATA", os.path.expanduser("~/data"))
 WORK = os.environ.get("AE_WORK", os.path.join(DATA, "aework", "rents"))
-PIPR_XLSX = os.path.join(DATA, "rent", "pipr-2026-09-16.xlsx")
+PIPR_XLSX = os.path.join(DATA, "rent", "pipr-2026-10-21.xlsx")
 PIPR_URL = ("https://www.ons.gov.uk/file?uri=/economy/inflationandpriceindices/datasets/"
-            "priceindexofprivaterentsukmonthlypricestatistics/16september2026/"
+            "priceindexofprivaterentsukmonthlypricestatistics/21october2026/"
             "priceindexofprivaterentsukmonthlypricestatistics.xlsx")
-PIPR_PUBLISHED = "2026-09-16"
-PIPR_SOURCE = "src-ons-pipr-2026-09"
+PIPR_PUBLISHED = "2026-10-21"
+PIPR_SOURCE = "src-ons-pipr-2026-10"
 PIPR_SHEET = "Table 1"
 ETL_VERSION = "close-knit-rents-1"
 LONDON = "E12000007"
@@ -203,27 +204,34 @@ def source_release(sources: dict) -> tuple:
              "No studio, room or City of London figures are published."])
 
 
-def load(url: str) -> None:
-    import psycopg
-
+def write(cur) -> str:
+    """Replace borough_rent with the built TSV on an open cursor; returns its source release id."""
     with open(os.path.join(WORK, "sources.json")) as handle:
         sources = json.load(handle)
     source_id, source_url, released, sha, licence, attribution, caveats = source_release(sources)
     with open(os.path.join(WORK, "borough_rent.tsv")) as handle:
-        body = "".join(f"{line}\t{source_id}\n" for line in handle.read().splitlines())
+        lines = handle.read().splitlines()
+    cur.execute(
+        """INSERT INTO source_release (id, source_url, retrieved_at, release_date, sha256, licence,
+             attribution, transformation_version, geography_vintage, validation_status, caveats)
+           VALUES (%s, %s, now(), %s, %s, %s, %s, %s, '2021', 'passed', %s)
+           ON CONFLICT (id) DO NOTHING""",
+        (source_id, source_url, released, sha, licence, attribution, ETL_VERSION, caveats))
+    # One release holds every covered area: replace the table (the London build's rows too).
+    cur.execute("DELETE FROM borough_rent")
+    with cur.copy(f"COPY borough_rent ({', '.join(COLUMNS)}, source_release_id) FROM STDIN "
+                  "WITH (FORMAT text, NULL '')") as copy:
+        copy.write("".join(f"{line}\t{source_id}\n" for line in lines))
+    print(f"load: {len(lines)} rows ({source_id})")
+    return source_id
+
+
+def load(url: str) -> None:
+    """Write the table only: deploy/tools/etl_rents.py also rebuilds typical-rent and stages the release."""
+    import psycopg
+
     with psycopg.connect(url) as conn, conn.cursor() as cur:
-        cur.execute(
-            """INSERT INTO source_release (id, source_url, retrieved_at, release_date, sha256, licence,
-                 attribution, transformation_version, geography_vintage, validation_status, caveats)
-               VALUES (%s, %s, now(), %s, %s, %s, %s, %s, '2021', 'passed', %s)
-               ON CONFLICT (id) DO NOTHING""",
-            (source_id, source_url, released, sha, licence, attribution, ETL_VERSION, caveats))
-        # One release holds every covered area: replace the table (the London build's rows too).
-        cur.execute("DELETE FROM borough_rent")
-        with cur.copy(f"COPY borough_rent ({', '.join(COLUMNS)}, source_release_id) FROM STDIN "
-                      "WITH (FORMAT text, NULL '')") as copy:
-            copy.write(body)
-        print("load:", cur.execute("SELECT count(*) FROM borough_rent").fetchone()[0], "rows")
+        write(cur)
 
 
 def main(argv: list[str]) -> None:

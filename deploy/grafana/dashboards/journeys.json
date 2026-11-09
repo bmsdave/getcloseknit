@@ -68,7 +68,7 @@
   "panels": [
     {
       "type": "row",
-      "title": "1 · Find my area: questions → shortlist → an area → act",
+      "title": "1 · My match: open → criteria → shortlist → an area → act",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -81,7 +81,7 @@
     },
     {
       "type": "table",
-      "title": "Find my area",
+      "title": "My match",
       "description": "The main happy path. Strict: each step counts people who also did every step before it.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -103,7 +103,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH f AS (SELECT visitor_id AS who, bool_or(name = 'wizard_open') AS s1, bool_or(name = 'wizard_review') AS s2, bool_or(name = 'wizard_show') AS s3, bool_or(name = 'match_run' AND (props->>'results')::int > 0) AS s4, bool_or(name = 'area_open') AS s5, bool_or(name IN ('portal_click', 'watch_open', 'brief_share')) AS s6 FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND visitor_id IS NOT NULL AND $__timeFilter(occurred_at) GROUP BY 1), steps AS (SELECT 1 AS n, '1 opened Find my area' AS step, count(*) FILTER (WHERE s1) AS people FROM f UNION ALL SELECT 2 AS n, '2 answered the basics' AS step, count(*) FILTER (WHERE s1 AND s2) AS people FROM f UNION ALL SELECT 3 AS n, '3 asked for areas' AS step, count(*) FILTER (WHERE s1 AND s2 AND s3) AS people FROM f UNION ALL SELECT 4 AS n, '4 got a shortlist' AS step, count(*) FILTER (WHERE s1 AND s2 AND s3 AND s4) AS people FROM f UNION ALL SELECT 5 AS n, '5 opened an area from it' AS step, count(*) FILTER (WHERE s1 AND s2 AND s3 AND s4 AND s5) AS people FROM f UNION ALL SELECT 6 AS n, '6 acted ★' AS step, count(*) FILTER (WHERE s1 AND s2 AND s3 AND s4 AND s5 AND s6) AS people FROM f) SELECT step, people, round(100.0 * people / nullif(first_value(people) OVER (ORDER BY n), 0)) AS \"% of start\", round(100.0 * people / nullif(lag(people) OVER (ORDER BY n), 0)) AS \"% of previous\" FROM steps ORDER BY n"
+          "rawSql": "WITH f AS (SELECT visitor_id AS who, bool_or(name IN ('match_open', 'wizard_open')) AS s1, bool_or(name IN ('match_edit', 'wizard_review')) AS s2, bool_or(name = 'match_run' AND (props->>'results')::int > 0) AS s3, bool_or(name = 'area_open' AND coalesce(props->>'from', 'shortlist') = 'shortlist') AS s4, bool_or(name IN ('portal_click', 'watch_open', 'brief_share')) AS s5 FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND visitor_id IS NOT NULL AND $__timeFilter(occurred_at) GROUP BY 1), steps AS (SELECT 1 AS n, '1 opened My match' AS step, count(*) FILTER (WHERE s1) AS people FROM f UNION ALL SELECT 2 AS n, '2 set criteria' AS step, count(*) FILTER (WHERE s1 AND s2) AS people FROM f UNION ALL SELECT 3 AS n, '3 got a shortlist' AS step, count(*) FILTER (WHERE s1 AND s2 AND s3) AS people FROM f UNION ALL SELECT 4 AS n, '4 opened an area from it' AS step, count(*) FILTER (WHERE s1 AND s2 AND s3 AND s4) AS people FROM f UNION ALL SELECT 5 AS n, '5 acted ★' AS step, count(*) FILTER (WHERE s1 AND s2 AND s3 AND s4 AND s5) AS people FROM f) SELECT step, people, round(100.0 * people / nullif(first_value(people) OVER (ORDER BY n), 0)) AS \"% of start\", round(100.0 * people / nullif(lag(people) OVER (ORDER BY n), 0)) AS \"% of previous\" FROM steps ORDER BY n"
         }
       ],
       "fieldConfig": {
@@ -880,8 +880,8 @@
     },
     {
       "type": "stat",
-      "title": "Opened Find my area but never asked",
-      "description": "Opened the questions but never asked for areas.",
+      "title": "Opened My match but set nothing",
+      "description": "Opened My match but never changed its list (before 2026-10-18: opened Find my area, never asked).",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "close-knit-analytics"
@@ -902,7 +902,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH f AS (SELECT visitor_id, bool_or(name = 'wizard_open') AS opened, bool_or(name = 'wizard_show') AS showed FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND visitor_id IS NOT NULL AND $__timeFilter(occurred_at) GROUP BY 1) SELECT count(*) FILTER (WHERE opened AND NOT showed)::float / nullif(count(*) FILTER (WHERE opened), 0) FROM f"
+          "rawSql": "WITH f AS (SELECT visitor_id, bool_or(name IN ('match_open', 'wizard_open')) AS opened, bool_or(name IN ('match_edit', 'wizard_show')) AS asked FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND visitor_id IS NOT NULL AND $__timeFilter(occurred_at) GROUP BY 1) SELECT count(*) FILTER (WHERE opened AND NOT asked)::float / nullif(count(*) FILTER (WHERE opened), 0) FROM f"
         }
       ],
       "fieldConfig": {
@@ -996,7 +996,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH entry AS ( SELECT DISTINCT ON (visitor_id) visitor_id, coalesce(props->>'source', 'direct') AS source FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND visitor_id IS NOT NULL ORDER BY visitor_id, occurred_at), f AS (SELECT visitor_id, bool_or(name IN ('search', 'match_run', 'wizard_open')) AS searched, bool_or(name = 'area_open' OR (name = 'match_run' AND (props->>'results')::int > 0) OR (name = 'page_view' AND props->>'path' ~ '^/(area|property|postcode)/')) AS found, bool_or(name = 'portal_click') AS clicked_out, bool_or(name IN ('portal_click', 'watch_open', 'brief_share')) AS acted FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND visitor_id IS NOT NULL AND $__timeFilter(occurred_at) GROUP BY 1) SELECT e.source AS \"came from\", count(*) AS people, round(100.0 * count(*) FILTER (WHERE searched) / count(*)) AS \"searched %\", round(100.0 * count(*) FILTER (WHERE found) / count(*)) AS \"found %\", round(100.0 * count(*) FILTER (WHERE clicked_out) / count(*)) AS \"clicked out %\", round(100.0 * count(*) FILTER (WHERE acted) / count(*)) AS \"acted ★ %\" FROM f JOIN entry e USING (visitor_id) GROUP BY 1 ORDER BY people DESC"
+          "rawSql": "WITH entry AS ( SELECT DISTINCT ON (visitor_id) visitor_id, coalesce(props->>'source', 'direct') AS source FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND visitor_id IS NOT NULL ORDER BY visitor_id, occurred_at), f AS (SELECT visitor_id, bool_or(name IN ('search', 'match_run', 'match_open', 'wizard_open')) AS searched, bool_or(name = 'area_open' OR (name = 'match_run' AND (props->>'results')::int > 0) OR (name = 'page_view' AND props->>'path' ~ '^/(area|property|postcode)/')) AS found, bool_or(name = 'portal_click') AS clicked_out, bool_or(name IN ('portal_click', 'watch_open', 'brief_share')) AS acted FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND visitor_id IS NOT NULL AND $__timeFilter(occurred_at) GROUP BY 1) SELECT e.source AS \"came from\", count(*) AS people, round(100.0 * count(*) FILTER (WHERE searched) / count(*)) AS \"searched %\", round(100.0 * count(*) FILTER (WHERE found) / count(*)) AS \"found %\", round(100.0 * count(*) FILTER (WHERE clicked_out) / count(*)) AS \"clicked out %\", round(100.0 * count(*) FILTER (WHERE acted) / count(*)) AS \"acted ★ %\" FROM f JOIN entry e USING (visitor_id) GROUP BY 1 ORDER BY people DESC"
         }
       ],
       "fieldConfig": {

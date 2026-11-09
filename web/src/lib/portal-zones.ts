@@ -6,6 +6,7 @@
  * search id the Close Knit extension reads. Formats pinned with the API by contracts/fixtures/portal-zones.json.
  */
 import type { MatchZone, PreferenceProfile } from "./contracts";
+import { homeListingLinks } from "./listing-links";
 import { PREVIEW_STATIONS } from "./zones";
 
 export type ZonePortal = "rightmove" | "zoopla" | "onthemarket";
@@ -53,7 +54,7 @@ function goQuery(portal: string, params: Record<string, string | number>): strin
 }
 
 /** A postcode district's homes for sale (or to rent) on one portal, through /go (usage.go_url's format). */
-export function goListingsHref(portal: ZonePortal, rawOutcode: string, filter: PortalFilter): string | null {
+export function goListingsHref(portal: ZonePortal | "openrent", rawOutcode: string, filter: PortalFilter): string | null {
   const outcode = rawOutcode.trim().toUpperCase();
   if (!OUTCODE.test(outcode)) return null;
   return goQuery(portal, { kind: "listings", outcode, market: filter.market, max_price: filter.maxPrice, beds: filter.minBedrooms, from: "web" });
@@ -168,6 +169,10 @@ export function titleDistrict(title: string | null | undefined): string | null {
  * development). Production routes /go to the API (deploy/Caddyfile), which builds the same.
  */
 export function previewGoTarget(portal: string, params: URLSearchParams): string | null {
+  if (params.get("kind") === "home") {
+    const links = homeListingLinks(params.get("postcode") ?? "");
+    return links && Object.hasOwn(links, portal) ? links[portal as keyof typeof links] : null;
+  }
   const market = params.get("market") ?? "buy";
   const maxPrice = Number(params.get("max_price"));
   const beds = Number(params.get("beds"));

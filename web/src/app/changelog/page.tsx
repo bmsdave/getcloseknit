@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { EntryBullets, EntryDate, EntryNext, NumberOfWeek } from "@/components/changelog/changelog-parts";
+import { EntryBullets, EntryDate, EntryFixes, EntryNext, NumberOfWeek } from "@/components/changelog/changelog-parts";
 import { Dot } from "@/components/knit";
 import { StemDivider } from "@/components/knit/satin";
 import { SiteHeader } from "@/components/site-header";
@@ -40,6 +40,7 @@ export default function ChangelogPage() {
                 <EntryBullets bullets={entry.bullets} />
                 {entry.number && <NumberOfWeek number={entry.number} />}
               </div>
+              {entry.fixes.length > 0 && <EntryFixes fixes={entry.fixes} />}
               {entry.next && <EntryNext next={entry.next} />}
               <StemDivider />
               <Link href={changelogPath(entry.slug)} className="changelog-card__more">Read and share</Link>

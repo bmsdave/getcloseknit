@@ -190,6 +190,8 @@ class NearestPlaceScopeTests(FlagCase):
             self.statements = []
 
         def execute(self, sql, params=()):
+            if sql.startswith("SET LOCAL statement_timeout"):  # personal_places._cold_load
+                return []
             marker = sql.split("\n", 1)[0]
             self.statements.append((marker, sql, params))
             if marker == "-- evidence:place-area-points":
@@ -202,8 +204,8 @@ class NearestPlaceScopeTests(FlagCase):
                     {"measure": personal_places.SCHOOL_MEASURES["primary"], "value": value, "cohortSize": 40,
                      "academicYear": "2025"}]} for urn, region, value in
                         (("L-best", LONDON, 90), ("N-best", NORTH_WEST, 70), ("L-next", LONDON, 80))]
-            if marker == "-- evidence:place-nearest-school":
-                return [{"geography_id": "uk:lsoa:L1", "metres": 300.0}]
+            if marker == "-- evidence:place-school-locations":
+                return [{"urn": urn, "lon": -0.1, "lat": 51.5 + 300 / 111_257.0} for urn in params[0]]
             raise AssertionError(marker)
 
     def setUp(self):
@@ -230,10 +232,17 @@ class NearestPlaceScopeTests(FlagCase):
         self.assertEqual([urn for urn, _ in personal_places.top_schools(connection, "rel", "primary")],
                          ["L-best", "L-next", "N-best"])
         self.england()
-        personal_places._nearest_school(connection, "rel", "primary", 1)
-        calls = [(sql, params) for marker, sql, params in connection.statements if marker == "-- evidence:place-nearest-school"]
-        self.assertEqual([params["urns"] for _, params in calls], [["N-best"], ["L-best"]])
-        self.assertIn("region_id IN ('uk:region:E12000002')", calls[0][0])
+        metres = personal_places._nearest_school(connection, "rel", "primary", 1)
+        # One read of the regions' top schools' points (N-best for the North West, L-best for London), then each
+        # area measured to its own region's: every area 300 m from its region's best.
+        [(_, params)] = [(sql, params) for marker, sql, params in connection.statements
+                         if marker == "-- evidence:place-school-locations"]
+        self.assertEqual(params, (["L-best", "N-best"],))
+        self.assertEqual(set(metres), set(REGION_MAP))
+        self.assertTrue(all(abs(value - 300) < 1 for value in metres.values()))
+        # Narrower scopes read the same England-wide result.
+        self.assertIs(personal_places._nearest(connection, "rel", {"kind": "school", "phase": "primary", "top": 1},
+                                               scope.ENGLAND.within((NORTH_WEST,))), metres)
 
 
 class MatchEvidenceScopeTests(FlagCase):
@@ -248,6 +257,8 @@ class MatchEvidenceScopeTests(FlagCase):
             self.release = "rel-1"
 
         def execute(self, sql, params=()):
+            if sql.startswith("SET LOCAL statement_timeout"):  # personal_places._cold_load
+                return []
             if sql == "SELECT release_id FROM active_product_release":
                 return [{"release_id": self.release}]
             self.sql.append(sql)
@@ -330,6 +341,8 @@ class ReaderScopeTests(FlagCase):
             return False
 
         def execute(self, sql, params=()):
+            if sql.startswith("SET LOCAL statement_timeout"):  # personal_places._cold_load
+                return []
             marker = sql.split("\n", 1)[0]
             if marker == "-- evidence:active-release":
                 return [{"release_id": "rel"}]

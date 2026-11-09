@@ -14,14 +14,21 @@ Every surface is fabric; every crafted thing on it is a real stitch with one job
 
 | Stitch | Where | Code |
 |---|---|---|
-| **Satin stitch** | charts, legends, meters, steps, shares, layer swatches | `components/knit/satin.tsx` (`lib/satin.ts`) |
+| **Blocks** (formerly satin stitch) | charts, legends, meters, steps, shares, layer swatches | `components/knit/satin.tsx`: one plain rounded rect per block |
 | **Stem stitch** | line charts, table and list dividers | `StemLine`, `StemDivider` |
 | **Running stitch** | the primary button and the chosen tag only | CSS `::after` dashed in `--stitch` |
-| **Plied yarn** | every icon and former emoji; map routes | `KnitIcon`, `Yarn` |
+| **Strand** | every icon and former emoji | `KnitIcon`: one round-capped stroke |
+| **Plied yarn** | map routes | `Yarn` |
 | **Dot** | places on the map, today on a line chart, the marker on a scale | `Dot`: a plain filled circle, thin `--surface` ring |
 
-Real knitting (stockinette) is kept for the **logo** and hero moments only. It
-is not used in data or controls: at interface sizes knit rows read as noise.
+Real knitting (stockinette) is kept for hero moments only, drawn in the browser
+(`KnitOrnament`). It is not used in data, controls or the logo.
+
+**Page weight.** Every public page's raw HTML stays under 500 KB
+(`web/scripts/page-weight.mjs`). Anything drawn on a server page is sent twice,
+as markup and in the RSC payload, so its drawing is a few shapes: no stitched
+threads, no knitted fabric. Satin threads (kilobytes per block), the knitted
+logo (52 KB) and four-layer plied icons were dropped for that reason.
 
 ## 1. Principles
 
@@ -159,15 +166,16 @@ One family: **Bricolage Grotesque** (OFL). It is self-hosted at
 
 ## 4. Logo
 
-The logo is the knitted house, `<KnitLogo>`: a colour-work house with a cherry
-roof, a sunshine storey, a sky ground floor, a door and windows. It sits on
-`--wool`.
+The logo is the little house, `<KnitLogo>`: flat shapes on a 15 × 14 grid, a
+cherry roof, a sunshine storey, a sky ground floor, a door and four windows,
+on `--wool`. It is under 1 KB; the knitted colour-work version (52 KB on every
+page) was retired for page weight.
 
 - At night the windows light up, through `--logo-window`.
 - The static icon is `web/public/icon.svg`. Regenerate it with
   `npx tsx scripts/knit-icon.tsx`; never edit it by hand.
-- Pair the logo with the lowercase wordmark. Don't recolour it, don't outline
-  it, and don't flatten it into a plain house shape.
+- Pair the logo with the lowercase wordmark. Don't recolour it and don't
+  outline it.
 - One lockup everywhere (`<BrandLockup>`, v4 Task 37): the house on `--wool` at 36px
   beside the wordmark at `--fs-lg`, on the map's bar and every page's header alike;
   only phones of 360px and under drop the wordmark, on every page.
@@ -176,27 +184,28 @@ roof, a sunshine storey, a sky ground floor, a door and windows. It sits on
 
 | Component | What it is | Use |
 |---|---|---|
-| `SatinBlock` | one satin-stitched block: felt base in the yarn's shade, close slanted threads, contour stitch | the unit of every chart |
-| `SatinBar` | a 0–1 meter: satin fill on a `--wool` track | scores, "why it fits" |
-| `SatinSteps` | n blocks, k stitched | ratings, bands, risk levels |
+| `SatinBlock` | one plain rounded block (a single rect) in the yarn's colour | the unit of every chart |
+| `SatinBar` | a 0–1 meter: a block on a `--wool` track | scores, "why it fits" |
+| `SatinSteps` | n blocks, k filled | ratings, bands, risk levels |
 | `SatinRamp` | one block per class, 3px gaps, optional `--ink` marker | map legends, scales on tiles |
-| `SatinStacked` | shares as blocks, stitch direction alternating | tenure, age, mix |
+| `SatinStacked` | shares as blocks, 2px apart | tenure, age, mix |
 | `StemLine` / `StemDivider` | stem stitch along a path / across a row | line charts, tables |
 | `Dot` | a plain filled circle with a thin `--surface` ring (see §6) | places, line ends, scale values |
-| `KnitIcon` | a plied-yarn icon from `lib/thread-icons.ts` | every UI icon |
+| `KnitIcon` | one round-capped stroke along a path from `lib/thread-icons.ts` | every UI icon |
 | `Yarn` | one plied strand along a path | routes, cords, tails |
-| `KnitLogo` | the knitted house | brand mark |
+| `KnitLogo` | the little house in flat shapes | brand mark |
 
 Rules:
 
-- **Charts are satin.** Blocks are 12–16px tall, so threads read as stitches.
+- **Charts are blocks.** Blocks are 12–16px tall, plain fills with rounded
+  corners; no threads or textures inside them (page weight, see the top).
   The text label and value always sit beside them, aligned in a grid.
 - **Legends are separate blocks** with 3px gaps, like a card of embroidery
   threads. Never a gradient strip, never rows of knitting.
 - **Time series** are stem stitch exactly through the data points, ending in a
   small dot at today. No jitter, no moved points.
 - **Tables** keep plain text cells; rows are divided by `StemDivider`.
-- **Icons are plied yarn** (`KnitIcon`): round caps, generous parts, no hairline
+- **Icons are one strand** (`KnitIcon`): round caps, generous parts, no hairline
   details. **No system emoji anywhere**: commute modes, hearts, checks,
   crosses, ratings and ▲▼ are icons (`tube`, `bicycle`, `walk`, `car`,
   `heart`, `check`, `cross`, `star`, `rise`, `fall`, `dot`…). Plain arrows
@@ -394,7 +403,7 @@ describes the area:
     and leaves the areas clear. **Canopy** (Layers › Nature) shades 10 m
     cells leaf green from the satellite, four strengths, the areas clear.
     Day and Night have their own greens.
-  - **Home** is the small knitted house.
+  - **Home** is the small house (`KnitLogo`).
 - **Typical price today** is an area layer: LSOAs coloured by the median sale
   price adjusted to today, on the price ramp (YlGnBu) in five steps. Its
   views in the Layers card switch the type (All, Flat, Terraced, Semi,
@@ -419,6 +428,11 @@ describes the area:
   (`areaFadedUnderHouses`).
 - Map attribution (© OpenFreeMap © OpenStreetMap contributors, Powered by
   TfL Open Data) stays visible.
+- **Reach** (`reach-panel.tsx`, `lib/map-reach-layer.ts`) is a mask, not a layer: areas outside the limit are veiled and
+  the areas inside keep the colour of whatever layer is on, so it combines with budget and every other layer. A pin means
+  an area: minutes run between area centres, so the map never flies to a tap and the address holds the LSOA, not the tap.
+  The slider writes feature-state only, with no request per move. Two pins show the areas within the limit of both.
+  A band the timetable covers badly says so beside the band name. Model caveats sit in the panel's details.
 
 ### England map: the map at any zoom (board #10, approved 2026-10-27)
 
@@ -504,11 +518,16 @@ lossless to zoom 14.
   down from the top of the text moves the sheet). With nothing chosen it is
   only its peek bar (the prompt), so the map's centre stays the map's.
 - **Map controls stay apart from the area**, as in Google or Apple Maps
-  (`components/map-layers.tsx`): a stack of **round 44px buttons** on the
-  right, icons only (names in the accessible name and tooltip): **My match**
+  (`components/map-layers.tsx`): a stack of **44px buttons** on the
+  right, round and icon only except the two primary ones, **My match** and **Help me choose**, which are extended
+  pills with their name beside the icon (a phone shrinks each to its icon after its first use, remembered in
+  `localStorage`; the name stays for screen readers). My location is a `--surface` circle with a 1px `--field-line`
+  rim, so it stands out on the night map: **My match**
   (the primary fill and stitch, sparkle; it opens My match's list, no wizard; it steps back to a calm chip while
-  another primary is on screen: the first-visit card's labelled "Find my area", the area panel's "Open full area
-  page" or the compare tray, v4 Task 36),
+  the first-visit card's labelled "Find my area" is on screen; an open area panel does not change it, v4 Task 36),
+  **Help me choose** (the wand on `--yarn-sun`, never a second primary: the guided search, one question a screen,
+  ending in My match's ordinary list; `components/guided-search.tsx`. It shakes twice and shows its hint once per
+  browser, only while no other card is up, and not at all with reduced motion),
   **Layers** (what colours the map: the period and "Colour the map by") and
   **Show** (map pin: Local places, Schools, Recent sales, Stations, My
   places, Cycle lanes, Road collisions, Street trees as tick-boxes keyed by
@@ -554,7 +573,7 @@ its source and date. Preview fixtures are labelled as previews.
    `colour-contrast` and `knit` tests.
 3. Look at the change in **both themes** (toggle in the top-bar menu, or set
    `prefers-color-scheme`).
-4. Charts are satin with their values as text; icons are plied yarn; only the
+4. Charts are plain blocks with their values as text; icons are one strand; only the
    primary action and the chosen tag carry a running stitch; silhouettes are
    solid with no gaps between stitches. The map stays real.
 5. Visual baselines (`web/e2e/*-snapshots`) are updated only on purpose,

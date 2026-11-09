@@ -401,6 +401,7 @@ export function rescore(pack: MatchPack, profile: PreferenceProfile): MatchPack 
         geographyId: result.geographyId, name: result.name, factorId: entry.source, rawValue: component.rawValue,
         percentile: component.percentile ?? null, unit: component.unit, carrierGeographyId: component.carrierGeographyId,
         quality: component.quality, sourceVersion: component.sourceVersion, ...(component.detail ? { detail: component.detail } : {}),
+        ...(component.rangeLow != null ? { rangeLow: component.rangeLow } : {}),
       });
     }
   }

@@ -4,15 +4,16 @@ import { useState } from "react";
 
 import { isCodeName } from "@/lib/area-labels";
 import { budgetFit, typeOrder, type BudgetFit, type PageTailor } from "@/lib/area-tailor";
-import { formatMonth, formatPoundsShort, type AreaMarketResponse, type MarketTypeStats, type PropertyTypeCode } from "@/lib/market";
+import { formatMonth, formatPoundsShort, salesTypeParam, type AreaMarketResponse, type MarketTypeStats, type PropertyTypeCode } from "@/lib/market";
 import { formatMoney } from "@/lib/money-format";
 
 import { SatinSpan } from "./ramp-knit";
-import { TrendChart } from "./market-section";
+import { openRecentSalesOfType, TrendChart } from "./market-section";
 
 /** Under this many sales a type reads "few sales" (its band still shows, lighter). */
 const FEW_SALES = 10;
 const TYPE_LABEL: Record<PropertyTypeCode, string> = { F: "Flat", T: "Terraced", S: "Semi", D: "Detached", O: "Other" };
+const SALES_NAME: Record<PropertyTypeCode, string> = { F: "flat", T: "terraced", S: "semi-detached", D: "detached", O: "other" };
 const FIT_WORDS: Record<BudgetFit, string> = { all: "✓ all", most: "✓ most", some: "some", few: "few", none: "none" };
 
 /**
@@ -66,6 +67,12 @@ export function PriceTypes({ market, tailor }: { market: AreaMarketResponse; tai
                 </span>
               )}
               </button>
+              {picked === code && entry && entry.sales > 0 && salesTypeParam(code) && (
+                <a className="price-type__sales-link" data-testid="price-type-link" href={`?salesType=${salesTypeParam(code)}#recent-sales`}
+                  onClick={(event) => { event.preventDefault(); openRecentSalesOfType(code); }}>
+                  See recent {SALES_NAME[code]} sales
+                </a>
+              )}
             </li>
           );
         })}

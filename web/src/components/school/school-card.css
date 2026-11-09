@@ -325,21 +325,15 @@
 .sc-demand__more .sc-caption { margin: 0; }
 .sc-era { color: var(--ink); }
 
-/* The ☰ menu: a 44px button; the popover is a sheet from the right (full width on a phone). */
+/* The ☰ button: 44px, it opens "How we read these figures" after the sections. */
 .sc-menu {
-  display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid var(--rule);
+  display: inline-grid; box-sizing: border-box; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid var(--rule);
   border-radius: var(--radius-md, 10px); background: var(--surface); color: var(--ink); cursor: pointer;
 }
 .sc-menu:hover { background: var(--chip); }
 .sc-menu:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .sc-menu__icon { width: 22px; height: 22px; }
-.sc-sheet {
-  position: fixed; inset: 0 0 0 auto; width: min(480px, 100vw); height: 100dvh; max-height: none; margin: 0; padding: 0 var(--space-5, 20px) var(--space-6, 24px);
-  box-sizing: border-box; overflow-y: auto; border: 0; border-left: 1px solid var(--rule); background: var(--surface); color: var(--ink);
-  box-shadow: -12px 0 32px rgb(0 0 0 / .18); font-size: var(--fs-xs, .8125rem); line-height: 1.45;
-}
-.sc-sheet::backdrop { background: rgb(0 0 0 / .35); }
-.sc-sheet__head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3, 12px); padding: var(--space-3, 12px) 0; background: var(--surface); }
+.sc-method { padding-top: var(--space-4, 16px); border-top: 1px solid var(--rule); font-size: var(--fs-xs, .8125rem); line-height: 1.45; scroll-margin-top: var(--space-4, 16px); }
 .sc-notes-list { display: grid; gap: var(--space-4, 16px); }
 .sc-note { display: grid; gap: var(--space-1, 4px); }
 .sc-note p { margin: 0; color: var(--muted); }

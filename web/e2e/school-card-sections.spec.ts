@@ -12,7 +12,7 @@ const section = (card: Locator, id: string) => card.locator(`[data-testid="schoo
 async function openMenu(page: Page): Promise<Locator> {
   await page.getByTestId("school-sources-button").click();
   const menu = page.getByTestId("school-sources");
-  await expect(menu).toBeVisible();
+  await expect(menu).toHaveAttribute("open", "");
   return menu;
 }
 
@@ -22,8 +22,8 @@ test("a secondary: every section open in a parent's order, each figure against L
   await expect(card.getByTestId("school-section").locator("h2")).toHaveText([/^Results · 2024\/25$/, /^Getting in · 2026$/, "Visit & links", /^Inspections · 2019–2023$/,
     /^Pupils · 2024\/25$/, "Parent View", /^Workforce · 2025\/26$/, /^Financials · 2024\/25$/, /^Destinations · 2023\/24 leavers$/]);
   // No rows to tap, no chips, no "How this is measured": disclosures only for long detail.
-  await expect(card.locator("details")).toHaveCount(3);
-  await expect(card.locator("details > summary")).toHaveText([/Show exam results by year/, /By preference/, /Read what Ofsted said/]);
+  await expect(card.locator("details")).toHaveCount(4);
+  await expect(card.locator("details > summary")).toHaveText([/Show exam results by year/, /By preference/, /Read what Ofsted said/, "How we read these figures"]);
   await expect(card).not.toContainText(/How this is measured|premium|sign in to see|unlock/i);
   // The header: type tags (sixth form for a secondary), one Ofsted badge; no Details row.
   await expect(card.getByTestId("school-tags").locator("li")).toHaveText(["Academy", "ages 11–18", "Mixed", "Islington", "N1 1AA", "Sixth form"]);
@@ -78,7 +78,7 @@ test("a secondary: every section open in a parent's order, each figure against L
   // A plain heading with a graduation cap, not the ↗ that read as a link (v3 Fix 26).
   const heading = destinations.locator("h2");
   await expect(heading.getByRole("link")).toHaveCount(0);
-  await expect(heading.locator("svg path").nth(1)).toHaveAttribute("d", THREAD_ICONS.school);
+  await expect(heading.locator("svg path")).toHaveAttribute("d", THREAD_ICONS.school);
   await expect(destinations.getByTestId("school-destinations-ks4")).toContainText("196 students, followed through 2024/25");
   await expect(destinations.getByTestId("school-destinations-post16").locator('[data-bar="higher"]')).toContainText("72%");
 
@@ -91,8 +91,8 @@ test("a secondary: every section open in a parent's order, each figure against L
   // The GIAS record left ☰ for Visit & links: the menu keeps attribution, never a destination.
   await expect(menu.getByRole("link", { name: "Get Information about Schools" })).toHaveCount(0);
   await expect(menu.getByTestId("school-record")).toContainText("Source: Get Information about Schools, DfE, OGL v3.0 (record under Visit & links).");
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
+  await menu.locator("summary").click();
+  await expect(menu).not.toHaveAttribute("open");
 
   // Selectable text: nothing on the card switches selection off.
   const unselectable = await card.evaluate((root) => [...root.querySelectorAll("*")].filter((el) => getComputedStyle(el).userSelect === "none").length);
@@ -130,9 +130,7 @@ test("at phone width: no horizontal scroll in either theme, every control a 44px
       expect(overflow, `${urn} ${colorScheme}`).toBeLessThanOrEqual(0);
       await openMenu(page);
       const sheet = await page.getByTestId("school-sources").boundingBox();
-      expect(sheet!.width, `${urn} menu width`).toBeLessThanOrEqual(375);
-      await page.getByTestId("school-sources-close").click();
-      await expect(page.getByTestId("school-sources")).toBeHidden();
+      expect(sheet!.width, `${urn} method width`).toBeLessThanOrEqual(375);
     }
     await context.close();
   }

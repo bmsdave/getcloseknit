@@ -24,6 +24,8 @@ class FakeFeedbackConnection:
 
     def execute(self, sql, params=()):
         marker = sql.split("\n", 1)[0]
+        if marker.startswith("-- rollups:"):  # rollups.before_purge: no raw day to count here
+            return []
         return {"-- feedback:insert": self._insert, "-- feedback:purge": self._purge,
                 "-- feedback:list": self._list}[marker](params)
 
@@ -66,12 +68,21 @@ class SendFeedbackTests(unittest.TestCase):
         out = self.call(kind="wrong-data", message="Swimming clubs are missing for most areas in find_areas.",
                         rating=3, tools=["find_areas"], client="claude.ai")
 
-        self.assertEqual(out["value"], {"received": True, "id": 1})
+        self.assertEqual(out["value"], {"received": True, "id": 1, "changelog": "https://getcloseknit.com/changelog"})
         row = self.db.rows[0]
         self.assertEqual((row["kind"], row["rating"], row["tools"], row["client"], row["traffic"]),
                          ("wrong-data", 3, ["find_areas"], "claude.ai", "live"))
         self.assertEqual(self.delivered["kind"], "mcp-feedback")
         self.assertEqual(self.delivered["id"], 1)
+
+    def test_the_answer_says_nobody_replies_and_where_a_fix_shows(self):
+        out = self.call(kind="bug", message="The commute tool failed for a station in Hackney.")
+
+        caveat = " ".join(out["caveats"])
+        self.assertIn("no reply channel", caveat)
+        self.assertIn("changelog", caveat)
+        self.assertIn("names this id", caveat)
+        self.assertIn("12 months", caveat)
 
     def test_feedback_from_our_checks_and_scanners_is_not_live(self):
         message = "A check of the feedback tool from our release script."
@@ -108,6 +119,12 @@ class SendFeedbackTests(unittest.TestCase):
         spec = tools.TOOLS["send_feedback"]
         self.assertIn("only after the user agrees", spec.description)
         self.assertIn("never", spec.description)
+
+    def test_the_tool_says_what_is_stored_and_that_nobody_replies(self):
+        description = tools.TOOLS["send_feedback"].description
+        for text in ("12 months", "e-mail addresses and phone numbers removed", "no reply channel", "changelog",
+                     "intent summaries and answer ratings", "90 days"):
+            self.assertIn(text, description)
 
 
 class FeedbackListTests(unittest.TestCase):

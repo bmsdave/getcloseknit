@@ -327,7 +327,7 @@ def sales_files() -> list[str]:
 # --- aggregate ---------------------------------------------------------------------------------
 
 OUT = os.path.join(WORK, "out")
-PPM_END = os.environ.get("AE_PPM_END", "2026-08")            # London's vintage: src-hmlr-pp-category-a-2026-08
+PPM_END = os.environ.get("AE_PPM_END", "2026-09")            # London's vintage: src-hmlr-pp-category-a-2026-09
 PPM_FIRST = "2006-06"                                           # etl_price_release.FIRST_PERIOD
 # Disk: monthly £/m² from this month (the typical-price restatement window starts in January three years
 # before the latest month); before it one value a year at the latest month's anniversaries (the growth lags).

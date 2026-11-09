@@ -24,7 +24,7 @@ VARS = {
     "BUNDLES": "~/data/england-2026-10/bundles",
     "LOCK": "~/data/england-2026-10/release.lock",
     "CRIME_END": "2026-08",
-    "PRICE_END": "2026-08",
+    "PRICE_END": "2026-09",
     "KIDS": "~/data/kids/2026-10",
     "OSM_PBF": "~/data/england-2026-10/transport/osm/england-261020.osm.pbf",
     # What builds a staged release's artifacts before it goes live (run from api/ with CLOSE_KNIT_DATABASE_URL=${DB});
@@ -33,6 +33,7 @@ VARS = {
 }
 
 PER_HOME = "per-home data stays London-only (owner decision; prod disk)"
+ACTIVE_KS4 = "reads the active release's KS4 ranks and results: run it after the release with a new year is active"
 
 
 @dataclass(frozen=True)
@@ -103,14 +104,17 @@ STEPS: tuple[Step, ...] = (
     # --- prices and housing ------------------------------------------------------------------------------
     S("prices.hpi", "AE_WORK=${W}/hpi ${PY} etl_uk_hpi.py download && AE_WORK=${W}/hpi ${PY} etl_uk_hpi.py load ${DB}",
       ("core.geography",), lock=True, probe=True),
-    S("prices.rents", "AE_WORK=${E}/prices/rents ${PY} -m area_analytics.rents build && "
-      "AE_WORK=${E}/prices/rents ${PY} -m area_analytics.rents load ${DB} && "
-      "${PSQL} -c \"SELECT rebuild_typical_rent('src-ons-pipr-2026-09-england')\"", ("core.geography",),
-      cwd="ingest"),
+    S("prices.rents", "AE_WORK=${E}/prices/rents ${PY} etl_rents.py build && "
+      "AE_WORK=${E}/prices/rents ${PY} etl_rents.py load ${DB}", ("core.geography",), lock=True),
     S("prices.rent-trend", "AE_WORK=${W}/rent-trend ${PY} etl_rent_trend.py download && "
       "AE_WORK=${W}/rent-trend ${PY} etl_rent_trend.py load ${DB}", ("core.geography",), lock=True, probe=True),
     S("prices.council-tax", "AE_WORK=${W}/council-tax ${PY} etl_council_tax.py download && "
       "AE_WORK=${W}/council-tax ${PY} etl_council_tax.py load ${DB}", ("core.geography",), lock=True, probe=True),
+    S("prices.build-age", "AE_WORK=${W}/build-age ${PY} etl_build_age.py download && "
+      "AE_WORK=${W}/build-age ${PY} etl_build_age.py load ${DB}", ("core.geography",), lock=True, probe=True),
+    S("prices.planning-trends", "AE_WORK=${W}/planning-trends ${PY} etl_planning_trends.py download && "
+      "AE_WORK=${W}/planning-trends ${PY} etl_planning_trends.py load ${DB}", ("prices.build-age",), lock=True,
+      probe=True),
     S("prices.postcodes", "AE_WORK=${E}/prices ${PY} etl_england_prices.py postcodes", ("core.geography",),
       needs=("${DATA}/civic/ONSPD_AUG_2026.zip",)),
     S("prices.link", "AE_WORK=${E}/prices ${PY} etl_england_prices.py link", ("prices.postcodes",),
@@ -161,8 +165,17 @@ STEPS: tuple[Step, ...] = (
     S("schools.performance", "AE_DATA=${E}/schools/data ${PY} etl_school_performance.py load ${DB} "
       "${DATA}/dfe-performance/2026-10 && AE_DATA=${E}/schools/data ${PY} etl_school_performance.py load ${DB} "
       "${E}/schools/absence/dfe-performance/2026-10", ("schools.gias",)),
+    # KS4 years after Compare school performance closed (explore-education-statistics); stages its own release.
+    S("schools.ks4-schools", "AE_DATA=${E}/schools/data ${PY} etl_ks4_schools.py fetch && "
+      "AE_DATA=${E}/schools/data ${PY} etl_ks4_schools.py load ${DB}", ("schools.performance",), lock=True),
+    # Both read the active release's KS4 year, so a run that stages a new year would rebuild them on the old one:
+    # name them in a run of their own once that release is active.
+    S("schools.good-schools-nearby", "${PY} etl_layers_v5.py load ${DB} good-schools-nearby", ("schools.ks4-schools",),
+      lock=True, probe=True, manual=ACTIVE_KS4),
+    S("schools.ks4-attributes", "AE_DATA=${E}/schools/data ${PY} etl_schools.py ks4 ${DB}", ("schools.ks4-schools",),
+      manual=ACTIVE_KS4),
     S("schools.ofsted", "AE_DATA=${E}/schools/data ${PY} etl_ofsted_history.py load ${DB} && "
-      "AE_DATA=${E}/schools/data ${PY} etl_schools.py inspections ${DB}", ("schools.gias",)),
+      "AE_DATA=${E}/schools/data ${PY} etl_schools.py inspections ${DB}", ("schools.gias",), lock=True),
     S("schools.demand", "AE_DATA=${E}/schools/data ${PY} etl_school_demand.py load ${DB}", ("schools.gias",)),
     S("schools.facts", " && ".join(
         f"AE_DATA=${{E}}/schools/data ${{PY}} {script} fetch && AE_DATA=${{E}}/schools/data ${{PY}} {script} load ${{DB}}"
@@ -178,7 +191,7 @@ STEPS: tuple[Step, ...] = (
     S("schools.ofsted-reports", "${PY} etl_ofsted_reports.py run ${DB}", ("schools.ofsted",), scope="london",
       why="report text per PDF: days for England", manual="one request per inspection report PDF"),
     S("schools.stage", "AE_DATA=${E}/schools/data ${PY} school_history_common.py stage ${DB}",
-      ("schools.independent", "schools.performance", "schools.ofsted", "schools.demand", "schools.facts",
+      ("schools.independent", "schools.performance", "schools.ks4-schools", "schools.ofsted", "schools.demand", "schools.facts",
        "schools.parent-view", "schools.kids", "schools.admissions", "schools.feeders"), lock=True),
     S("schools.bundle", "${PY} etl_england_schools_bundle.py ${DB} ${BUNDLES}/schools/load.sql.gz",
       ("schools.stage",), bundle="${BUNDLES}/schools/load.sql.gz"),
@@ -221,6 +234,19 @@ STEPS: tuple[Step, ...] = (
     S("environment.nature-sites", "AE_WORK=${E}/environment/nature ${PY} etl_nature.py sites ${DB}",
       ("core.geography",), lock=True),
     S("environment.roads", "${PY} etl_kids.py roads ${DB} ${KIDS}", ("people.census-load",), lock=True),
+    # Green share (OSM polygons) and the ONS rural-urban class (ONSPD), every level summed from LSOAs.
+    S("environment.green-rural", "mkdir -p ${E}/environment/green ${BUNDLES}/green-rural && "
+      "osmium tags-filter --overwrite -o ${E}/environment/green/green.osm.pbf ${OSM_PBF} "
+      "a/leisure=park,nature_reserve,common,recreation_ground,garden,village_green "
+      "a/landuse=forest,village_green,recreation_ground a/natural=wood,heath,scrub,grassland,moor,fell,wetland && "
+      "osmium export --overwrite -f geojsonseq --geometry-types=polygon -o ${E}/environment/green/green.geojsonseq "
+      "${E}/environment/green/green.osm.pbf && "
+      "AE_WORK=${E}/environment/green ${PY} etl_green_rural.py green ${DB} && "
+      "AE_WORK=${E}/environment/green ${PY} etl_green_rural.py rural ${DATA}/civic/ONSPD_AUG_2026.zip && "
+      "AE_WORK=${E}/environment/green ${PY} etl_green_rural.py bundle ${DB} ${BUNDLES}/green-rural/load.sql.gz && "
+      "gunzip -c ${BUNDLES}/green-rural/load.sql.gz | ${PSQL} -v ON_ERROR_STOP=1 --single-transaction -q",
+      ("core.geography",), lock=True, bundle="${BUNDLES}/green-rural/load.sql.gz",
+      needs=("${OSM_PBF}", "${DATA}/civic/ONSPD_AUG_2026.zip")),
     # London's per-home environment build: noise and flood at every home of `property`.
     S("environment.flood-homes", "AE_WORK=${W}/flood ${PY} -m area_analytics.flood_risk download && "
       "AE_WORK=${W}/flood ${PY} -m area_analytics.flood_risk water && "
@@ -282,8 +308,15 @@ STEPS: tuple[Step, ...] = (
     S("transport.commute", "${PY} etl_commute.py load ${DB} ${W}/commute/matrix.csv ${W}/commute/itineraries.csv",
       ("core.geography",), scope="london", why="TfL timetables and the R5 graph of 32 London hubs",
       needs=("${W}/commute/matrix.csv",)),
+    S("transport.reach", "${PY} etl_reach.py load ${DB} ${W}/reach/packed", ("transport.commute",), scope="london",
+      why="TfL timetables and the R5 graph of London LSOAs", needs=("${W}/reach/packed/order.txt",),
+      manual="the R5 reach run and its pack step come first (deploy/routing/README.md)"),
     S("transport.bundle", "AE_WORK=${E}/transport/stations ${PY} etl_station_access.py bundle ${DB} "
       "${BUNDLES}/transport/load.sql.gz", ("transport.stations",), bundle="${BUNDLES}/transport/load.sql.gz"),
+    # Direct flights from English airports (migration 146): Eurostat routes (CC BY 4.0); the CAA path (--caa, twelve
+    # monthly Table 12.1 CSVs) stays a manual run behind CLOSE_KNIT_FLIGHTS_CAA (FLAGS.md).
+    S("transport.flights", "${PY} etl_flights.py download ${DATA}/flights && "
+      "${PY} etl_flights.py load ${DB} ${DATA}/flights", ("core.migrate",)),
 )
 
 THEMES = ("core", "people", "crime", "prices", "schools", "places", "environment", "civic", "transport")

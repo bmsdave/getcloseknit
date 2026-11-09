@@ -45,7 +45,7 @@ class RegistryTests(unittest.TestCase):
         for name, spec in tools.TOOLS.items():
             self.assertEqual(spec.name, name)
             self.assertRegex(name, r"^[a-z][a-z0-9_]+$")
-            self.assertGreater(len(spec.description), 60, name)
+            self.assertGreater(len(tools.ORIGINAL[name].description), 60, name)
             self.assertIn("properties", spec.input_model.model_json_schema())
 
     def test_unknown_tool_is_reported(self):
@@ -70,7 +70,8 @@ class AreaToolTests(unittest.TestCase):
 
     def call(self, name, release_id=OLD_RELEASE, **arguments):
         out = tools.call_tool(name, self.context, arguments)
-        self.assertEqual(set(out), ENVELOPE_KEYS, name)
+        # The envelope, plus links {page, methodology} on answers that have a site page (tool_links).
+        self.assertEqual(set(out) - {"links", "moved"}, ENVELOPE_KEYS, name)  # moved: an alias (tool_aliases)
         self.assertEqual(out["dataMode"], "release")
         self.assertEqual(out["productReleaseId"], release_id)
         return out
@@ -197,6 +198,16 @@ class AreaToolTests(unittest.TestCase):
         self.assertEqual(crime["rateExcludingShoplifting"], 38.8)
         self.assertIn("31% of offences", crime["note"])
 
+    def test_evidence_pack_crime_mix_leaves_out_anti_social_behaviour(self):
+        # Round 4 (relocator): topTypes led with anti-social behaviour while asbNote said the rate excludes it.
+        connection = self.context.reader._connect()
+        connection.breakdowns.append({**connection.breakdowns[0], "category": "anti-social-behaviour",
+                                      "offence_count": 20})
+        crime = self.call("get_area_evidence_pack", area_id="uk:lsoa:E01000004")["value"]["crime"]
+        self.assertEqual(crime["offences"], 13)
+        self.assertEqual([row["category"] for row in crime["topTypes"]], ["Violence and sexual offences", "Shoplifting"])
+        self.assertTrue(crime["busyCentre"])  # shoplifting 4 of 13 crimes, not of 33 with the incident log
+
     def test_evidence_pack_crime_without_a_dominant_shop_type(self):
         self.context.reader._connect().breakdowns[1]["offence_count"] = 1  # shoplifting 1 of 10
         out = self.call("get_area_evidence_pack", area_id="uk:lsoa:E01000004")
@@ -205,6 +216,33 @@ class AreaToolTests(unittest.TestCase):
         self.assertFalse(crime["busyCentre"])
         self.assertNotIn("note", crime)
         self.assertNotIn("rateExcludingShoplifting", crime)
+
+    def test_evidence_pack_adds_build_age_and_planning_with_sources(self):
+        connection = self.context.reader._connect()
+        connection.sources["src-voa-ctsop"] = {**connection.sources[OLD_CRIME], "source_id": "voa-ctsop"}
+        build = {"line": "Mostly Interwar (1919–1939) · 62%", "dominant": {"id": "interwar"},
+                 "eras": [{"id": "interwar", "share": 0.62}], "datedHomes": 600, "period": "2025-03",
+                 "sourceVersions": ["src-voa-ctsop"]}
+        planning = {"window": {"first": 2023, "last": 2025}, "source": "datahub",
+                    "homeWorks": {"value": 9.4, "decided": 40, "carrierId": "uk:lsoa:E01000004", "quality": "observed",
+                                  "compare": {"label": "London", "value": 7.0}, "line": "9.4 a year per 1,000 homes"},
+                    "refusals": None,
+                    "kinds": [{"kind": "loft", "label": "Loft & roof", "approval": 78.0, "decided": 112, "granted": 87,
+                               "carrierId": "uk:msoa:E02000001", "quality": "fallback",
+                               "compare": {"label": "London", "value": 79.0}, "line": "78% approved"}],
+                    "renovation": None, "years": [], "sourceVersions": [OLD_CRIME]}
+        with unittest.mock.patch("area_api.build_age.build_age_value", return_value=build), \
+                unittest.mock.patch("area_api.planning_trends.planning_trends_value", return_value=planning):
+            out = self.call("get_area_evidence_pack", area_id="uk:lsoa:E01000004")
+
+        value = out["value"]
+        self.assertEqual(value["buildAge"]["line"], "Mostly Interwar (1919–1939) · 62%")
+        self.assertEqual(value["planning"]["homeWorks"]["line"], "9.4 a year per 1,000 homes")
+        self.assertEqual(value["planning"]["approvalByKind"][0]["line"], "78% approved")
+        self.assertNotIn("granted", value["planning"]["approvalByKind"][0])
+        self.assertIn("src-voa-ctsop", {source["release"] for source in out["sources"]})
+        self.assertTrue(any(caveat.startswith("planning:") for caveat in out["caveats"]))
+        self.assertTrue(any(caveat.startswith("buildAge:") for caveat in out["caveats"]))
 
     def test_evidence_pack_lists_independent_schools_apart(self):
         # #250: independent schools (migration 067) never reached the pack or the overview.
@@ -374,6 +412,95 @@ class AreaToolTests(unittest.TestCase):
             self.assertEqual([row["rank"] for row in out["value"]], [1, 1, 1])
             self.assertEqual([row["tiedCount"] for row in out["value"]], [4, 4, 4])
 
+    def _level_pack(self):
+        """Two boroughs: Waltham Forest is good throughout; Newham ranks lower but holds the best area (find-areas-levels
+        decision 11: never lose a great area inside a low-ranked group). Highams Park (E4) is a labelled MSOA."""
+        connection = self.context.reader._connect()
+        areas = {"uk:lad:E09000031": ("lad", "Waltham Forest", None), "uk:lad:E09000025": ("lad", "Newham", None),
+                 "uk:msoa:E02000890": ("msoa", "Waltham Forest 001", "uk:lad:E09000031"),
+                 "uk:msoa:E02000891": ("msoa", "Waltham Forest 002", "uk:lad:E09000031"),
+                 "uk:msoa:E02000700": ("msoa", "Newham 001", "uk:lad:E09000025")}
+        values = {"uk:lsoa:E01004401": ("uk:msoa:E02000890", 9), "uk:lsoa:E01004402": ("uk:msoa:E02000890", 8),
+                  "uk:lsoa:E01004403": ("uk:msoa:E02000891", 7), "uk:lsoa:E01004404": ("uk:msoa:E02000891", 7),
+                  "uk:lsoa:E01003520": ("uk:msoa:E02000700", 10), "uk:lsoa:E01003521": ("uk:msoa:E02000700", 3),
+                  "uk:lsoa:E01003522": ("uk:msoa:E02000700", 2)}
+        for area_id, (kind, name, parent) in areas.items():
+            connection.geographies[area_id] = {"id": area_id, "kind": kind, "official_code": area_id.split(":")[-1],
+                                               "name": name, "parent_id": parent, "center_lon": 0.0, "center_lat": 51.6}
+        for area_id, (parent, _) in values.items():
+            connection.geographies[area_id] = {"id": area_id, "kind": "lsoa", "official_code": area_id.split(":")[-1],
+                                               "name": f"{area_id[-5:]} test area", "parent_id": parent,
+                                               "center_lon": 0.0, "center_lat": 51.6}
+        connection.geographies["uk:msoa:E02000890"].update(friendly_name="Highams Park", postcode_district="E4")
+        connection.geographies["uk:lsoa:E01004401"].update(friendly_name="Highams Park", postcode_district="E4")
+        connection.geographies["uk:lsoa:E01003520"].update(friendly_name="Forest Gate North", postcode_district="E7")
+        pack = self._tie_pack([value for _, value in values.values()])
+        for row, area_id in zip(pack["values"], values):
+            row.update(geographyId=area_id, name=connection.geographies[area_id]["name"])
+        return pack
+
+    def test_rank_areas_by_metric_level_ranks_groups_and_names_their_best_area(self):
+        pack = self._level_pack()
+        with unittest.mock.patch.object(self.context.reader, "get_value_pack", return_value=pack):
+            out = self.call("rank_areas_by_metric", metric_id="deprivation", period="2025-01", top_n=1,
+                            order="desc", level="lad")
+        groups = [row for row in out["value"] if not row.get("standout")]
+        self.assertEqual(len(groups), 1)
+        group = groups[0]
+        # Waltham Forest's median (7.5) beats Newham's (3), though Newham holds the best area.
+        self.assertEqual((group["rank"], group["geographyId"], group["name"], group["level"]),
+                         (1, "uk:lad:E09000031", "Waltham Forest", "lad"))
+        self.assertEqual((group["value"], group["areaCount"]), (7.5, 4))
+        self.assertEqual(group["best"], {"geographyId": "uk:lsoa:E01004401", "name": "Highams Park · E4", "value": 9})
+        self.assertTrue(any("median" in caveat and "standout" in caveat for caveat in out["caveats"]), out["caveats"])
+
+    def test_rank_areas_by_metric_level_appends_standouts_outside_the_listed_groups(self):
+        pack = self._level_pack()
+        with unittest.mock.patch.object(self.context.reader, "get_value_pack", return_value=pack):
+            out = self.call("rank_areas_by_metric", metric_id="deprivation", period="2025-01", top_n=1,
+                            order="desc", level="lad")
+            both = self.call("rank_areas_by_metric", metric_id="deprivation", period="2025-01", top_n=2,
+                             order="desc", level="lad")
+            neighbourhoods = self.call("rank_areas_by_metric", metric_id="deprivation", period="2025-01", top_n=1,
+                                       order="desc", level="msoa")
+        standouts = [row for row in out["value"] if row.get("standout")]
+        # Only areas within the scope's first 2 x top_n: Newham's 3 and 2 are not standouts.
+        self.assertEqual(standouts, [{
+            "standout": True, "areaRank": 1, "geographyId": "uk:lsoa:E01003520", "name": "Forest Gate North · E7",
+            "value": 10, "unit": None, "quality": "observed",
+            "group": {"geographyId": "uk:lad:E09000025", "name": "Newham"}, "groupRank": [2, 2]}])
+        self.assertEqual(out["value"][-1], standouts[0])  # standouts follow the ranked groups
+        self.assertIn("uk:lsoa:E01003520", [row["geographyId"] for row in out["evidence"]])
+        self.assertFalse(any(row.get("standout") for row in both["value"]))  # every group listed: none stands out
+        # Neighbourhoods carry their name in words (MSOA name · outcode).
+        self.assertEqual(neighbourhoods["value"][0]["name"], "Highams Park · E4")
+        self.assertEqual(neighbourhoods["value"][1]["group"]["name"], "Newham 001")
+
+    def test_rank_areas_by_metric_level_region_and_own_level(self):
+        pack = self._level_pack()
+        self.context.reader._connect().area_regions["uk:lsoa:E01003520"] = "E12000006"
+        with unittest.mock.patch.object(self.context.reader, "get_value_pack", return_value=pack):
+            regions = self.call("rank_areas_by_metric", metric_id="deprivation", period="2025-01", top_n=2,
+                                order="desc", level="region")
+            own = self.call("rank_areas_by_metric", metric_id="deprivation", period="2025-01", top_n=2,
+                            order="desc", level="lsoa")
+        self.assertEqual([(row["geographyId"], row["name"], row["areaCount"]) for row in regions["value"]],
+                         [("E12000006", "East of England", 1), ("E12000007", "London", 6)])
+        # level = the metric's own areas: today's rows, unchanged.
+        self.assertEqual([row["geographyId"] for row in own["value"]], ["uk:lsoa:E01003520", "uk:lsoa:E01004401"])
+        self.assertNotIn("best", own["value"][0])
+        self.assertFalse(any("does not group it" in caveat for caveat in own["caveats"]))
+
+    def test_rank_areas_by_metric_level_not_coarser_than_the_metric_says_so(self):
+        pack = self._level_pack()
+        for row in pack["values"]:
+            row["carrier"] = "lad"  # a borough metric asked for neighbourhoods
+        with unittest.mock.patch.object(self.context.reader, "get_value_pack", return_value=pack):
+            out = self.call("rank_areas_by_metric", metric_id="deprivation", period="2025-01", top_n=1, level="msoa")
+        self.assertNotIn("best", out["value"][0])
+        self.assertTrue(any("per lad, so level=msoa does not group it" in caveat for caveat in out["caveats"]),
+                        out["caveats"])
+
     def test_get_address_history_lists_sales_as_evidence(self):
         out = self.call("get_address_history", address_id="uk:addr:a1b2c3d4e5f6")
 
@@ -503,3 +630,27 @@ class MatchAreasPayloadSizeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(tools is None, "pydantic is not installed")
+class ValidationHintTests(unittest.TestCase):
+    """A bad argument comes back as one short line per field."""
+
+    def error(self, name, arguments):
+        with self.assertRaises(tools.InvalidToolArguments) as raised:
+            tools.call_tool(name, tools.ToolContext(reader=None), arguments)
+        return str(raised.exception)
+
+    def test_an_unknown_field_names_the_close_one(self):
+        message = self.error("find_areas", {"max_budget": 1, "priorities": [{"factr": "crime", "importance": 3}]})
+        self.assertIn("priorities.0.factr: unknown field 'factr'; did you mean 'factor'?", message)
+        self.assertIn("priorities.0.factor: required", message)
+        self.assertNotIn("\n", message)
+
+    def test_a_missing_field_is_one_word(self):
+        self.assertEqual(self.error("find_areas", {}), "max_budget: required")
+
+    def test_list_metrics_and_area_metric_descriptions_no_longer_offer_a_schools_range(self):
+        for name in ("list_metrics", "get_area_metric", "rank_areas_by_metric", "match_areas"):
+            self.assertNotIn("leasehold-share, schools", tools.TOOLS[name].description, name)
+            self.assertNotIn("and schools", tools.TOOLS[name].description, name)

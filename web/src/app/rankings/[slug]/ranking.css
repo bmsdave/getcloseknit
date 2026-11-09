@@ -41,3 +41,35 @@
 .ranking-title__map:hover { text-decoration: underline; }
 .ranking-title__map:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .ranking-switches { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+/* Rankings My match makes (families; cheap with good transport): the weighted criteria, then one
+   neighbourhood per borough with each figure, its London standing and the fit. */
+.match-ranking__sub { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-md, 1rem); font-weight: 600; }
+.match-ranking__card { display: grid; gap: var(--space-3, 12px); }
+.match-ranking__card h2 { margin: 0; font-size: var(--fs-md, 1rem); }
+.match-ranking__criteria { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.match-ranking__criteria li { display: grid; grid-template-columns: 24px minmax(0, 1fr) 160px 48px; align-items: center; gap: 10px 12px; }
+.match-ranking__icon { width: 22px; height: 22px; }
+.match-ranking__criterion { font-weight: 700; }
+.match-ranking__weight { text-align: right; font-variant-numeric: tabular-nums; }
+.match-ranking__table { width: 100%; }
+.match-ranking__table th, .match-ranking__table td { vertical-align: top; }
+.match-ranking__table .area-page__note { display: block; }
+.match-ranking__rank { font-weight: 800; font-size: var(--fs-lg, 1.25rem); }
+.match-ranking__fit-bar { display: block; margin-top: 6px; }
+.match-ranking__more summary {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--radius-pill);
+  background: var(--chip); color: var(--ink); font-weight: 700; cursor: pointer;
+}
+.match-ranking__more summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.match-ranking__more[open] summary { margin-bottom: var(--space-3, 12px); }
+.match-ranking__actions { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+.match-ranking__adjust { display: inline-flex; align-items: center; justify-content: center; width: auto; padding: 0 20px; text-decoration: none; }
+.match-ranking__sources { margin: 0; padding-left: 20px; }
+/* Phones: the weight bar takes its own line, and the table scrolls inside its card. */
+@media (max-width: 640px) {
+  .match-ranking__criteria li { grid-template-columns: 24px minmax(0, 1fr) 44px; }
+  .match-ranking__weight-bar { grid-column: 2 / 4; grid-row: 2; width: 100%; }
+  .match-ranking__weight { grid-row: 1; grid-column: 3; }
+  .match-ranking__card { overflow-x: auto; }
+  .match-ranking__fit-bar { width: 56px; }
+}

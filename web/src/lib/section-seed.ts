@@ -110,3 +110,85 @@ export function areaSeedFollowUps(query: AreaSeedQuery, metrics: readonly Metric
 function unique(paths: readonly (string | null)[]): string[] {
   return [...new Set(paths.filter((path): path is string => path !== null))];
 }
+
+/**
+ * The seed goes to the browser inside the page (the RSC payload), where a long list of like objects repeats every key
+ * and every constant value in each item: an area's price timeline alone (243 months × 17 fields, the same area name,
+ * metric, source and meaning in each) was 133 KB of a home's ~700 KB page. packSeed sends each such list as its keys,
+ * the values every item shares, and one row of the rest per item (ABSENT where an item lacks a key); unpackSeed (components/section-seed.tsx) rebuilds
+ * the very same objects before any hook reads them, so the page shows exactly what it did. A list shared by two bodies
+ * stays one object either way (shareTimelines).
+ */
+export const PACKED_ROWS = "__packedRows";
+const ABSENT = "\u0000absent";
+const PACK_MIN_ROWS = 8;
+
+type Packed = { [PACKED_ROWS]: string[]; same: Record<string, unknown>; rows: unknown[][] };
+
+function plain(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+}
+
+/** The keys of a list worth packing (every item a plain object, no undefined and no ABSENT value), in first-seen order. */
+function packable(list: unknown[]): string[] | null {
+  if (list.length < PACK_MIN_ROWS || !list.every(plain)) return null;
+  const keys = new Set<string>();
+  for (const item of list as Record<string, unknown>[]) {
+    for (const [key, value] of Object.entries(item)) {
+      if (value === undefined || value === ABSENT || key === PACKED_ROWS) return null;
+      keys.add(key);
+    }
+  }
+  return [...keys];
+}
+
+export function packSeed(seed: SectionSeed): SectionSeed {
+  const done = new Map<unknown, unknown>();
+  const pack = (value: unknown): unknown => {
+    if (done.has(value)) return done.get(value);
+    let packed: unknown = value;
+    if (Array.isArray(value)) {
+      const keys = packable(value);
+      const items = value.map(pack);
+      if (keys) {
+        const rows = items as Record<string, unknown>[];
+        const shared = keys.filter((key) => rows.every((row) => Object.hasOwn(row, key)
+          && JSON.stringify(row[key]) === JSON.stringify(rows[0][key])));
+        const varying = keys.filter((key) => !shared.includes(key));
+        packed = { [PACKED_ROWS]: keys, same: Object.fromEntries(shared.map((key) => [key, rows[0][key]])),
+          rows: rows.map((row) => varying.map((key) => (Object.hasOwn(row, key) ? row[key] : ABSENT))) } satisfies Packed;
+      } else {
+        packed = items;
+      }
+    } else if (plain(value)) {
+      packed = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, pack(item)]));
+    }
+    if (typeof value === "object" && value !== null) done.set(value, packed);
+    return packed;
+  };
+  return pack(seed) as SectionSeed;
+}
+
+export function unpackSeed(seed: SectionSeed): SectionSeed {
+  const done = new Map<unknown, unknown>();
+  const unpack = (value: unknown): unknown => {
+    if (done.has(value)) return done.get(value);
+    let plainValue: unknown = value;
+    if (plain(value) && Array.isArray(value[PACKED_ROWS])) {
+      const { [PACKED_ROWS]: keys, same, rows } = value as Packed;
+      const varying = keys.filter((key) => !Object.hasOwn(same, key));
+      plainValue = rows.map((row) => {
+        const item = Object.fromEntries(varying.map((key, index) => [key, row[index]]));
+        return Object.fromEntries(keys.flatMap((key) => (Object.hasOwn(same, key) ? [[key, unpack(same[key])]]
+          : item[key] === ABSENT ? [] : [[key, unpack(item[key])]])));
+      });
+    } else if (Array.isArray(value)) {
+      plainValue = value.map(unpack);
+    } else if (plain(value)) {
+      plainValue = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, unpack(item)]));
+    }
+    if (typeof value === "object" && value !== null) done.set(value, plainValue);
+    return plainValue;
+  };
+  return unpack(seed) as SectionSeed;
+}

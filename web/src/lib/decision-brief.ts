@@ -10,7 +10,7 @@ import type {
   SaleRecord,
 } from "./contracts";
 import { chosenFactors, defaultWeight, factorRowLabel, formatBudget, isOrderedSearch, orderedNeeds, type AreaComparison } from "./area-comparison";
-import { budgetFromMaximum, searchItems, type SearchItem } from "./match-search";
+import { budgetFromMaximum, hasBudget, searchItems, type SearchItem } from "./match-search";
 import { itemChip, sinkParts, whyParts } from "./match-words";
 import { DEFAULT_PROFILE } from "./fixtures";
 import { describeUnmetLimits } from "./matching";
@@ -270,7 +270,7 @@ function briefItems(profile: PreferenceProfile, redactPlaces: boolean): SearchIt
 
 function priceVerdict(profile: PreferenceProfile, cell: AreaComparison["rows"][number]["cells"][number] | null, redaction: BriefRedaction): string {
   if (!cell || cell.state !== "observed" || cell.rawValue === null) return `Price: ${UNKNOWN_CLAUSE}`;
-  if (redaction.includeBudget === false) return `~${formatBudget(profile, cell.rawValue)}`;
+  if (redaction.includeBudget === false || budgetUnset(profile)) return `~${formatBudget(profile, cell.rawValue)}`;
   const whose = redaction.shared ? "the" : "your";
   const limit = profile.maximumBudget;
   const gap = Math.abs(cell.rawValue - limit);
@@ -374,8 +374,10 @@ function needsSection(profile: PreferenceProfile, redaction: BriefRedaction): Br
     id: "needs",
     heading: "Stated needs",
     lines: [
-      { text: redaction.includeBudget === false ? "Budget not shared." : budgetNeed(profile), kind: "fact" },
-      { text: `${profile.bedrooms} bedrooms needed.`, kind: "fact" },
+      redaction.includeBudget === false ? { text: "Budget not shared.", kind: "fact" }
+        : budgetUnset(profile) ? { text: "Budget not set.", kind: "unknown" }
+          : { text: budgetNeed(profile), kind: "fact" },
+      bedroomsSet(profile) ? { text: `${profile.bedrooms} bedrooms needed.`, kind: "fact" } : { text: "Bedrooms not set.", kind: "unknown" },
       ...weightedNeeds(profile, redaction),
       ...placeNeeds(profile, redaction),
       ...destinationNeeds(profile, redaction),
@@ -389,6 +391,20 @@ function budgetNeed(profile: PreferenceProfile): string {
   const unit = profile.market === "rent" ? " a month" : "";
   if (targetAssumed(profile)) return `${verb}, up to ${formatPounds(profile.maximumBudget)}${unit} (your maximum).`;
   return `${verb}, between ${formatPounds(profile.targetBudget)} and ${formatPounds(profile.maximumBudget)}${unit} (your range).`;
+}
+
+/**
+ * True while the household has not chosen a budget: a v4 search without one, or the untouched default pair
+ * (DEFAULT_PROFILE's £500k / £650k, which no typed maximum derives). The brief then names no limit as theirs.
+ */
+export function budgetUnset(profile: PreferenceProfile): boolean {
+  return (isOrderedSearch(profile) && !hasBudget(profile))
+    || (profile.targetBudget === DEFAULT_PROFILE.targetBudget && profile.maximumBudget === DEFAULT_PROFILE.maximumBudget);
+}
+
+/** Bedrooms are chosen with the budget (My match › Budget): the default count alone is not the household's. */
+function bedroomsSet(profile: PreferenceProfile): boolean {
+  return !budgetUnset(profile) || profile.bedrooms !== DEFAULT_PROFILE.bedrooms;
 }
 
 /** The comfortable budget is derived from the maximum (or still the default), not typed by the household. */
@@ -474,7 +490,7 @@ function schoolsTouched(profile: PreferenceProfile): boolean {
 
 function assumedSection(profile: PreferenceProfile, budget = true, shared = false): BriefSection {
   const lines: BriefLine[] = [];
-  if (budget && targetAssumed(profile)) {
+  if (budget && !budgetUnset(profile) && targetAssumed(profile)) {
     const share = Math.round((profile.targetBudget / Math.max(1, profile.maximumBudget)) * 100);
     lines.push({
       text: `A comfortable budget of ${formatPounds(profile.targetBudget)}${profile.market === "rent" ? " a month" : ""} (${share}% of your maximum), used to grade prices.`,

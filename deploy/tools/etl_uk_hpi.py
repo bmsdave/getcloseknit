@@ -6,8 +6,9 @@ index for all homes and for detached, semi-detached, terraced and flats. Every L
 region (E12, the comparison) are kept; the 5y/10y layers rank each LAD within its region.
 
   download  fetch the latest full file (tries this month and up to five before) -> $AE_WORK
-  load      replace `borough_hpi` as source release `src-hmlr-uk-hpi-YYYY-MM` (latest month), rebuild
-            the `hpi-change-5y` / `hpi-change-10y` layers (rebuild_hpi_layers) and stage a product release
+  load      replace `borough_hpi` (with HMLR's 12-month change, migration 153) as source release
+            `src-hmlr-uk-hpi-YYYY-MM` (latest month), rebuild the `hpi-change-5y` / `hpi-change-10y` layers
+            (rebuild_hpi_layers, on the unrounded index) and stage a product release
 
   AE_WORK=~/data/aework/hpi python3 etl_uk_hpi.py download
   AE_WORK=~/data/aework/hpi python3 etl_uk_hpi.py load <database-url> [hpi]
@@ -33,14 +34,16 @@ ETL_VERSION = "close-knit-uk-hpi-1"
 BASE = "https://publicdata.landregistry.gov.uk/market-trend-data/house-price-index-data/"
 PAGE = "https://www.gov.uk/government/statistical-data-sets/uk-house-price-index-data-downloads"
 LONDON = "E12000007"
-# borough_hpi.property_type -> the file's (price, index) columns
+# borough_hpi.property_type -> the file's (price, index, published 12-month change) columns
 TYPES = {
-    "all": ("AveragePrice", "Index"),
-    "detached": ("DetachedPrice", "DetachedIndex"),
-    "semi": ("SemiDetachedPrice", "SemiDetachedIndex"),
-    "terraced": ("TerracedPrice", "TerracedIndex"),
-    "flat": ("FlatPrice", "FlatIndex"),
+    "all": ("AveragePrice", "Index", "12m%Change"),
+    "detached": ("DetachedPrice", "DetachedIndex", "Detached12m%Change"),
+    "semi": ("SemiDetachedPrice", "SemiDetachedIndex", "SemiDetached12m%Change"),
+    "terraced": ("TerracedPrice", "TerracedIndex", "Terraced12m%Change"),
+    "flat": ("FlatPrice", "FlatIndex", "Flat12m%Change"),
 }
+# parse_csv's row, in borough_hpi's columns (change_12m: migration 153)
+COLUMNS = ("borough", "month", "property_type", "average_price", "index", "change_12m")
 ATTRIBUTION = ("Contains HM Land Registry data © Crown copyright and database right 2026. This data is licensed "
                "under the Open Government Licence v3.0. UK House Price Index.")
 CAVEATS = [
@@ -59,8 +62,8 @@ def number(text: str | None) -> float | None:
 
 
 def parse_csv(path: str, cov: coverage.Coverage | None = None) -> list[tuple]:
-    """(borough, month, property_type, average_price, index) for the covered LADs and their regions,
-    every type the row publishes; months are the file's DD/MM/YYYY dates."""
+    """COLUMNS for the covered LADs and their regions, every type the row publishes; months are the file's
+    DD/MM/YYYY dates, change_12m is None where the file has none (the first year)."""
     cov = cov or coverage.from_env()
     rows = []
     with open(path, newline="", encoding="utf-8-sig") as handle:
@@ -69,10 +72,10 @@ def parse_csv(path: str, cov: coverage.Coverage | None = None) -> list[tuple]:
             if not (cov.contains_lad(code) or cov.contains_region(code)):
                 continue
             month = datetime.strptime(record["Date"].strip(), "%d/%m/%Y").date()
-            for kind, (price_col, index_col) in TYPES.items():
+            for kind, (price_col, index_col, change_col) in TYPES.items():
                 price, index = number(record.get(price_col)), number(record.get(index_col))
                 if price is not None and index is not None:
-                    rows.append((code, month, kind, round(price), index))
+                    rows.append((code, month, kind, round(price), index, number(record.get(change_col))))
     if not rows:
         raise ValueError(f"no rows in coverage ({cov.name}) in {path}")
     return rows
@@ -80,13 +83,6 @@ def parse_csv(path: str, cov: coverage.Coverage | None = None) -> list[tuple]:
 
 def latest_month(rows: list[tuple]) -> date:
     return max(row[1] for row in rows)
-
-
-def change_pct(series: dict[date, float], latest: date, years: int) -> float | None:
-    """Percent change of the index from the same month `years` earlier, to one decimal."""
-    then = series.get(latest.replace(year=latest.year - years))
-    now = series.get(latest)
-    return None if not then or now is None else round(100 * (now / then - 1), 1)
 
 
 def sha256(path: str) -> str:
@@ -151,8 +147,7 @@ def load(url: str) -> None:
         if stored != digest:
             raise SystemExit(f"{source_id} is already loaded from a different file (sha256 {stored[:12]}…)")
         cur.execute("DELETE FROM borough_hpi")
-        with cur.copy("COPY borough_hpi (borough, month, property_type, average_price, index, source_release_id) "
-                      "FROM STDIN") as copy:
+        with cur.copy(f"COPY borough_hpi ({', '.join(COLUMNS)}, source_release_id) FROM STDIN") as copy:
             for row in rows:
                 copy.write_row(row + (source_id,))
         values = cur.execute("SELECT rebuild_hpi_layers(%s)", (source_id,)).fetchone()[0]

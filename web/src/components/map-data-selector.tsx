@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 
 import { rankingForLayer } from "@/lib/area-pages";
 import type { MapDefinition, MapLayerId, MetricId } from "@/lib/contracts";
-import { customLayerId, type CustomCriterion } from "@/lib/custom-criteria";
+import { customLayerId, isCustomLayerId, type CustomCriterion } from "@/lib/custom-criteria";
 import { isMsoaFigure } from "@/lib/census-layers";
 import { CUSTOM_PRESETS } from "@/lib/custom-presets";
 import type { LegendScaleMode } from "@/lib/legend-scale";
@@ -177,7 +177,7 @@ export function MapDataSelector(props: MapDataSelectorProps) {
       <label className="topic-search">
         <span className="sr-only">Search layers</span>
         <KnitIcon name="search" colour="var(--icon-yarn, var(--ink))" className="topic-search__icon" style={{ width: 16, height: 16 }} />
-        <input type="search" data-testid="topic-search" placeholder="Search layers" autoComplete="off"
+        <input type="search" data-control="layers.search" data-testid="topic-search" placeholder="Search layers" autoComplete="off"
           value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={onSearchKey} />
       </label>
       {searching ? (
@@ -189,7 +189,7 @@ export function MapDataSelector(props: MapDataSelectorProps) {
       ) : (
         <ul className="topic-menu" aria-label="Layers">
           <li>
-            <button type="button" className="topic-none" data-topic-nav data-testid="layer-none" aria-pressed={plain} onClick={props.onPlain}>
+            <button type="button" className="topic-none" data-topic-nav data-control="layers.none" data-testid="layer-none" aria-pressed={plain} onClick={props.onPlain}>
               <span className="topic-item__name">None</span>
               {plain && <KnitIcon name="check" colour="currentColor" className="layer-option-check" style={{ width: 16, height: 16 }} />}
             </button>
@@ -201,7 +201,7 @@ export function MapDataSelector(props: MapDataSelectorProps) {
             return (
               <li key={group.id} className="topic-group" data-open={expanded || undefined}>
                 {/* data-fold: an open group is not a disclosure Escape closes first; Escape closes the menu. */}
-                <button type="button" className="topic-group__head" data-topic-nav data-fold data-testid={`topic-group-${group.id}`}
+                <button type="button" className="topic-group__head" data-control="layers.group" data-control-value={group.id} data-topic-nav data-fold data-testid={`topic-group-${group.id}`}
                   aria-expanded={expanded} aria-controls={`${id}-${group.id}`} data-current={group.id === currentGroup || undefined}
                   onClick={() => setOpen(expanded ? null : group.id)}>
                   <span className="topic-group__label">{group.label}</span>
@@ -252,7 +252,7 @@ function TopicRow(props: MapDataSelectorProps & {
   // A layer with London's data alone on the England map (lib/map-coverage.ts): blank outside London, and said so.
   const londonOnly = useServesEngland() && !!item.layer && !!props.londonOnly?.has(item.layer);
   const name = (
-    <button type="button" className="topic-item" data-topic-nav data-testid={item.layer ? `layer-${item.layer}` : `topic-${item.id}`}
+    <button type="button" className="topic-item" data-topic-nav data-control={item.layer ? "layers.layer" : "layers.group"} data-control-value={item.layer ? (isCustomLayerId(item.layer) ? "custom" : item.layer) : item.id} data-testid={item.layer ? `layer-${item.layer}` : `topic-${item.id}`}
       data-views={item.views ? "" : undefined} aria-current={current || undefined} aria-disabled={!available || undefined}
       aria-expanded={item.layer ? undefined : props.building} data-fold={item.layer ? undefined : ""} onClick={props.onChoose}>
       {current && !views && !more && <KnitIcon name="check" colour="currentColor" className="layer-option-check" style={{ width: 16, height: 16 }} />}
@@ -264,7 +264,7 @@ function TopicRow(props: MapDataSelectorProps & {
     </button>
   );
   const top = ranking && (
-    <Link href={ranking} className="topic-top" data-testid="layer-top-10" aria-label={`Top 10: ${item.label}`}>Top 10 →</Link>
+    <Link href={ranking} className="topic-top" data-control="layers.top-10" data-testid="layer-top-10" aria-label={`Top 10: ${item.label}`}>Top 10 →</Link>
   );
   if (!views && !more && !builder) {
     return (
@@ -309,13 +309,13 @@ function TopicViews({ item, views, active, onView, londonOnly }: {
   return (
     <div className="topic-subviews topic-views" role="group" aria-label={`${item.label}: show`}>
       {listed.map((entry) => (
-        <button key={entry.id} type="button" aria-pressed={active?.id === entry.id} data-testid={`view-${item.id}-${entry.id}`}
+        <button key={entry.id} type="button" aria-pressed={active?.id === entry.id} data-control="layers.view" data-control-value={entry.id} data-testid={`view-${item.id}-${entry.id}`}
           title={hint(entry)} aria-label={hint(entry)} onClick={() => onView(entry)}>
           {entry.label}
         </button>
       ))}
       {folded && (
-        <button type="button" aria-pressed={false} data-testid={`views-more-${item.id}`} aria-label={`${views.length - listed.length} more`}
+        <button type="button" aria-pressed={false} data-control="layers.more-views" data-testid={`views-more-${item.id}`} aria-label={`${views.length - listed.length} more`}
           onClick={() => setUnfolded(true)}>
           +{views.length - listed.length}
         </button>
@@ -339,7 +339,7 @@ function TopicMore({ item, view, onView, layer, metric, controls, crimeCategorie
       {view?.subviews && (
         <div className="topic-subviews" role="group" aria-label={`${item.label}, ${view.label}: show`} data-testid="topic-subviews">
           {view.subviews.map((entry) => (
-            <button key={entry.id} type="button" aria-pressed={subview?.id === entry.id} data-testid={`view-${item.id}-${entry.id}`} onClick={() => onView(entry)}>
+            <button key={entry.id} type="button" aria-pressed={subview?.id === entry.id} data-control="layers.view" data-control-value={entry.id} data-testid={`view-${item.id}-${entry.id}`} onClick={() => onView(entry)}>
               {entry.label}
             </button>
           ))}
@@ -368,14 +368,14 @@ function TopicPicker({ picks, active, onPick }: { picks: TopicPicks; active: Top
   return (
     <div className="topic-picks" data-testid="topic-picks">
       <label className="topic-picks__label" htmlFor={`${id}-search`}>{picks.label}</label>
-      <input id={`${id}-search`} type="search" className="knit-field" data-testid="topic-picks-search" placeholder={picks.search} autoComplete="off"
+      <input id={`${id}-search`} type="search" className="knit-field" data-control="layers.search" data-testid="topic-picks-search" placeholder={picks.search} autoComplete="off"
         value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={onKey} />
       {/* A language (per area) under Country of birth's MSOA note: no "whole MSOA" line for it. */}
       {picks.note && <p className="scale-note" data-testid="topic-picks-note">{picks.note}{active?.layer && isMsoaFigure(active.layer) ? `: ${active.label} is shown for each whole MSOA.` : "."}</p>}
       {options.length > 0 ? (
         <div className="topic-subviews topic-picks__list" role="group" aria-label={picks.label}>
           {options.map((option) => (
-            <button key={option.id} type="button" aria-pressed={active?.id === option.id} data-testid={`pick-${option.id}`} onClick={() => onPick(option)}>
+            <button key={option.id} type="button" aria-pressed={active?.id === option.id} data-control="layers.pick" data-control-value={option.id} data-testid={`pick-${option.id}`} onClick={() => onPick(option)}>
               {option.label}
             </button>
           ))}
@@ -393,7 +393,7 @@ function ChangeWindowPills({ value, onChange }: { value: ChangeWindow; onChange:
       <span>over</span>
       <span className="topic-subviews">
         {windows.map((years) => (
-          <button key={years} type="button" aria-pressed={value === years} data-testid={`change-window-${years}`}
+          <button key={years} type="button" aria-pressed={value === years} data-control="layers.change-window" data-control-value={years} data-testid={`change-window-${years}`}
             aria-label={`${years} ${years === 1 ? "year" : "years"}`} onClick={() => onChange(years)}>{years}</button>
         ))}
       </span>
@@ -416,8 +416,8 @@ function CrimeFilter({ categories, controls }: { categories: string[]; controls:
         ))}
       </div>
       <div className="crime-filter-actions">
-        <button type="button" className="chip-button" data-testid="crime-all" disabled={excluded.length === 0} onClick={controls.onResetCrime}>Show all</button>
-        <button type="button" className="chip-button" data-testid="crime-none" disabled={categories.every((category) => excluded.includes(category))}
+        <button type="button" className="chip-button" data-control="layers.crime-all" data-testid="crime-all" disabled={excluded.length === 0} onClick={controls.onResetCrime}>Show all</button>
+        <button type="button" className="chip-button" data-control="layers.crime-none" data-testid="crime-none" disabled={categories.every((category) => excluded.includes(category))}
           onClick={() => controls.onClearCrime(categories)}>Clear all</button>
       </div>
     </fieldset>
@@ -429,7 +429,7 @@ function OverlayAbout({ id, label, open, onToggle }: {
   id: OverlayId; label: string; open: boolean; onToggle: (id: OverlayId | null) => void;
 }) {
   return (
-    <button type="button" className="topic-overlay__about" data-testid={`${id}-about-toggle`} aria-expanded={open}
+    <button type="button" className="topic-overlay__about" data-control="show.about" data-control-value={id} data-testid={`${id}-about-toggle`} aria-expanded={open}
       aria-controls={open ? `overlay-about-${id}` : undefined} aria-label={`About ${label}`} onClick={() => onToggle(open ? null : id)}>
       <KnitIcon name="info" colour="var(--icon-yarn, currentColor)" className="knit-glyph" style={{ width: 16, height: 16 }} />
     </button>
@@ -457,12 +457,12 @@ function useServesEngland(): boolean {
 
 const OVERLAY_TEST_IDS: Record<OverlayId, string> = {
   places: "places-toggle", schools: "schools-toggle", sales: "sales-toggle", stations: "stations-toggle",
-  mine: "my-places-toggle", "cycle-lanes": "cycle-lanes-toggle", collisions: "collisions-toggle", trees: "street-trees-toggle",
+  mine: "my-places-toggle", "cycle-lanes": "cycle-lanes-toggle", collisions: "collisions-toggle", trees: "street-trees-toggle", reach: "reach-toggle",
 };
 
 /**
  * Show (map-layers.tsx): what is drawn over whatever colours the map, as tick-boxes keyed by their yarn
- * (Local places, Schools, Recent sales, Stations, My places, Cycle lanes, Road collisions, Street trees), each with its own controls once
+ * (Local places, Schools, Recent sales, Stations, My places, Cycle lanes, Road collisions, Street trees, Reach), each with its own controls once
  * on; then drawing an area for My match (`extra`).
  */
 export function MapOverlays({ overlays, extra }: { overlays: Partial<Record<OverlayId, Overlay>>; extra?: ReactNode }) {
@@ -479,7 +479,7 @@ export function MapOverlays({ overlays, extra }: { overlays: Partial<Record<Over
           <div key={info.id} className="topic-overlay-row">
             <div className="topic-overlay-line">
               <label className="topic-overlay" data-available={available}>
-                <input type="checkbox" data-testid={OVERLAY_TEST_IDS[info.id]} checked={available && overlay.on} disabled={!available}
+                <input type="checkbox" data-control="show.overlay" data-control-value={info.id} data-testid={OVERLAY_TEST_IDS[info.id]} checked={available && overlay.on} disabled={!available}
                   onChange={(event) => overlay.onChange(event.target.checked)} />
                 <span className="topic-item__text">
                   <span className="topic-item__name">{info.label}</span>

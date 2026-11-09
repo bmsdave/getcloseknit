@@ -28,6 +28,7 @@ web/src/lib/match-model.ts; api/tests/match_contract_fixtures.json pins both.
 """
 from __future__ import annotations
 
+import bisect
 import math
 from collections import defaultdict
 from typing import Any, Iterable, Mapping
@@ -45,6 +46,8 @@ DEFAULT_EDGE = 50
 DEFAULT_SOFT = 25
 SOFT_MINUTES_FACTOR = 1.5
 MAX_SOFT_MINUTES = 240
+# No trip to a place over two hours counts as reachable (the routing matrix's cap, MATRIX_CAP_MINUTES).
+PLACE_CEILING_MINUTES = 120
 DEFAULT_SOFT_METRES = 1000
 SOFT_METRES = (100, 5000)
 # Distances beyond this many soft edges are reported at the cap (the fit is 0 well before it).
@@ -65,7 +68,7 @@ SORTS = ("score", "best-value")
 FIELDS = {
     "budget": {"kind", "must"},
     "range": {"kind", "layer", "scale", "min", "max", "softMin", "softMax", "must"},
-    "place": {"kind", "id", "label", "target", "mode", "when", "targetMinutes", "softMinutes", "must"},
+    "place": {"kind", "id", "label", "target", "mode", "when", "timeBand", "targetMinutes", "softMinutes", "must"},
     "where": {"kind", "zones", "softMetres", "must"},
     "custom": {"kind", "criterion", "direction", "must"},
 }
@@ -507,6 +510,32 @@ def _percentile_maps(criteria: list[dict], grouped: Mapping[str, list[Mapping[st
     return maps
 
 
+def _precise_score(components: list[Mapping[str, Any]], criteria: list[dict], missing: float) -> float:
+    """The weighted geometric mean of the ranked fits (a zero fit zeroes it), missing weight at MISSING_FIT."""
+    specs_by_id = {spec["id"]: spec for spec in criteria}
+    log_sum = 0.0
+    for component in components:
+        spec = specs_by_id.get(component["factorId"])
+        if spec is None or spec["must"]:
+            continue
+        if component["fit"] <= 0:
+            return 0.0
+        log_sum += spec["weight"] * math.log(component["fit"])
+    return 100 * math.exp(log_sum + (missing * math.log(MISSING_FIT) if missing else 0.0))
+
+
+def rescore(result: dict, criteria: list[dict]) -> None:
+    """An area's score, reasons and weakest again after a component's fit changed (find_areas' live check puts
+    TfL's minutes in), by the formula _score_area used."""
+    precise = _precise_score(result["components"], criteria, result.get("missingWeight", 0.0))
+    result["rankScore"] = round(precise, 6)
+    if result["score"] is not None:
+        result["score"] = round_half_up(precise)
+    if not result["excluded"]:
+        result["reasons"] = _reasons(result["components"])
+    result["weakest"] = _weakest(result["components"], result.get("unmetLimits", []))
+
+
 def _score_area(profile: Mapping[str, Any], criteria: list[dict], rows: list[Mapping[str, Any]], relaxed: set,
                 zone_set: frozenset | None, zone_distance: Mapping[str, float] | None,
                 percentiles: Mapping[str, dict]) -> dict:
@@ -515,7 +544,7 @@ def _score_area(profile: Mapping[str, Any], criteria: list[dict], rows: list[Map
         by_factor[row["factor_id"]].append(row)
     first = rows[0]
     area_id = first["geography_id"]
-    components, failures, missing, log_sum, zero = [], [], 0.0, 0.0, False
+    components, failures, missing = [], [], 0.0
     for spec in criteria:
         component = _component(spec, profile, by_factor, area_id, zone_set, zone_distance, percentiles)
         if component is None:
@@ -527,18 +556,13 @@ def _score_area(profile: Mapping[str, Any], criteria: list[dict], rows: list[Map
             continue
         components.append(component)
         if spec["must"]:
-            if component["fit"] <= 0 and spec["id"] not in relaxed:
-                if component.get("nationalRailNotModelled"):
-                    missing += spec["weight"]  # unknown, not excluded: the railway is not modelled
-                else:
-                    failures.append(f"{spec['id']}:outside")
-        elif component["fit"] <= 0:
-            zero = True
-        else:
-            log_sum += spec["weight"] * math.log(component["fit"])
+            # A must always filters (B1): a National Rail-only area is judged on its rail estimate (personal_places),
+            # kept with verified false when it fits, out when it does not.
+            if component["fit"] <= 0 and spec["id"] not in relaxed and not component.get("withinRangeLow"):
+                failures.append(f"{spec['id']}:outside")
     if area_id in ((profile.get("marks") or {}).get("excluded") or ()) and "mark" not in relaxed:
         failures.append("mark:excluded")
-    precise = 0.0 if zero else 100 * math.exp(log_sum + (missing * math.log(MISSING_FIT) if missing else 0.0))
+    precise = _precise_score(components, criteria, missing)
     ranked = [spec for spec in criteria if not spec["must"]]
     result = {
         "geographyId": area_id, "name": first.get("name"),
@@ -580,8 +604,9 @@ def _component(spec: Mapping[str, Any], profile: Mapping[str, Any], by_factor: M
                 "sourceVersion": row["source_release_id"]}
         if row.get("detail"):
             base["detail"] = row["detail"]
-        if row.get("nationalRailNotModelled"):
-            base["nationalRailNotModelled"] = True
+        for flag in ("nationalRailNotModelled", "nationalRailEstimate", "basis", "carrier", "capped", "lowerBound"):
+            if row.get(flag):
+                base[flag] = row[flag]
         value = row["raw_value"]
     percentile = None
     if spec["axis"] == "percentile":
@@ -590,15 +615,41 @@ def _component(spec: Mapping[str, Any], profile: Mapping[str, Any], by_factor: M
             return None
         value = percentile
     fit = range_fit(value, spec["min"], spec["max"], spec["softMin"], spec["softMax"])
+    if kind == "place":
+        if base.get("capped") or value > PLACE_CEILING_MINUTES:
+            fit = 0.0  # a trip over the ceiling is out of reach, whatever the target
+        elif base.get("lowerBound") and fit > 0:
+            return None  # not routed: the fastest it could be does not rule the area out, so unknown
     component = _finish(spec, base, fit)
+    low = routed_range_low(spec, row) if kind == "place" else None
+    if low is not None:
+        component["rangeLow"] = low  # the web re-scores a moved limit with it (web match-model.ts componentFor)
+        if fit <= 0 and spec["must"] and not base.get("capped") and spec.get("max") is not None and low <= spec["max"]:
+            component["withinRangeLow"] = True
     if percentile is not None:
         component["percentile"] = round(percentile, 1)
     if kind == "place" and spec["item"].get("targetMinutes") is not None:
         component["targetMinutes"] = spec["item"]["targetMinutes"]
+    if kind == "place":
+        # Routed minutes are verified; a straight-line or rail estimate is not (a must kept on one says so).
+        component["verified"] = base["quality"] != "fallback"
     if kind == "range":
         component["layer"] = spec["layer"]
         component["scale"] = spec["axis"]
     return component
+
+
+def routed_range_low(spec: Mapping[str, Any], row: Mapping[str, Any]) -> float | None:
+    """The quick end of a transit place's hub-routed range (the row's fact, as get_commute gives it:
+    commute.routed_range), else None. A Must whose median misses the limit but whose quick end meets it keeps the
+    area, unverified (withinRangeLow, decision.place_status), with the median still shown (East Village to Clifton St:
+    48 modelled, 38-59, TfL 40, must 45). The area matrix's range is the hour's spread, not the model's
+    error: its musts stay as they are."""
+    fact = row.get("fact") or {}
+    low = (fact.get("range") or [None])[0]
+    if spec["item"].get("mode") != "transit" or fact.get("quality") != "modelled" or fact.get("basis") != "routed":
+        return None
+    return low
 
 
 def _finish(spec: Mapping[str, Any], base: Mapping[str, Any], fit: float) -> dict:
@@ -611,8 +662,9 @@ def _finish(spec: Mapping[str, Any], base: Mapping[str, Any], fit: float) -> dic
     }
     if base.get("detail"):
         component["detail"] = base["detail"]
-    if base.get("nationalRailNotModelled"):
-        component["nationalRailNotModelled"] = True
+    for flag in ("nationalRailNotModelled", "nationalRailEstimate", "basis", "carrier"):
+        if base.get(flag):
+            component[flag] = base[flag]
     return component
 
 
@@ -663,6 +715,16 @@ def _weakest(components: list[dict], failures: list[str]) -> list[str]:
     return out[:WEAKEST]
 
 
+def _oriented(spec: Mapping[str, Any], component: Mapping[str, Any]) -> float:
+    """A component's value, lower = better for the criterion."""
+    value = component.get("percentile", component["rawValue"])
+    if spec["better"] == "higher":
+        return -value
+    if spec["better"] == "middle":
+        return abs(value - (spec["min"] + spec["max"]) / 2)
+    return value
+
+
 def _tie_key(result: Mapping[str, Any], criteria: list[dict]) -> tuple:
     """Ranked criteria in order, then the Musts: the better fit, then the better value."""
     by_id = {c["factorId"]: c for c in result["components"]}
@@ -672,15 +734,31 @@ def _tie_key(result: Mapping[str, Any], criteria: list[dict]) -> tuple:
         if component is None:
             key += [-MISSING_FIT, math.inf]
             continue
-        value = component.get("percentile", component["rawValue"])
-        if spec["better"] == "higher":
-            oriented = -value
-        elif spec["better"] == "middle":
-            oriented = abs(value - (spec["min"] + spec["max"]) / 2)
-        else:
-            oriented = value
-        key += [-component["fit"], oriented]
+        key += [-component["fit"], _oriented(spec, component)]
     return tuple(key)
+
+
+def _standing(results: list[dict], criteria: list[dict]) -> dict[int, float]:
+    """Breaks score ties by every ranked criterion at its weight, not the first alone: per criterion, the share
+    of scored areas this one beats on value, times the weight. Areas inside every band (score 100) then rank by
+    how far inside, so a much safer area beats one a little cheaper. Missing data beats nobody."""
+    scored = [r for r in results if not r["excluded"] and r["score"] is not None]
+    out = {id(r): 0.0 for r in scored}
+    for spec in criteria:
+        if spec["must"] or not spec.get("weight"):
+            continue
+        values = {}
+        for r in scored:
+            component = next((c for c in r["components"] if c["factorId"] == spec["id"]), None)
+            if component is not None and component.get("rawValue") is not None:
+                values[id(r)] = _oriented(spec, component)
+        ordered = sorted(values.values())
+        if len(ordered) < 2:
+            continue
+        for key, value in values.items():
+            worse = len(ordered) - bisect.bisect_right(ordered, value)
+            out[key] += spec["weight"] * worse / (len(ordered) - 1)
+    return out
 
 
 def is_scored(result: Mapping[str, Any]) -> bool:
@@ -689,14 +767,18 @@ def is_scored(result: Mapping[str, Any]) -> bool:
 
 
 def rank_results(results: list[dict], criteria: list[dict] | None = None) -> None:
-    """Scored areas first, by precise score, then the tie key, then id; areas with no evidence next; out areas last."""
+    """Scored areas first, by precise score, then the weighted standing, then the tie key, then id; areas with no
+    evidence next; out areas last."""
+    standing = _standing(results, criteria) if criteria is not None else {}
+
     def key(result: Mapping[str, Any]) -> tuple:
         if result["excluded"]:
-            return (2, 0.0, (), len(result["unmetLimits"]), result["geographyId"])
+            return (2, 0.0, 0.0, (), len(result["unmetLimits"]), result["geographyId"])
         if result["score"] is None:
-            return (1, 0.0, (), 0, result["geographyId"])
+            return (1, 0.0, 0.0, (), 0, result["geographyId"])
         tie = _tie_key(result, criteria) if criteria is not None else ()
-        return (0, -round(result["rankScore"], 6), tie, 0, result["geographyId"])
+        return (0, -round(result["rankScore"], 6), -round(standing.get(id(result), 0.0), 9), tie, 0,
+                result["geographyId"])
     results.sort(key=key)
     count = sum(1 for result in results if is_scored(result))
     for index, result in enumerate(results, start=1):

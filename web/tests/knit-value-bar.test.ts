@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { SatinValueBar } from "../src/components/knit/satin";
 
-const widthOfFill = (html: string) => Number(html.match(/<g class="satin">.*?<rect [^>]*width="([\d.]+)"/)?.[1] ?? 0);
+const widthOfFill = (html: string) => Number(html.match(/<rect class="satin" [^>]*width="([\d.]+)"/)?.[1] ?? 0);
 
 test("a value bar stitches value / max of its track and keeps the figure as text", () => {
   const html = renderToStaticMarkup(createElement(SatinValueBar, { value: 50, max: 100, colour: "#2f5bd3", label: "£9,600 per m²", width: 100 }));

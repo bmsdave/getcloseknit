@@ -11,7 +11,7 @@ packs are keyed by release and payload format, so a deploy without a new release
     python -m area_api.release_build --tiers 2,3 --jobs 2    # every other LAD, then the regions in between
 
 Tiers: 0 the derived objects: periods, map chunks, area tree, school pools, borough and MSOA standouts, the
-sections' region lists, ready-made criteria and ranking lenses; 1 every layer's start pieces (England's LADs and regions
+sections' region lists, ready-made criteria and ranking lenses, My match's area points and nearest places; 1 every layer's start pieces (England's LADs and regions
 zoomed out, London whole; web/src/lib/map-coverage.ts viewPieces) and the ready-made criteria's packs; 2 every
 other LAD; 3 each region at the layer's own areas. A failed task fails the build (exit 1) after the others ran; it
 never fails silently. The end prunes rows no API reads any more and prints the table's size.
@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import threading
 import time
@@ -48,7 +49,7 @@ def _with_release(reader: EvidenceReader, build: Callable[[Any, str], Any]) -> C
 
 def derived(reader: EvidenceReader) -> list[Task]:
     """Tier 0: what pages read besides the map's packs."""
-    from . import area_pages, borough_standouts, layers, regions, safety, school_card, standouts
+    from . import area_pages, borough_standouts, layers, personal_places, regions, safety, school_card, standouts
 
     tasks: list[Task] = []
     metrics = [metric["id"] for metric in reader.list_metrics()["metrics"]]
@@ -61,6 +62,19 @@ def derived(reader: EvidenceReader) -> list[Task]:
     tasks.append((0, "map chunks", _with_release(reader, reader._chunk_index)))
     tasks.append((0, "area tree", lambda: area_pages.build(reader)))
     tasks.append((0, "school pools", _with_release(reader, school_card.build_pools)))
+    tasks.append((0, "school points", _with_release(reader, personal_places.school_points)))
+    # My match's nearest places (B2, A4): a fresh worker read them cold (16-45 s across England) on the first
+    # find_areas with a park, pool or top-N school.
+    tasks.append((0, "place area points", _with_release(reader, personal_places.area_points)))
+    for category in personal_places.PRECOMPUTED_CATEGORIES:
+        tasks.append((0, f"nearest {category}", _with_release(
+            reader, lambda connection, release_id, category=category: personal_places._nearest(
+                connection, release_id, {"kind": "category", "category": category}))))
+    for phase in personal_places.SCHOOL_MEASURES:
+        for top in personal_places.PRECOMPUTED_TOPS:
+            tasks.append((0, f"nearest top-{top} {phase} school", _with_release(
+                reader, lambda connection, release_id, phase=phase, top=top: personal_places._nearest_school(
+                    connection, release_id, phase, top))))
     tasks.append((0, "borough and MSOA standouts", lambda: borough_standouts.build(reader)))
     tasks.append((0, "ready-made criteria", _with_release(reader, layers.build_presets)))
 
@@ -190,6 +204,17 @@ def record_run(connection: Any, release_id: str, tiers: set[int], tasks: int, co
     return int(row["artifacts"])
 
 
+BUILD_STATEMENT_TIMEOUT_MS = "300000"
+
+
+def use_build_timeout(environ=os.environ) -> None:
+    """A build is a one-off process, not a request: the request timeout (20 s) cut cold queries short, such as a new
+    release's school points while other tasks ran. The build's pool gets its own timeout
+    (CLOSE_KNIT_BUILD_STATEMENT_TIMEOUT_MS, default 5 minutes) before its first connection."""
+    environ["CLOSE_KNIT_DB_STATEMENT_TIMEOUT_MS"] = (environ.get("CLOSE_KNIT_BUILD_STATEMENT_TIMEOUT_MS")
+                                                     or BUILD_STATEMENT_TIMEOUT_MS)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tiers", default="0,1", help="comma-separated tiers (0: derived objects, 1: start views, "
@@ -201,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
                                           "every read of this build sees it as the active one")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    use_build_timeout()
     from . import repository
     from .repository import evidence_connection
 

@@ -8,7 +8,7 @@ export function GuideShare({ title }: { title: string }) {
   const { share, status } = useShareLink("anyone with it can read this article.");
   return (
     <>
-      <button type="button" className="guide-article-foot__quiet" data-testid="guide-share"
+      <button type="button" className="guide-article-foot__quiet" data-control="guide.share" data-testid="guide-share"
         onClick={() => void share(window.location.href.split("#")[0], `${title} · Close Knit guide`)}>
         <KnitIcon name="arrow-out" className="guide-article-foot__icon" />Share
       </button>

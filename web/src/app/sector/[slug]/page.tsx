@@ -6,17 +6,21 @@ import { cache } from "react";
 import { KnitIcon } from "@/components/knit/knit-icon";
 import { SatinBlock, SatinValueBar } from "@/components/knit/satin";
 import { DemoNotice } from "@/components/property-profile";
+import { SaveImage } from "@/components/save-image";
 import { SectorDistributionChart, SectorIndexChart } from "@/components/sector-charts";
 import { SiteHeader } from "@/components/site-header";
 import { retryLaterForCrawlers } from "@/components/unavailable-page";
-import type { NearbySector, SectorStreet, SectorValue } from "@/lib/contracts";
-import { serverSector } from "@/lib/deployment";
+import type { GeographyId, NearbySector, SectorStreet, SectorValue } from "@/lib/contracts";
+import { serverDefaults, serverSector } from "@/lib/deployment";
 import { formatMonth } from "@/lib/market";
 import { formatPerArea } from "@/lib/money-format";
 import {
-  formatPpmRange, formatRate, outlinePath, rangeBar, returnsRows, sectorFromParam, sectorHeadline, sectorPath, sectorTitle, sharedRange,
+  formatPpmRange, formatRate, outlinePath, rangeBar, returnsRows, sectorFromParam, sectorHeadline, sectorPath, sectorSearchTitle, sectorTitle, sharedRange,
+  type SectorHeadline,
 } from "@/lib/sector";
-import { pageMetadata, placeJsonLd, siteOrigin } from "@/lib/seo";
+import { areaPath } from "@/lib/area-pages";
+import { AGENTS_LINK, agentsLink } from "@/lib/entity-nav";
+import { breadcrumbJsonLd, geometryCentre, pageMetadata, placeJsonLd, releaseDate, siteOrigin } from "@/lib/seo";
 
 import "../../postcode/[code]/postcode.css";
 import "./sector.css";
@@ -43,13 +47,23 @@ function describe(value: SectorValue): string {
   return `${title}: ${figure}; price index since 2004, nearby sectors and streets.`;
 }
 
+/** The intro under the H1 (SEO board item 2): the sector's own median, sales and real change; null without a median. */
+function sectorIntro(headline: SectorHeadline, period: string | null): string | null {
+  if (headline.median === null) return null;
+  const sales = headline.sales !== null ? ` over ${headline.sales.toLocaleString("en-GB")} sales` : "";
+  const change = headline.realChange !== null && headline.realChange !== 0
+    ? `, ${headline.realChange > 0 ? "up" : "down"} ${formatRate(Math.abs(headline.realChange)).replace("+", "")} in a year after inflation`
+    : "";
+  return `Median ${formatPerArea(headline.median, " per m²")}${sales}${period ? ` in the 24 months to ${period}` : ""}${change}.`;
+}
+
 export async function generateMetadata({ params }: SectorPageProps): Promise<Metadata> {
   const found = await resolve(params);
   const value = found?.loaded.sector;
   if (!found || !value) return { title: "Postcode sector" };
   // This segment's opengraph-image.tsx is the card: no image here.
   return pageMetadata({
-    title: `${sectorTitle(value.sector)}: house prices per m² and streets`,
+    title: sectorSearchTitle(value.sector),
     description: describe(value),
     path: sectorPath(found.code),
     image: null,
@@ -88,15 +102,21 @@ export default async function SectorPage({ params }: SectorPageProps) {
       <p className="eyebrow">Postcode sector</p>
       <div className="sector-head">
         <div>
-          <h1>{sector.code}{sector.name && <span className="sector-head__name"> · {sector.name}</span>}</h1>
+          {/* The title's words (SEO board item 2); the sector's name moves to the line under it. */}
+          <h1>Sector {sector.code}<span className="sector-head__name"> house prices</span></h1>
           <p className="sector-head__where">
-            {[sector.borough?.name, `district ${sector.district}`, `${sector.postcodeCount} postcodes`].filter(Boolean).join(" · ")}
+            {[sector.name, sector.borough?.name, `district ${sector.district}`, `${sector.postcodeCount} postcodes`].filter(Boolean).join(" · ")}
           </p>
+          {sectorIntro(headline, period) && <p className="sector-head__intro" data-testid="sector-intro">{sectorIntro(headline, period)}</p>}
         </div>
         <SectorOutline sector={sector} />
       </div>
       <DemoNotice mode={mode} />
       <Headline headline={headline} period={period} />
+      <nav className="area-full__actions" aria-label="Actions">
+        <SaveImage pagePath={sectorPath(sector.code)} name={sectorTitle(sector)} className="area-save-actions__button" />
+        <Link className="area-save-actions__button" href={agentsLink(sector.code).href} data-testid="sector-agents-link">{AGENTS_LINK.label}</Link>
+      </nav>
 
       <section className="postcode-panel" aria-labelledby="sector-distribution-title">
         <div className="postcode-panel__head"><h2 id="sector-distribution-title">£/m² of sales{period ? `, 24 months to ${period}` : ""}</h2></div>
@@ -276,10 +296,30 @@ function Streets({ streets }: { streets: SectorStreet[] }) {
   );
 }
 
-/** schema.org Place for the sector, beside the page. */
+/** schema.org Place for the sector (its centre, inside its borough) and its trail, beside the page. */
 async function SectorJsonLd({ value }: { value: SectorValue }) {
-  const origin = await siteOrigin();
+  const [origin, defaults] = await Promise.all([siteOrigin(), serverDefaults()]);
   if (!origin) return null;
-  const data = placeJsonLd(origin, { name: sectorTitle(value.sector), path: sectorPath(value.sector.code), description: describe(value) });
-  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: data }} />;
+  const { sector } = value;
+  const path = sectorPath(sector.code);
+  const borough = sector.borough && /^uk:lad:/.test(sector.borough.id)
+    ? { name: sector.borough.name, path: areaPath({ geographyId: sector.borough.id as GeographyId }), administrative: true } : null;
+  const centre = geometryCentre(sector.geometry);
+  const place = placeJsonLd(origin, {
+    name: sectorTitle(sector), path, description: describe(value),
+    // A London borough's code starts E09; elsewhere the sector's region is not in its answer, so England alone.
+    region: borough?.path.startsWith("/area/lad/E09") ? "London" : null,
+    identifier: { "@type": "PropertyValue", propertyID: "postcode sector", value: sector.code },
+    parents: borough ? [borough] : [], latitude: centre?.latitude, longitude: centre?.longitude,
+    dateModified: releaseDate(defaults.served?.productReleaseId),
+  });
+  const trail = breadcrumbJsonLd(origin, [
+    { label: "Close Knit", href: "/" }, ...(borough ? [{ label: borough.name, href: borough.path }] : []), { label: `Sector ${sector.code}`, href: null },
+  ], path);
+  return (
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: place }} />
+      {trail && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: trail }} />}
+    </>
+  );
 }

@@ -34,3 +34,8 @@ __pycache__/
 /api/coverage.txt
 *.pyc
 api/build/
+
+# The page cache's generated maps and state (deploy/tools/edge_versions.py, warm-cache.py).
+deploy/edge-cache/*-versions.conf
+deploy/edge-cache/*.json
+deploy/edge-cache/*.lock

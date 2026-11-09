@@ -3,6 +3,7 @@
 TfL is the reference, not a source: answers are cached for this check only and never loaded.
 For each sampled pair (same origin point and hub as R5, Tuesday 08:30 departure) we take TfL's
 fastest journey and compare it with our median. A pair agrees when |ours - TfL| <= max(5 min, 20%).
+Errors are given in minutes and in percent of TfL's minutes (errors()).
 The report also splits transit by whether TfL's route used National Rail, which our network lacks.
 
     python3 deploy/routing/tfl_crosscheck.py MATRIX.csv ORIGINS.csv HUBS.csv OUT_DIR [--transit 200 --cycle 100]
@@ -30,11 +31,38 @@ def tolerance(reference: float) -> float:
     return max(5.0, 0.2 * reference)
 
 
-def fetch(origin: tuple[float, float], hub: tuple[float, float], mode: str, cache: Path) -> dict | None:
-    key = f"{mode}-{origin[0]:.5f},{origin[1]:.5f}-{hub[0]:.5f},{hub[1]:.5f}.json"
-    target = cache / key
+def percent_error(ours: float, reference: float) -> float:
+    """abs(ours - reference) as a percent of the reference."""
+    return abs(ours - reference) / reference * 100
+
+
+def errors(pairs: list[tuple[float, float]]) -> dict:
+    """Minute and percent errors of (ours, reference) pairs, both present and reference > 0."""
+    pairs = [(ours, reference) for ours, reference in pairs if reference > 0]
+    if not pairs:
+        return {"compared": 0}
+    diffs = [ours - reference for ours, reference in pairs]
+    percents = [percent_error(ours, reference) for ours, reference in pairs]
+    return {"compared": len(pairs), "bias": round(statistics.mean(diffs), 1),
+            "mae": round(statistics.mean(abs(diff) for diff in diffs), 1),
+            "median_abs_error": round(statistics.median(abs(diff) for diff in diffs), 1),
+            "mean_abs_pct": round(statistics.mean(percents), 1), "median_abs_pct": round(statistics.median(percents), 1),
+            "bias_pct": round(statistics.mean(diff / reference * 100 for diff, (_, reference) in zip(diffs, pairs)), 1),
+            "within_tolerance": round(sum(abs(diff) <= tolerance(reference)
+                                          for diff, (_, reference) in zip(diffs, pairs)) / len(pairs), 3)}
+
+
+def cache_path(origin: tuple[float, float], hub: tuple[float, float], mode: str, cache: Path) -> Path:
+    return cache / f"{mode}-{origin[0]:.5f},{origin[1]:.5f}-{hub[0]:.5f},{hub[1]:.5f}.json"
+
+
+def fetch(origin: tuple[float, float], hub: tuple[float, float], mode: str, cache: Path, offline: bool = False) -> dict | None:
+    """TfL's answer, from the cache when there; offline never calls TfL and gives None for a pair not cached."""
+    target = cache_path(origin, hub, mode, cache)
     if target.exists():
         return json.loads(target.read_text())
+    if offline:
+        return None
     query = {"date": DATE, "time": TIME, "timeIs": "Departing"}
     if TFL_MODES[mode]:
         query["mode"] = TFL_MODES[mode]
@@ -104,7 +132,7 @@ def summary(rows: list[dict]) -> dict:
         return {"pairs": len(rows), "compared": 0}
     diffs = [row["diff"] for row in compared]
     worst = sorted(compared, key=lambda row: -abs(row["diff"]))[:5]
-    return {"pairs": len(rows), "compared": len(compared),
+    return {"pairs": len(rows), **errors([(row["ours"], row["tfl"]) for row in compared]),
             "agree_share": round(sum(row["agrees"] for row in compared) / len(compared), 3),
             "median_diff": statistics.median(diffs), "mean_diff": round(statistics.mean(diffs), 1),
             "within_5_min": round(sum(abs(d) <= 5 for d in diffs) / len(diffs), 3),

@@ -91,12 +91,33 @@ windows per class; a request needs room in every window or gets a 429 with
 
 | Class | Covers | Default |
 |---|---|---|
-| default | everything else under `/api` and `/mcp`; `custom-criteria/evaluate`, `matches` and the search/ranking tools cost 10 | 120/minute,2000/hour,10000/day |
+| default | everything else under `/api` and `/mcp`; `custom-criteria/evaluate`, `matches` and the search/ranking tools cost 10 | 300/minute,3000/hour,15000/day |
 | bulk | tiles below z15, place tiles, value packs, price scale, area geometry | 600/minute,6000/hour |
-| hizoom | property and sale tiles z15+ (one point per home) | 200/minute,600/hour,1000/day |
-| detail | property, address history, nearby sales, postcode homes, recent sales and their tools (profile and postcode homes cost 5) | 30/minute,300/hour,1000/day |
+| hizoom | property and sale tiles z15+ (one point per home) | 300/minute,1200/hour,6000/day |
+| detail | property, address history, nearby sales, postcode homes, recent sales and their tools (profile and postcode homes cost 5) | 60/minute,600/hour,3000/day |
 | report | `POST /api/v1/corrections` | 5/minute,20/day |
-| render | a server-rendered page: all the web server's reads for one render (the area page makes about 25), when they carry `CLOSE_KNIT_INTERNAL_KEY` | 30/minute,600/hour,3000/day pages |
+| render | a server-rendered page: all the web server's reads for one render (the area page makes about 25), when they carry `CLOSE_KNIT_INTERNAL_KEY`; a render reading homes also pays 1 in detail, whatever homes and paths it reads | 200/minute,1200/hour,6000/day pages |
+| crawler | a verified good bot, with no per-person limits: its operator's published ranges (Google, Bing, OpenAI, Perplexity: `CLOSE_KNIT_CRAWLER_RANGES`), or Claude-SearchBot and Claude-User by user agent AND Anthropic's published list, plus Anthropic's own block for Claude-User (`CLOSE_KNIT_CLAUDE_SEARCHBOT_RANGES`, `CLOSE_KNIT_CLAUDE_USER_RANGES`). `tools/crawler-ranges-check.sh` compares the lists daily with the operators' files (log: `/srv/backups/crawler-ranges.out`, a change alerts through `area_api.notify` and warns in preflight) and never changes one. A capacity ceiling only: no hour or day window, and its 429 becomes a page's brief 503, never a 403 | 1200/minute |
+| bot | every address of a user agent naming a bot (Amazonbot, QlyzeBot…) shares this ceiling as well as each address's own; a page render passes the visitor's user agent in `X-Close-Knit-Agent` beside the internal key. Not for the crawler class, assistant ranges or team runs | 60/minute,1000/hour,6000/day |
+
+**Crawler trap.** Every page links `/full-index` hidden from people and robots.txt
+disallows it for every crawler; a client that asks for it anyway is banned for
+24 hours (403 on pages, API and MCP), unless it is team traffic, a verified
+good bot, an assistant's range, one of our containers, a browser (any
+Sec-Fetch-* header) or a user agent naming a bot or a link preview. An IPv4 ban
+holds for that address and user agent only (a NAT's other people stay in). The
+bans sit in one
+SQLite file on the `close-knit-bans` tmpfs volume that the api workers and the
+mcp process share (`CLOSE_KNIT_BAN_STORE`), never on disk. Flag
+`CLOSE_KNIT_TRAP_FREE_CRAWL` (FLAGS.md): unset bans once the site is public;
+set, every ban lifts within 30 s, pages included (recreate api and mcp only).
+The live TfL check's 7-day answers and token bucket sit beside them
+(`CLOSE_KNIT_LIVE_CACHE`), so a redeploy does not ask TfL again about every row.
+
+**Warm-up.** The mcp process starts with a few typical `find_areas` calls in a
+background thread (`CLOSE_KNIT_WARM_UP=1`, `api/area_api/warm_up.py`; TfL is
+asked nothing), so the first person after a deploy does not wait for its caches;
+`docker compose logs mcp | grep warm-up` shows each call's time.
 
 **Server renders.** The web server sends its reads for one page render with
 `X-Close-Knit-Internal: $CLOSE_KNIT_INTERNAL_KEY` and a per-render
@@ -192,6 +213,11 @@ the chosen PostGIS image publishes a native image for the deployment platform.
 Run `./smoke-test.sh` to initialize a disposable database, validate the schema
 and check that the API and web come up on it. The script removes its dedicated
 containers, network, and volume afterward.
+
+
+Pages pass through a cache between Caddy and the web app: [docs/edge-cache.md](../docs/edge-cache.md) says what it keeps,
+how a deploy or a data release moves its versions (`tools/edge_versions.py`), how it fills (`tools/warm-cache.py`) and how
+to read it (`tools/cache-report.sh`).
 
 ## Basemap and ODbL release checklist
 

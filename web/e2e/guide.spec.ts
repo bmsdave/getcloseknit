@@ -116,6 +116,7 @@ test("an article opens its layer on the map, links the next article and shares i
   const foot = page.getByTestId("guide-article-foot");
   await expect(page.getByTestId("guide-use-it").getByTestId("guide-see-on-map")).toHaveAttribute("href", "/?layer=crime");
   await expect(page.getByTestId("guide-use-it").getByTestId("guide-use-more")).toHaveAttribute("href", "/rankings/lowest-crime");
+  await expect(page.getByTestId("guide-use-it").getByTestId("guide-agents-link")).toHaveAttribute("href", "/agents");
   await expect(foot.getByTestId("guide-see-on-map")).toHaveCount(0);
   await expect(foot.getByTestId("guide-next")).toHaveAttribute("href", "/guide/deprivation");
   await expect(foot.getByTestId("guide-next")).toContainText("Next: Deprivation");

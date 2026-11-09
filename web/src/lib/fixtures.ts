@@ -22,6 +22,7 @@ import type {
   ValuePack,
   ValuePackEntry,
 } from "./contracts";
+import { BUILD_ERAS } from "./build-age";
 import { carrierOf, isDescriptiveLayer } from "./contracts";
 import { CENSUS_METRIC_IDS, censusView, isCensusMetric, isMsoaFigure, MSOA_FIGURES_NOTE, type CensusMetricId } from "./census-layers";
 import { metricGuidePath } from "./guide-routes";
@@ -490,6 +491,20 @@ export const METRICS: MetricDefinition[] = [
     provenance: { ...provenance("voa-ctsop", "VOA Council Tax: stock of properties", "https://www.gov.uk/government/statistics/council-tax-stock-of-properties-2025", "preview-voa-ctsop-2025"), licence: "OGL-3.0", attribution: "Valuation Office Agency, Council Tax: stock of properties 2025. Contains public sector information licensed under the Open Government Licence v3.0." },
     caveats: ["Homes on the valuation list, rounded by VOA to the nearest 10; areas with fewer than 50 homes show no band."],
   }),
+  metric({
+    id: "build-age",
+    label: "Building age",
+    shortLabel: "Building age",
+    description: "When most of the area's homes were built, by era (VOA valuation list, March 2025). Georgian and Victorian homes share one class: before 1900.",
+    carrier: "lsoa",
+    unit: "era",
+    direction: "neutral",
+    periods: ["2025-03"],
+    // Mirrors deploy/migrations/139-build-age.sql (colours: lib/build-age.ts).
+    legend: BUILD_ERAS.map((era, index) => [index + 1, era.colour, era.years] as [number, string, string]),
+    provenance: { ...provenance("voa-ctsop", "VOA Council Tax: stock of properties", "https://www.gov.uk/government/statistics/council-tax-stock-of-properties-2025", "preview-voa-ctsop4-2025"), licence: "OGL-3.0", attribution: "Valuation Office Agency, Council Tax: stock of properties 2025. Contains public sector information licensed under the Open Government Licence v3.0." },
+    caveats: ["One class for every home built before 1900: Georgian and Victorian are not told apart; areas with fewer than 50 homes of known period show no era."],
+  }),
   // Company and overseas ownership (migration 083 load_ownership_metrics): titles per 100 homes.
   ...([
     ["ownership-company-share", "Company-owned homes", "Company owned", "UK companies (HM Land Registry CCOD)", [2, 5, 10, 20]],
@@ -532,6 +547,26 @@ export const METRICS: MetricDefinition[] = [
     provenance: { ...provenance("inside-airbnb", "Inside Airbnb (London)", "https://insideairbnb.com/get-the-data/", "preview-inside-airbnb-2026-09"), licence: "CC-BY-4.0", attribution: "Inside Airbnb, insideairbnb.com, CC BY 4.0." },
     caveats: ["Airbnb moves each listing's point by up to about 150 m; Airbnb only; a snapshot of one day."],
   }),
+  // Home works and refusals (migration 140): householder decisions per 1,000 homes a year and % refused, 2023-2025.
+  ...([
+    ["planning-home-works", "Home works", "per 1,000 homes a year",
+     "Householder planning applications (extensions, lofts, alterations) decided a year per 1,000 homes, 2023–2025.",
+     [[2.9, "#c7e9b4", "2.9"], [4.3, "#7fcdbb", "4.3"], [5.7, "#41b6c4", "5.7"], [7.4, "#1d91c0", "7.4"], [11.1, "#225ea8", "11.1+"]]],
+    ["planning-refusal-rate", "Refusals", "%",
+     "Share of householder planning applications the council refused, 2023–2025.",
+     [[4, "#2166ac", "4%"], [6, "#92c5de", "6%"], [10, "#f4a582", "10%"], [13, "#d6604d", "13%"], [19, "#b2182b", "19%+"]]],
+    // Renovation (migration 143): 0-100, higher is easier.
+    ["planning-renovation", "Renovation", "score",
+     "How easy home works are here, 0-100: approval of householder planning applications 2023–2025, land outside conservation areas and Article 4 directions, and few listed buildings.",
+     [[58, "#b2182b", "58"], [66, "#d6604d", "66"], [72, "#f4a582", "72"], [78, "#92c5de", "78"], [84, "#2166ac", "84+"]]],
+  ] as const).map(([id, label, unit, description, legend]) => metric({
+    id, label, shortLabel: label, description, carrier: "lsoa", unit,
+    direction: id === "planning-renovation" ? "higher-is-better" : "neutral", periods: ["2025-12"],
+    // Mirrors migration 140's legend colours (its stops follow the loaded data).
+    legend: legend.map(([value, colour, text]) => [value, colour, text] as [number, string, string]),
+    provenance: { ...provenance("planning-decisions", "MHCLG planning application statistics (PS2); GLA Planning London Datahub", "https://www.gov.uk/government/statistical-data-sets/live-tables-on-planning-application-statistics", "preview-mhclg-ps2"), licence: "OGL-3.0", attribution: "Ministry of Housing, Communities and Local Government, Live tables on planning application statistics (PS2); Planning London Datahub, Greater London Authority. Both licensed under the Open Government Licence v3.0." },
+    caveats: ["Householder applications only, in the year the council decided them; a neighbourhood with too few decisions shows its MSOA's or council's figure."],
+  })),
   metric({
     id: "pipeline-homes-per-1000",
     label: "New homes in the pipeline",
@@ -851,10 +886,16 @@ const CURRENT_VALUES: Record<Exclude<MetricId, "price-per-square-metre" | Census
   "rent-change-5y": [34.7, 27.5, 31.2],
   // Mean council tax band (A = 1 ... H = 8): Westminster, North London, South Bank.
   "council-tax-band-mean": [5.4, 3.6, 4.1],
+  // The era most homes were built in (1 = before 1900 ... 6 = 2000 onwards).
+  "build-age": [1, 3, 6],
   // Airbnb listings per 1,000 homes: Westminster, North London, South Bank.
   "short-lets-per-1000": [96.4, 31.2, 44.8],
   // New homes permitted or being built per 1,000 homes.
   "pipeline-homes-per-1000": [12.5, 4.1, 38],
+  // Householder decisions a year per 1,000 homes, and % of them refused (made up).
+  "planning-home-works": [3.9, 9.4, 6.1],
+  "planning-refusal-rate": [16, 21, 7],
+  "planning-renovation": [52, 61, 83],
   // % of the borough's premises (Ofcom): 4G indoors from all four networks, 5G outdoors from any.
   "mobile-4g-indoor": [99.9, 99.6, 98.8],
   "mobile-5g-outdoor": [100, 100, 99.9],
@@ -1042,9 +1083,9 @@ export function getAreaPack(geography: string, address?: string): AreaEvidencePa
       radiusMetres: 1500, count: 2, primary: 1, secondary: 1,
       nearest: [
         { urn: "100001", name: "Preview Primary School", phase: "Primary", distanceMetres: 350, latestInspection: "Good",
-          standingInspection: { grade: "Good", framework: "legacy-overall", year: "2023", ungradedVisit: null }, reportCard: null, sourceVersion: "preview-ofsted" },
+          standingInspection: { grade: "Good", framework: "legacy-overall", year: "2023", ungradedVisit: null }, reportCard: null, selective: false, sourceVersion: "preview-ofsted" },
         { urn: "100002", name: "Preview Academy", phase: "Secondary", distanceMetres: 900, latestInspection: "Outstanding",
-          standingInspection: { grade: "Outstanding", framework: "legacy-overall", year: "2022", ungradedVisit: null }, reportCard: null, sourceVersion: "preview-ofsted" },
+          standingInspection: { grade: "Outstanding", framework: "legacy-overall", year: "2022", ungradedVisit: null }, reportCard: null, selective: false, sourceVersion: "preview-ofsted" },
       ],
     },
     nearbySales,

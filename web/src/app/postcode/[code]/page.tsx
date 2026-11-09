@@ -8,6 +8,7 @@ import { HomesHere } from "@/components/homes-here";
 import { PostcodeHomesHere } from "@/components/postcode-homes-here";
 import { PostcodePhotos } from "@/components/postcode-photos";
 import { PostcodeSalesChart } from "@/components/postcode-sales-chart";
+import { SaveImage } from "@/components/save-image";
 import { SaveItemButton } from "@/components/save-item-button";
 import { WatchListings } from "@/components/watch-listings";
 import { Breadcrumbs, WhatsNext } from "@/components/entity-nav";
@@ -16,11 +17,14 @@ import { retryLaterForCrawlers, unavailablePage } from "@/components/unavailable
 import { loadAreaTrail } from "@/lib/area-pages-data";
 import { londonOnlyWords, outsideLondon } from "@/lib/coverage-reason";
 import { LONDON_SCOPE, regionScope, scopeName } from "@/lib/scope-name";
-import { areaCrumbs, upLinks, type Crumb } from "@/lib/entity-nav";
-import { HomesMixPanel, LivingHere, PostcodeComparison, PostcodeHero, PostcodeSources, postcodeAskingBasis, postcodeSummaryLine } from "@/components/postcode-visuals";
+import { agentsLink, areaCrumbs, upLinks, type Crumb } from "@/lib/entity-nav";
+import { HomesMixPanel, LivingHere, livingTiles, PostcodeComparison, PostcodeHero, PostcodeSources, postcodeAskingBasis, postcodeSummaryLine, type LivingFacts } from "@/components/postcode-visuals";
+import { FaqBlock } from "@/components/area-answer";
+import { postcodeFaq, type PostcodeFaqInput } from "@/lib/area-answer";
+import { formatDistance, stationWalkMinutes } from "@/lib/places";
 import { DemoNotice, findLikeHref } from "@/components/property-profile";
 import type { GeographyId } from "@/lib/contracts";
-import { serverPostcode } from "@/lib/deployment";
+import { serverDefaults, serverPostcode } from "@/lib/deployment";
 import { formatPounds } from "@/lib/evidence-format";
 import type { DataMode } from "@/lib/map-state";
 import { formatDay, formatMonth } from "@/lib/market";
@@ -38,9 +42,9 @@ import { RENT_BEDROOM_LABELS, type AreaRentsResponse } from "@/lib/area-rents";
 import { parseSearchedHome } from "@/lib/searched-home";
 import { streetHomePath } from "@/lib/street-home";
 import { areaPath } from "@/lib/area-pages";
-import { addressJsonLd, areaCard, NOT_FOUND_METADATA, pageMetadata, siteOrigin } from "@/lib/seo";
+import { addressJsonLd, areaCard, NOT_FOUND_METADATA, pageMetadata, releaseDate, siteOrigin } from "@/lib/seo";
 
-import { loadAreaFriendly, loadPostcodeAreaContext } from "./area-context";
+import { loadAreaFriendly, loadPostcodeAreaContext, type PostcodeAreaContext } from "./area-context";
 import "./postcode.css";
 import { SiteHeader } from "@/components/site-header";
 
@@ -133,14 +137,14 @@ export default async function PostcodePage({ params, searchParams }: PostcodePag
     ...(page.geography ? areaCrumbs(trail, friendly?.name ?? page.areaName) : [{ label: "London", href: "/area/london" }]),
     { label: postcode, href: null },
   ];
-  const origin = await siteOrigin();
+  const [origin, defaults] = await Promise.all([siteOrigin(), serverDefaults()]);
   const centre = page.addresses[0]?.center ?? null;
   const mapHref = page.geography ? postcodeMapHref(page.geography, page.mode, page.release) : null;
   const ld = origin ? addressJsonLd(origin, {
     type: "Place", name: postcode, path: `/postcode/${postcodeSlug(postcode)}`, postcode,
     latitude: centre ? centre[1] : null, longitude: centre ? centre[0] : null,
     area: page.geography && areaName ? { name: areaName, path: areaPath({ geographyId: page.geography }) } : null,
-    region,
+    region, dateModified: releaseDate(defaults.served?.productReleaseId),
   }) : null;
   return (
     <main className="methodology postcode-page" data-testid="postcode-page">
@@ -150,8 +154,10 @@ export default async function PostcodePage({ params, searchParams }: PostcodePag
       <BreadcrumbData crumbs={crumbs} path={`/postcode/${postcodeSlug(postcode)}`} />
       {/* r3 #31 (CUJ02 step 2): On map, Watch and ♡ by the title; no "Postcode" eyebrow (the crumbs say it). */}
       <div className="postcode-title">
-        <h1>{postcode}</h1>
-        <PostcodeActions postcode={postcode} mapHref={mapHref} centre={centre && (centre[0] !== 0 || centre[1] !== 0) ? centre : null} />
+        {/* The title's words (SEO board item 2), the postcode still the biggest. */}
+        <h1>{postcode}<span className="area-title__words"> house prices</span></h1>
+        <PostcodeActions postcode={postcode} mapHref={mapHref} centre={centre && (centre[0] !== 0 || centre[1] !== 0) ? centre : null}
+          share={page.geography?.startsWith("uk:lsoa:") ? { path: areaPath({ geographyId: page.geography }), name: areaName ?? postcode } : null} />
       </div>
       <SectorChip postcode={postcode} />
       <DemoNotice mode={page.mode} />
@@ -193,7 +199,8 @@ export default async function PostcodePage({ params, searchParams }: PostcodePag
       )}
       {page.geography && (
         <Suspense fallback={null}>
-          <PostcodeLiving geography={page.geography} areaName={areaName} mode={page.mode} homes={homes} region={region} />
+          <PostcodeLiving geography={page.geography} areaName={areaName} mode={page.mode} homes={homes} region={region}
+            postcode={postcode} lastSale={summary.lastSale} />
         </Suspense>
       )}
       {page.mode === "real" && (
@@ -228,7 +235,8 @@ export default async function PostcodePage({ params, searchParams }: PostcodePag
       ) : (
         <section className="methodology-card"><p>No recorded sales are published for this postcode yet.</p></section>
       ))}
-      {perHomeLondonOnly && page.geography && (
+      {/* The portals' searches for its district, London's postcodes too (not only inside Watch). */}
+      {page.geography && (
         <HomesHere geographyId={page.geography} from="postcode_page" outcodes={[postcode.split(" ")[0]]} />
       )}
       <PostcodeSources disclaimers={disclaimers} london={inLondon} />
@@ -252,7 +260,10 @@ function SectorChip({ postcode }: { postcode: string }) {
 function introSentence(addresses: number, buildings: number, summary: PostcodeSummary, areaName: string | null): string {
   if (summary.sales === 0) return `No recorded sales here yet${areaName ? `; it sits in ${areaName}` : ""}.`;
   const where = buildings > 0 && buildings < addresses ? ` in ${buildings} ${buildings === 1 ? "building" : "buildings"}` : "";
-  return `${addresses} ${addresses === 1 ? "address" : "addresses"} with recorded sales${where}${areaName ? `, in ${areaName}` : ""}.`;
+  // The board's intro: the postcode's own count and first year lead (SEO board item 2).
+  const since = summary.firstYear ? ` since ${summary.firstYear}` : "";
+  return `${summary.sales} recorded ${summary.sales === 1 ? "sale" : "sales"}${since} at ${addresses} ${addresses === 1 ? "address" : "addresses"}`
+    + `${where}${areaName ? `, in ${areaName}` : ""}.`;
 }
 
 /** "Middle of all 16 sales, 1996–2022: £250k": the long-run figure, said under the chart. */
@@ -335,21 +346,46 @@ function InsightsSkeleton() {
 }
 
 /** "Living here": the area card's essentials, below the homes mix, then the borough's rents. */
-async function PostcodeLiving({ geography, areaName, mode, homes, region }: {
+async function PostcodeLiving({ geography, areaName, mode, homes, region, postcode, lastSale }: {
   geography: GeographyId; areaName: string | null; mode: DataMode; homes: PostcodeHome[]; region: string;
+  postcode: string; lastSale: SalePoint | null;
 }) {
   const context = await loadPostcodeAreaContext(mode, geography, areaName);
+  const living = {
+    // The neighbourhood's own name, never its district ("· LS16" beside LS6 3QS).
+    areaHref: areaHref(geography), areaName: areaName ?? context.area.name,
+    stationWalk: context.stationWalk, places: context.places, profile: context.profile,
+    flood: context.flood, homes, foodHygiene: context.foodHygiene, region: context.region,
+  };
   return (
     <>
-      <LivingHere facts={{
-        // The neighbourhood's own name, never its district ("· LS16" beside LS6 3QS).
-        areaHref: areaHref(geography), areaName: areaName ?? context.area.name,
-        stationWalk: context.stationWalk, places: context.places, profile: context.profile,
-        flood: context.flood, homes, foodHygiene: context.foodHygiene, region: context.region,
-      }} />
+      <LivingHere facts={living} />
       {context.rents && <BoroughRents rents={context.rents} region={region} />}
+      <FaqBlock items={postcodeFaq(postcodeFaqInput(postcode, living, context, lastSale))} title={`Questions about ${postcode}`}
+        testId="postcode-faq" className="postcode-panel area-page__faq" />
     </>
   );
+}
+
+/** The postcode FAQ's figures, all from what the page shows: its sales, the area's price band and Living here. */
+function postcodeFaqInput(postcode: string, living: LivingFacts, context: PostcodeAreaContext, lastSale: SalePoint | null): PostcodeFaqInput {
+  const flood = livingTiles(living).find((tile) => tile.id === "flood") ?? null;
+  const crime = context.profile?.metrics.find((metric) => metric.metricId === "crime" && metric.value !== null) ?? null;
+  const station = context.places?.stations[0] ?? null;
+  const market = context.areaMarket?.summary ?? null;
+  return {
+    postcode, areaName: living.areaName, region: context.region,
+    lastSale: lastSale ? { price: lastSale.price, date: lastSale.date } : null,
+    band: market?.p25 && market.p75 ? {
+      // The area's own name, without its district ("St James's", not "St James's · SW1A").
+      name: (context.areaMarketName ?? context.area.name).split(" · ")[0], p25: market.p25, p75: market.p75, sales: market.sales,
+      from: context.areaMarket?.window?.start ?? null, to: context.areaMarket?.window?.end ?? null,
+    } : null,
+    crime: crime ? { value: crime.value as number, regionPercentile: crime.regionPercentile ?? null } : null,
+    flood: flood && flood.value !== "Unknown" ? { value: flood.value, detail: flood.detail || null, own: flood.label.startsWith("Flood risk") } : null,
+    station: station ? { name: station.name, distance: formatDistance(station.distanceMetres), minutes: stationWalkMinutes(station.distanceMetres) } : null,
+    schools: context.profile?.schools ? { primary: context.profile.schools.primary, secondary: context.profile.schools.secondary } : null,
+  };
 }
 
 /**
@@ -392,10 +428,13 @@ function postcodeMapHref(geography: GeographyId, mode: string, release: string |
 }
 
 /**
- * The title row's actions (CUJ02 step 2): On map, Watch and ♡. ♡ keeps the postcode in Saved › Places
- * (a saved place with its page and its pin), on this device only.
+ * The title row's actions (CUJ02 step 2): On map, Watch, ♡ and ⋯. ♡ keeps the postcode in Saved › Places
+ * (a saved place with its page and its pin), on this device only. ⋯ saves the area's share images,
+ * the same card as this page's link preview.
  */
-function PostcodeActions({ postcode, mapHref, centre }: { postcode: string; mapHref: string | null; centre: [number, number] | null }) {
+function PostcodeActions({ postcode, mapHref, centre, share }: {
+  postcode: string; mapHref: string | null; centre: [number, number] | null; share: { path: string; name: string } | null;
+}) {
   const slug = postcodeSlug(postcode);
   return (
     <div className="postcode-title__actions" role="group" aria-label={`Next steps for ${postcode}`} data-testid="postcode-actions">
@@ -404,6 +443,14 @@ function PostcodeActions({ postcode, mapHref, centre }: { postcode: string; mapH
       <SaveItemButton testId="postcode-save" item={{
         kind: "place", id: `postcode:${slug}`, name: postcode, meta: "Postcode", href: `/postcode/${slug}`, ...(centre ? { at: centre } : {}),
       }} />
+      {share && (
+        <details className="area-full__more-menu" data-testid="postcode-more-menu">
+          <summary aria-label="More">⋯</summary>
+          <div className="area-full__menu">
+            <SaveImage pagePath={share.path} name={share.name} className="area-full__menu-item" />
+          </div>
+        </details>
+      )}
     </div>
   );
 }
@@ -429,6 +476,7 @@ function AreaLinks({ geography, crumbs, mapHref, postcode, homes }: {
         // The one "Like this" (My match, starting from this area).
         { label: "Like this", href: findLikeHref(geography), testId: "postcode-find-like", reload: true },
       ],
+      act: [agentsLink(postcode)],
     }} />
   );
 }

@@ -51,7 +51,7 @@ test("an old postcode link with a plain address (no house number) keeps the post
   expect(response?.status()).toBe(200);
   // PR #130 (v4 Task 40): another case moves to the canonical postcode page.
   expect(new URL(page.url()).pathname).toBe("/postcode/SW1A-1AB");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SW1A 1AB");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SW1A 1AB house prices");
 });
 
 test("an old ?address= link to an unknown number ends in a 404 with noindex", async ({ page }) => {

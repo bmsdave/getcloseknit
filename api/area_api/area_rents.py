@@ -7,6 +7,7 @@ the area, never the rent of a particular home.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from datetime import date, timedelta
 from typing import Any
 
 from . import coverage, evidence, schools
@@ -16,6 +17,11 @@ LONDON = "E12000007"
 # borough_rent.bedrooms -> payload key, in display order
 CELLS = {"1 bedroom": "oneBedroom", "2 bedrooms": "twoBedrooms", "3 bedrooms": "threeBedrooms",
          "4 or more bedrooms": "fourOrMoreBedrooms", "all": "all"}
+
+# ONS publishes a month's rents about seven weeks after it ends (September 2026 on 21 October): a month more than
+# STALE_DAYS past its end means a newer edition may be out (round 3 m2: August read at the end of October).
+STALE_DAYS = 50
+STALE_CAVEAT = "ONS publishes monthly; a newer month may be out."
 
 RENT_TABLE_SQL = """-- evidence:rent-table
 SELECT to_regclass('borough_rent') IS NOT NULL AS t"""
@@ -33,6 +39,15 @@ SELECT r.area_code, to_char(r.period, 'YYYY-MM') AS period, r.bedrooms, r.monthl
   r.annual_change_pct, r.source_release_id, s.attribution
 FROM borough_rent r JOIN source_release s ON s.id = r.source_release_id
 WHERE r.area_code IN (%s, coalesce((SELECT region_code FROM area_region WHERE area_id = 'uk:lad:' || %s), '""" + LONDON + """')) AND r.period = (SELECT max(period) FROM borough_rent)"""
+
+
+def stale_caveat(period: str | None, today: date | None = None) -> str | None:
+    """STALE_CAVEAT when the rents' month ("YYYY-MM" or a date) ended more than STALE_DAYS before today, else None."""
+    if not period:
+        return None
+    year, month = int(period[:4]), int(period[5:7])
+    month_end = date(year + month // 12, month % 12 + 1, 1) - timedelta(days=1)
+    return STALE_CAVEAT if ((today or date.today()) - month_end).days > STALE_DAYS else None
 
 
 def rents_payload(area_id: str, release_id: str, borough: Mapping[str, Any] | None,
@@ -60,7 +75,8 @@ def rents_payload(area_id: str, release_id: str, borough: Mapping[str, Any] | No
         "sourceVersion": first["source_release_id"] if first else None,
         "attribution": first["attribution"] if first else None,
         "caveats": ["Average (mean) monthly private rent for the whole borough, new and existing tenancies.",
-                    "Not the rent of a particular home."],
+                    "Not the rent of a particular home.",
+                    *filter(None, [stale_caveat(first["period"] if first else None)])],
     }
 
 

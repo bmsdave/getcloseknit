@@ -16,6 +16,7 @@
  *     url: /area/england
  *     parts: South East 64; London 33     (optional: the satin bar under the number)
  *   next: One line about next week       (optional)
+ *   fixes: 12, 31                        (optional: the send_feedback ids this week fixes)
  *   ---
  *   - **Open to everyone.** No sign-in. [Open the map](/)
  *
@@ -41,6 +42,8 @@ export interface ChangelogEntry {
   slug: string;
   number: ChangelogNumber | null;
   next: string | null;
+  /** The send_feedback ids (mcp_feedback) this entry fixes: an agent's only way to see its report land. */
+  fixes: number[];
   bullets: Inline[][];
 }
 
@@ -59,6 +62,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const FILE = /^(\d{4}-\d{2}-\d{2})-([a-z0-9-]+)\.md$/;
 const INLINE = /\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+const FIXES = /^[1-9]\d*(?:\s*,\s*[1-9]\d*)*$/;
 const NUMBER_KEYS = ["value", "label", "source", "url"] as const;
 
 class ChangelogError extends Error {
@@ -140,6 +144,7 @@ export function parseEntry(source: string, file: string): ChangelogEntry {
     throw new ChangelogError(file, "number needs value, label, source and url together, or none");
   }
   if (given.length && !isSitePath(number.url)) throw new ChangelogError(file, `number.url stays on the site: ${number.url}`);
+  if (top.fixes && !FIXES.test(top.fixes)) throw new ChangelogError(file, `fixes is feedback ids, comma separated: ${top.fixes}`);
 
   const bullets: Inline[][] = [];
   for (const line of lines.slice(end + 1)) {
@@ -155,6 +160,7 @@ export function parseEntry(source: string, file: string): ChangelogEntry {
       ? { value: number.value, label: number.label, source: number.source, url: number.url, parts: number.parts ? parseParts(number.parts, file) : [] }
       : null,
     next: top.next || null,
+    fixes: top.fixes ? top.fixes.split(",").map(Number) : [],
     bullets,
   };
 }
@@ -202,6 +208,11 @@ export function withoutLinks(parts: readonly Inline[]): Inline[] {
   return kept;
 }
 
+/** "Fixes feedback #12, #31": the id send_feedback gave, so its sender can find it here. */
+export function fixesText(fixes: readonly number[]): string {
+  return `Fixes feedback ${fixes.map((id) => `#${id}`).join(", ")}`;
+}
+
 /** One sentence for the description, the card and the posts. */
 export function entrySummary(entry: ChangelogEntry): string {
   return entry.number ? `${entry.number.value} ${entry.number.label}.` : `${inlineText(withoutLinks(entry.bullets[0]))}`;
@@ -246,6 +257,7 @@ export function entryHtml(entry: ChangelogEntry, origin: string): string {
     const { value, label, source, url } = entry.number;
     html.push(`<p>Number of the week: <strong>${escapeXml(value)}</strong> ${escapeXml(label)}. Source: <a href="${escapeXml(origin + url)}">${escapeXml(source)}</a>.</p>`);
   }
+  if (entry.fixes.length) html.push(`<p>${escapeXml(fixesText(entry.fixes))}</p>`);
   if (entry.next) html.push(`<p>Next: ${escapeXml(entry.next)}</p>`);
   return html.join("");
 }

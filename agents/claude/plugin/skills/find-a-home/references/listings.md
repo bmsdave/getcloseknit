@@ -5,9 +5,10 @@ public portal pages, and use Close Knit to judge them.
 
 ## Steps
 
-1. `get_listing_search_links(area_ids=[favourites], market, max_price, min_bedrooms)` → one search
-   per postcode district with Rightmove, Zoopla, OnTheMarket (and OpenRent for rentals) links,
-   already filtered.
+1. `get_listing_search_links(area_ids=[favourites], market, max_price, min_bedrooms, property_type)`
+   → one search per postcode district with Rightmove, Zoopla, OnTheMarket (and OpenRent for
+   rentals) links, already filtered. Pass `property_type` (house, flat, bungalow) whenever the user
+   named one; the answer says when a portal has no such filter.
 2. If you can fetch public web pages: open each
    search page once and read the listings on it. One page per search; no crawling through
    pagination unless the user asks; no logging in; respect a site that blocks you and tell the user.
@@ -32,4 +33,8 @@ look at the agents' own "for sale"/"to let" pages the same way: one page each, c
 - "Below local prices" can mean a bargain or a problem (short lease, ground floor on a main road,
   needs work). Say both.
 - Asking prices are not achieved prices; the evidence is recorded sales.
-- Rentals: no rental evidence is loaded, so compare listings against each other instead.
+- Quote `typicalPrice` as the area's typical price (same type, recent Land Registry sales, an area
+  figure, never the home's value). Never quote the ballpark (`estimatedPrice`): it only drives
+  budget fit.
+- Rentals: the rent figure is the borough's average for the bedroom count (ONS), the same across
+  the borough. Compare listings with it and with each other; never call it this home's rent.

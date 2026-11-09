@@ -31,7 +31,7 @@ test("/schools renders the search, filters, top lists, boroughs and the Schools 
   // The 8 published rankings, as the /rankings tiles; each opens /rankings/[slug].
   const tops = page.getByTestId("schools-top-lists");
   await expect(tops.getByTestId("ranking-tile-link").first()).toHaveAttribute("href", /^\/rankings\//);
-  await expect(page.getByTestId("schools-own-top")).toBeDisabled();
+  await expect(page.getByTestId("schools-own-top")).toHaveAttribute("href", "/schools/rank");
   await expect(page.getByTestId("schools-boroughs").getByRole("link")).toHaveCount(33);
   const cards = page.getByTestId("schools-101-grid").locator(".schools-101__card");
   await expect(cards).toHaveCount(12);

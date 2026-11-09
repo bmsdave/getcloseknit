@@ -182,7 +182,7 @@ export function RankingLinks({ current, available = RANKINGS }: { current?: stri
           <li key={ranking.slug}>
             {ranking.slug === current
               ? <span aria-current="page">{ranking.title}</span>
-              : <Link href={`/rankings/${ranking.slug}`}>{ranking.title}</Link>}
+              : <Link href={`/rankings/${ranking.slug}`} data-control="rankings.board" data-control-value={ranking.slug}>{ranking.title}</Link>}
           </li>
         ))}
       </ul>

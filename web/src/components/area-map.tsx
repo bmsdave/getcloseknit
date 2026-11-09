@@ -17,6 +17,8 @@ import { createLayerLoadTimer, recordLayerLoad } from "@/lib/layer-load-timing";
 import { previewBuildings } from "@/lib/fixtures";
 import { DEFAULT_MAP_STATE, LONDON_BOUNDS, MAX_MAP_ZOOM, MIN_MAP_ZOOM, initialPitch } from "@/lib/map-state";
 import { applyCanopy, applyGreenStreets, applyStreetTrees, restyleStreetTrees } from "./street-trees-map";
+import { applyPlanningControls, restylePlanningControls } from "./planning-controls-map";
+import { showsPlanningControls } from "@/lib/map-planning-controls";
 // The address the page was opened with: the explorer rewrites it on load, before this module (loaded
 // on demand) or a remounted map reads it, so it is read with the explorer's own module.
 import { BOOT_SEARCH, chosenPitch } from "./use-explorer-controller";
@@ -209,6 +211,7 @@ export function AreaMap(props: AreaMapProps) {
       applyAreaEdgeTheme(map, resolvedUiTheme());
       applyNoDataTheme(controller);
       restyleStreetTrees(map);
+      restylePlanningControls(map);
     });
   }, [mapReady]);
   const onMap = props.onMap;
@@ -393,6 +396,9 @@ export function AreaMap(props: AreaMapProps) {
   }, [mapReady, props.collisions]);
   useEffect(() => {
     if (mapReady && controllerReference.current) applyUniversities(controllerReference.current, showsUniversities(props.metric.id));
+    const map = controllerReference.current?.map;
+    // Renovation draws the conservation areas and Article 4 directions over its colours (planning round 2).
+    if (mapReady && map) applyPlanningControls(map, showsPlanningControls(props.metric.id), firstSymbolLayer(map));
   }, [mapReady, props.metric.id]);
   useEffect(() => {
     if (mapReady && controllerReference.current) applyPlain(controllerReference.current, props.plain ?? false);

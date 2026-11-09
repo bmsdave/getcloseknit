@@ -14,6 +14,8 @@
 		output file /var/log/caddy/access.log {
 			roll_size 50MiB
 			roll_interval 24h
+			# Caddy keeps 10 rolled files by default: at ~7 a day that was ~35 hours, not 30 days.
+			roll_keep 400
 			roll_keep_for 720h
 		}
 		format json
@@ -23,6 +25,9 @@
 # Set before the logins run, so their 401s carry them too: a header block
 # that deletes a field is deferred to the response, which error responses
 # (a failed login) never reach.
+# The refuse_crawlers snippet (deploy/tools/crawler_refusals.py writes it).
+import crawler-refusals.caddy
+
 (security_headers) {
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
@@ -48,6 +53,34 @@
 	}
 }
 
+# Pages: the page cache, or the web app itself while the cache is down, so its loss costs speed and never a 502. A
+# failed connection marks the first upstream down for fail_duration, which is what lets lb_policy first move on.
+# With the cache up and the web being replaced, the cache answers 502 or 504 for what it does not hold: that goes to the
+# web directly, which waits as any upstream does. So only reads pass the cache: a retry needs a request with no body to
+# send again, and nothing is kept from a write.
+# Usage: import cached_proxy <cache> <app>
+(cached_proxy) {
+	@reads method GET HEAD
+	handle @reads {
+		reverse_proxy {args[0]} {args[1]} {
+			lb_policy first
+			fail_duration 10s
+			lb_try_duration 30s
+			lb_try_interval 250ms
+			header_down -Strict-Transport-Security
+			header_down -X-Content-Type-Options
+			header_down -Referrer-Policy
+			@web_away status 502 504
+			handle_response @web_away {
+				import proxy {args[1]}
+			}
+		}
+	}
+	handle {
+		import proxy {args[1]}
+	}
+}
+
 {$CLOSE_KNIT_DOMAIN} {
 	encode zstd gzip
 
@@ -55,6 +88,10 @@
 	# Only a private site sends X-Robots-Tag: noindex; a public one is listed (the
 	# web container reads the same CLOSE_KNIT_ACCESS for its meta robots).
 	import access-{$CLOSE_KNIT_ACCESS:public}.caddy
+
+	# AI training and SEO data crawlers that name themselves get a 429 here, before the web app (FLAGS.md
+	# CLOSE_KNIT_AI_TRAINING_CRAWL, CLOSE_KNIT_SEO_CRAWL; generated from web/src/lib/ai-crawlers.ts).
+	import refuse_crawlers
 
 	import access_log
 	log_skip /api/v1/health
@@ -72,8 +109,12 @@
 		import proxy mcp:8080
 	}
 
-	# Agent surface served by the API directly.
-	@api path /api/v2/* /go/* /.well-known/* /openapi.json /docs /docs/*
+	# Agent surface served by the API directly; the web app keeps /.well-known/tdmrep.json (W3C TDMRep, FLAGS.md
+	# CLOSE_KNIT_AI_TRAINING_CRAWL).
+	@api {
+		path /api/v2/* /go/* /.well-known/* /openapi.json /docs /docs/*
+		not path /.well-known/tdmrep.json
+	}
 	handle @api {
 		import proxy api:8080
 	}
@@ -88,9 +129,10 @@
 		file_server
 	}
 
-	# Everything else (map, pages, /api/v1 BFF, /llms.txt, /privacy) is Next.js.
+	# Everything else (map, pages, /api/v1 BFF, /llms.txt, /privacy) is Next.js, through the page cache
+	# (edge-cache/nginx.conf), so a page is rendered once and kept.
 	handle {
-		import proxy web:4180
+		import cached_proxy edge-cache:4181 web:4180
 	}
 
 	import security_headers

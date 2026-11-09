@@ -78,11 +78,14 @@ PACK_FIELDS = {
     # {count, note, nearest[]} shape is covered by AreaToolTests in test_tools.py.
     "schools.independent",
     *(f"schools.nearest.[].{field}" for field in ("urn", "name", "phase", "distanceMetres",
-                                                  "latestInspection", "sourceVersion")),
+                                                  "latestInspection", "selective", "verifyUrl", "sourceVersion")),
     # Fix 158: the standing Ofsted judgement; an ungraded visit never replaces it. ungradedVisit is
     # null here (the fixture schools have no ungraded outcome); its {year, outcome} shape is covered
     # by StandingGradeTests in test_market_depth.py.
-    *(f"schools.nearest.[].standingInspection.{field}" for field in ("grade", "framework", "year")),
+    *(f"schools.nearest.[].standingInspection.{field}" for field in ("grade", "framework", "year",
+                                                                         "inspectionDate", "verifyUrl", "note")),
+    # latestVisitDate / latestVisitOutcome (a newer ungraded visit) are absent here: StandingInspectionTests in
+    # test_schools.py cover them.
     "schools.nearest.[].standingInspection.ungradedVisit",
     # #226: the newest report card whole; null here (the fixture schools carry legacy grades), its
     # {year, areas, safeguarding} shape is covered by StandingGradeTests in test_market_depth.py.
@@ -194,7 +197,9 @@ class MinimisationTests(unittest.TestCase):
 HOME_PRICES_ENVELOPE_FIELDS = {"schemaVersion", "productReleaseId", "dataMode", "value", "confidence",
                                "evidence", "sources", "caveats"}
 HOME_PRICES_VALUE_FIELDS = {"uprn", "addressId", "displayAddress", "postcode", "areas", "sales",
-                            "areaPrices", "valuation", "location", "locationPrecision", "facts", "withheld"}
+                            "areaPrices", "valuation", "location", "locationPrecision", "facts", "withheld",
+                            # The neighbourhood's typical sale price (an area figure).
+                            "typicalPrice"}
 
 
 if __name__ == "__main__":

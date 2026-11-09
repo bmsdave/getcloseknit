@@ -10,7 +10,7 @@
  * sales and theirs (?sales=…, the same way) and the crime categories turned off (?crime-off=a,b).
  * Old saved strings stay readable (absent params are defaults), so the key is not bumped.
  */
-import type { LegendScaleMode } from "./legend-scale";
+import { type LegendScaleMode, opensOnRank } from "./legend-scale";
 import { COLLISION_YEARS, DEFAULT_COLLISION_VIEW, ROAD_USERS, SEVERITIES, type CollisionLight, type CollisionView, type RoadUser } from "./map-collisions";
 import { DEFAULT_PLACE_VIEW, placesFromQuery, type PlaceView } from "./map-place-layers";
 import { GROWTH_YEARS, PROPERTY_TYPES, type SaleView } from "./map-sale-layers";
@@ -29,7 +29,7 @@ const SHOW_PARAMS = ["places", "stations", "mine", "trees", "cycle", "collisions
 /** Schools and their filters go together: a link that names any of them sets all three. */
 const SCHOOL_GROUP = ["schools", "ofsted", "top10", "alevel"] as const;
 /** Never taken from the saved setup: what to select is the link's (a bare "/" opens with no area). */
-const LINK_ONLY = ["selected", "uprn", "address"] as const;
+const LINK_ONLY = ["selected", "uprn", "address", "reach", "reachBand", "reachMinutes"] as const;
 
 /**
  * The setup to open the map with: `link` is the address's query (with or without "?"), `saved` the
@@ -259,9 +259,12 @@ export const DEFAULT_LAYER = "price-per-square-metre";
 /** The default layer opens on its London rank (owner decision): actual £/m² reads all red at first open. */
 export const DEFAULT_SCALE_MODE: LegendScaleMode = "percentile";
 
-/** The scale a layer opens on when the address names none: rank for the default layer, actual values elsewhere. */
+/**
+ * The scale a layer opens on when the address names none: rank for the default layer and RANK_FIRST_LAYERS
+ * (Refusals, Renovation), actual values elsewhere.
+ */
 export function defaultScaleMode(layer: string): LegendScaleMode {
-  return layer === DEFAULT_LAYER ? DEFAULT_SCALE_MODE : "linear";
+  return layer === DEFAULT_LAYER || opensOnRank(layer) ? "percentile" : "linear";
 }
 
 export function isDefaultLayers(setup: LayerSetup, latestPeriod: string, defaultWindow: number): boolean {

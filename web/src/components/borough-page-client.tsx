@@ -51,7 +51,6 @@ export function BoroughAreas({ rows, initial, scope = "London" }: { rows: readon
     url.searchParams.set("sort", sort);
     window.history.replaceState(window.history.state, "", url);
   }, [sort]);
-  const shown = all ? sorted : sorted.slice(0, FIRST_AREAS);
   return (
     <div className="borough-areas" data-testid="borough-areas">
       <div className="borough-areas__sort" role="group" aria-label="Sort areas">
@@ -65,8 +64,9 @@ export function BoroughAreas({ rows, initial, scope = "London" }: { rows: readon
         Against {scope}: to the right is safer, better schools, pricier. The tick is {scope}&apos;s middle.
       </p>
       <ol className="borough-areas__list" data-testid="borough-areas-list">
-        {shown.map((row) => (
-          <li key={row.id} className="borough-areas__row" data-testid="borough-area">
+        {/* Every area is a link in the server HTML (SEO audit finding 11); past the first few they stay hidden until Show all. */}
+        {sorted.map((row, index) => (
+          <li key={row.id} className="borough-areas__row" data-testid="borough-area" hidden={!all && index >= FIRST_AREAS}>
             <Link className="borough-areas__name" href={row.href}>
               <strong>{row.name}</strong>
               {row.note && <small>{row.note}</small>}

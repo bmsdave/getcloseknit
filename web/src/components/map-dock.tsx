@@ -24,6 +24,8 @@ interface MapDockProps {
   onSnap: (next: SheetSnap) => void;
   /** What the area row holds: nothing yet, an area's evidence, or the match ranking. */
   area: DockArea;
+  /** An area's evidence (not a school or a tapped place): a phone's half holds room for its peek until measured. */
+  brief?: boolean;
   /** "Area name · value" (or a tapped place) for the peek row; null while unknown. */
   summary: string | null;
   /** With nothing chosen, the peek's "Try an example" (the ready-made search). */
@@ -91,6 +93,7 @@ export function MapDock(props: MapDockProps) {
       data-expanded={expanded}
       data-snap={snap}
       data-area={props.area}
+      data-brief={props.brief || undefined}
       data-entering={entering || undefined}
       style={peekFit ? ({ "--sheet-fit": `${peekFit}px` } as CSSProperties) : undefined}
       onAnimationEnd={(event) => { if (event.target === event.currentTarget) setEntering(false); }}
@@ -102,7 +105,7 @@ export function MapDock(props: MapDockProps) {
       <button
         type="button"
         className="dock-grip"
-        data-testid="sheet-handle"
+        data-control="map.area-grip" data-testid="sheet-handle"
         aria-expanded={expanded}
         aria-label={`Panel size: ${SNAP_NAMES[snap]}`}
         onClick={() => setSnap(snapAfterTap(snap))}
@@ -125,7 +128,7 @@ export function MapDock(props: MapDockProps) {
           <button
             type="button"
             className="dock-toggle"
-            data-testid="evidence-sheet-close"
+            data-control="map.area-close" data-testid="evidence-sheet-close"
             aria-label="Hide panel"
             aria-expanded={true}
             onClick={() => setSnap("collapsed")}
@@ -142,7 +145,7 @@ export function MapDock(props: MapDockProps) {
         <button
           type="button"
           className="dock-reopen"
-          data-testid="evidence-sheet-reopen"
+          data-control="map.area-reopen" data-testid="evidence-sheet-reopen"
           aria-expanded={false}
           aria-label={props.summary ? `Show panel: ${props.summary}` : undefined}
           onClick={() => setSnap("half")}
@@ -152,7 +155,7 @@ export function MapDock(props: MapDockProps) {
         </button>
       )}
       {!expanded && props.area === "empty" && props.onExample && (
-        <button type="button" className="dock-example" data-testid="dock-example" onClick={props.onExample}>Try an example</button>
+        <button type="button" className="dock-example" data-control="map.example" data-testid="dock-example" onClick={props.onExample}>Try an example</button>
       )}
     </aside>
   );

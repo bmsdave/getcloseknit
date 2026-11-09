@@ -136,6 +136,35 @@ class LoaderShapeTests(unittest.TestCase):
             self.assertTrue(caveat)
 
 
+
+class StageTests(unittest.TestCase):
+    """2026-10-30: the load wrote src-ofsted-mi-ytd-2026-09-30 rows no release held, so answers lacked them."""
+
+    def staged(self, used, active):
+        class Cursor:
+            def execute(self, sql, params=None):
+                return iter([{"source_release_id": release} for release in sorted(active)])
+
+        calls = {}
+        fake = type(sys)("stage_release")
+        fake.stage = lambda cur, label, new, replace=(): calls.update(label=label, new=new, replace=replace) or "rel-x"
+        with mock.patch.dict(sys.modules, {"stage_release": fake}):
+            release = history.stage(Cursor(), set(used))
+        return release, calls
+
+    def test_new_files_are_staged_in_place_of_the_monthly_file_a_later_one_took_over(self):
+        release, calls = self.staged(
+            used={"src-ofsted-mi-ytd-2026-09-30", "src-ofsted-inspections-2024-25", "src-ofsted-latest-inspections-2026-10"},
+            active={"src-ofsted-mi-ytd-2026-08-31", "src-ofsted-inspections-2024-25",
+                    "src-ofsted-latest-inspections-2026-09", "src-ons-pipr-2026-10-england"})
+        self.assertEqual(release, "rel-x")
+        self.assertEqual(calls, {"label": "ofsted", "replace": ("src-ofsted-mi-ytd-2026-08-31",),
+                                 "new": ["src-ofsted-latest-inspections-2026-10", "src-ofsted-mi-ytd-2026-09-30"]})
+
+    def test_nothing_is_staged_when_the_active_release_holds_every_file(self):
+        used = {"src-ofsted-mi-ytd-2026-09-30"}
+        self.assertEqual(self.staged(used, used | {"src-other"}), (None, {}))
+
 RAW = Path(os.path.expanduser("~/data/ofsted-history"))
 
 

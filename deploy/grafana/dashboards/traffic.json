@@ -1,0 +1,3628 @@
+{
+  "uid": "close-knit-traffic",
+  "title": "Close Knit · Traffic and bots",
+  "description": "All site traffic by category: health by group, bans, AI training, SEO and search bots, assistants and MCP, and people (docs/product-analytics.md).",
+  "tags": [
+    "close-knit"
+  ],
+  "editable": false,
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "traffic",
+        "label": "Traffic",
+        "type": "custom",
+        "multi": true,
+        "includeAll": false,
+        "description": "Live = people and their assistants; Team = our own checks and visits; Tech = scanners and scripts.",
+        "query": "Live : live, Team : team, Tech : tech",
+        "current": {
+          "text": [
+            "Live"
+          ],
+          "value": [
+            "live"
+          ]
+        },
+        "options": [
+          {
+            "text": "Live",
+            "value": "live",
+            "selected": true
+          },
+          {
+            "text": "Team",
+            "value": "team",
+            "selected": false
+          },
+          {
+            "text": "Tech",
+            "value": "tech",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "close-knit"
+      ],
+      "asDropdown": false,
+      "title": "Dashboards"
+    }
+  ],
+  "panels": [
+    {
+      "type": "row",
+      "title": "Health: requests, success rate and speed by group",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 1
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per hour by group",
+      "description": "people (browsers whose page ran), mcp-clients (scripts on /mcp that name no bot), good-bots (search, AI search, assistants, previews, MCP directories, monitors), bad-bots (training, SEO, refused search, spoofers, other named bots, scanners, browsers that never ran the page, scripts anywhere else), unknown (browsers that loaded the assets and sent no usage batch, perhaps a person with analytics off). From the access log, our own requests left out.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT hour AS time, audience AS metric, sum(requests) AS value FROM traffic_hourly WHERE $__timeFilter(hour) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 2
+    },
+    {
+      "type": "timeseries",
+      "title": "p95 response time by group",
+      "description": "Pages, API and MCP: the upper limit of the time bucket holding the 95th percentile, so an estimate (30 s = over 10 s).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT hour AS time, audience AS metric, CASE WHEN sum(ms_100) >= 0.95 * sum(requests) THEN 100 WHEN sum(ms_100 + ms_300) >= 0.95 * sum(requests) THEN 300 WHEN sum(ms_100 + ms_300 + ms_1000) >= 0.95 * sum(requests) THEN 1000 WHEN sum(ms_100 + ms_300 + ms_1000 + ms_3000) >= 0.95 * sum(requests) THEN 3000 WHEN sum(ms_100 + ms_300 + ms_1000 + ms_3000 + ms_10000) >= 0.95 * sum(requests) THEN 10000 ELSE 30000 END AS value FROM traffic_hourly WHERE $__timeFilter(hour) AND target NOT IN ('asset', 'other', 'go', 'trap', 'robots-txt', 'well-known', 'sitemap', 'llms-txt', 'openapi') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 3
+    },
+    {
+      "type": "timeseries",
+      "title": "Success rate by group, every 3 hours",
+      "description": "Answered, of answered + failed + refused, one point per 3 hours: an hour alone has too few requests to read. Failed: 5xx, the \"didn't load\" page, a client that gave up after 10 s. Refused: 403, 429. 404s, other 4xx and quick cancels are left out. Bad bots are left out: refusing them is the block working.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(hour, '3h') AS time, audience AS metric, sum(ok)::float / nullif(sum(ok + failed + refused), 0) AS value FROM traffic_hourly WHERE $__timeFilter(hour) AND audience <> 'bad-bots' GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 4
+    },
+    {
+      "type": "timeseries",
+      "title": "Page cache hit rate by group, every 3 hours",
+      "description": "Of the requests that pass nginx, the share it answered from its copy (X-Cache HIT, STALE or UPDATING, migration 156). Hours before that column hold 0. The rest rendered or read the API. Warm-up runs are not here: they go straight to nginx. docs/edge-cache.md, tools/cache-report.sh.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(hour, '3h') AS time, audience AS metric, sum(cache_hits)::float / nullif(sum(requests), 0) AS value FROM traffic_hourly WHERE $__timeFilter(hour) AND target NOT IN ('mcp', 'well-known', 'openapi', 'go') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 5
+    },
+    {
+      "type": "table",
+      "title": "What is failing",
+      "description": "Worst first, people and good bots above bad bots (they have no success rate). didn't load is inside failed. Which bot: the bot rows below.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 10
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT audience AS \"group\", target AS page, sum(requests) AS requests, sum(failed) AS failed, sum(shells) AS \"didn't load\", sum(refused) AS refused, sum(not_found) AS \"404\", CASE WHEN audience <> 'bad-bots' THEN round((sum(ok)::float / nullif(sum(ok + failed + refused), 0))::numeric, 4) END AS success, CASE WHEN sum(ms_100) >= 0.95 * sum(requests) THEN 100 WHEN sum(ms_100 + ms_300) >= 0.95 * sum(requests) THEN 300 WHEN sum(ms_100 + ms_300 + ms_1000) >= 0.95 * sum(requests) THEN 1000 WHEN sum(ms_100 + ms_300 + ms_1000 + ms_3000) >= 0.95 * sum(requests) THEN 3000 WHEN sum(ms_100 + ms_300 + ms_1000 + ms_3000 + ms_10000) >= 0.95 * sum(requests) THEN 10000 ELSE 30000 END AS \"p95 ms\" FROM traffic_hourly WHERE $__timeFilter(hour) GROUP BY 1, 2 ORDER BY audience = 'bad-bots', sum(failed + refused) DESC, requests DESC LIMIT 40"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 6
+    },
+    {
+      "type": "row",
+      "title": "Bad bots: what they are and how much gets through",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 7
+    },
+    {
+      "type": "timeseries",
+      "title": "Bad bots: requests per hour by section",
+      "description": "training and seo (named crawlers), refused-search, spoofed-bots (a bot naming an operator that publishes its addresses, from outside them), other-bots (any other named bot), scanners (over 20% 404s), disguised-browsers (a browser's user agent, page never ran), scripts (no bot named, not on MCP).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT hour AS time, section AS metric, sum(requests) AS value FROM traffic_hourly WHERE $__timeFilter(hour) AND audience = 'bad-bots' GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 8
+    },
+    {
+      "type": "timeseries",
+      "title": "Bad bots: success rate by section, every 3 hours",
+      "description": "What they got of what they asked for. Here lower is better: a refusal is the block working.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroup(hour, '3h') AS time, section AS metric, sum(ok)::float / nullif(sum(ok + failed + refused), 0) AS value FROM traffic_hourly WHERE $__timeFilter(hour) AND audience = 'bad-bots' GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          },
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 9
+    },
+    {
+      "type": "table",
+      "title": "Bad bots by section",
+      "description": "Success is what they got: a training bot near 0 means the block works, near 100% means it does not.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT section, sum(requests) AS requests, sum(ok) AS served, sum(refused) AS refused, sum(failed) AS failed, sum(not_found) AS \"404\", round((sum(ok)::float / nullif(sum(ok + failed + refused), 0))::numeric, 4) AS success, CASE WHEN sum(ms_100) >= 0.95 * sum(requests) THEN 100 WHEN sum(ms_100 + ms_300) >= 0.95 * sum(requests) THEN 300 WHEN sum(ms_100 + ms_300 + ms_1000) >= 0.95 * sum(requests) THEN 1000 WHEN sum(ms_100 + ms_300 + ms_1000 + ms_3000) >= 0.95 * sum(requests) THEN 3000 WHEN sum(ms_100 + ms_300 + ms_1000 + ms_3000 + ms_10000) >= 0.95 * sum(requests) THEN 10000 ELSE 30000 END AS \"p95 ms\" FROM traffic_hourly WHERE $__timeFilter(hour) AND audience = 'bad-bots' GROUP BY 1 ORDER BY requests DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 10
+    },
+    {
+      "type": "row",
+      "title": "All traffic: bots and people by kind",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 11
+    },
+    {
+      "type": "timeseries",
+      "title": "Bot requests per day by kind",
+      "description": "training, seo, search, ai-search, assistant, preview, mcp-registry, other (any other bot); unnamed = browsers and scripts, counted only at the crawler trap and for 403s. From the access log, our own requests left out.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, kind AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 12
+    },
+    {
+      "type": "timeseries",
+      "title": "MB downloaded per day by kind",
+      "description": "Bytes served to each kind of bot per day, in MB.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, kind AS metric, sum(bytes) / 1e6 AS value FROM crawler_daily WHERE $__timeFilter(day) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "decmbytes",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 13
+    },
+    {
+      "type": "row",
+      "title": "Bans: the crawler trap and 403s",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 14
+    },
+    {
+      "type": "stat",
+      "title": "Trap visits",
+      "description": "Requests for the hidden link robots.txt disallows (/full-index), by anyone but us.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(requests) FROM crawler_daily WHERE $__timeFilter(day) AND target = 'trap'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 15
+    },
+    {
+      "type": "stat",
+      "title": "Banned at the trap",
+      "description": "Trap visits answered 403: the visitor was banned for 24 h (or already was). A browser or a bot that names itself is never banned (FLAGS.md CLOSE_KNIT_TRAP_FREE_CRAWL).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 54,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(forbidden) FROM crawler_daily WHERE $__timeFilter(day) AND target = 'trap'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 16
+    },
+    {
+      "type": "stat",
+      "title": "403s to refused bots",
+      "description": "Training and SEO crawlers refused by flags CLOSE_KNIT_AI_TRAINING_CRAWL and CLOSE_KNIT_SEO_CRAWL.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 54,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(forbidden) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('training', 'seo')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 17
+    },
+    {
+      "type": "stat",
+      "title": "403s to banned clients",
+      "description": "Pages, API and MCP answered 403 to anyone else: mostly clients the trap banned.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 54,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(forbidden) FROM crawler_daily WHERE $__timeFilter(day) AND NOT kind IN ('training', 'seo') AND target <> 'trap'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 18
+    },
+    {
+      "type": "timeseries",
+      "title": "Trap and 403s per day",
+      "description": "From the access log. Why each trap visit was or was not banned: the API's counts below.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, sum(requests) FILTER (WHERE target = 'trap') AS \"trap visits\", sum(forbidden) FILTER (WHERE target = 'trap') AS \"banned at the trap\", sum(forbidden) FILTER (WHERE kind IN ('training', 'seo')) AS \"403 refused bots\", sum(forbidden) FILTER (WHERE NOT kind IN ('training', 'seo') AND target <> 'trap') AS \"403 banned clients\" FROM crawler_daily WHERE $__timeFilter(day) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 19
+    },
+    {
+      "type": "timeseries",
+      "title": "403s per day by kind",
+      "description": "unnamed = a browser or a script (its user agent names no bot).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 58,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, kind AS metric, sum(forbidden) AS value FROM crawler_daily WHERE $__timeFilter(day) AND forbidden > 0 GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 20
+    },
+    {
+      "type": "table",
+      "title": "Who met the trap or a 403",
+      "description": "By bot name; browser and script for user agents that name none. MB: served to these rows.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 66,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT bot, kind, sum(requests) FILTER (WHERE target = 'trap') AS \"trap visits\", sum(forbidden) FILTER (WHERE target = 'trap') AS \"banned at the trap\", sum(forbidden) FILTER (WHERE target <> 'trap') AS \"403 elsewhere\", round(sum(bytes) / 1e6, 1) AS \"MB\" FROM crawler_daily WHERE $__timeFilter(day) AND (target = 'trap' OR forbidden > 0) GROUP BY 1, 2 ORDER BY 3 DESC NULLS LAST, 5 DESC LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 21
+    },
+    {
+      "type": "table",
+      "title": "Where the 403s landed",
+      "description": "The kind of page, API or MCP that answered 403.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 66,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT target AS page, sum(forbidden) AS \"403\", count(DISTINCT bot) AS bots FROM crawler_daily WHERE $__timeFilter(day) AND forbidden > 0 GROUP BY 1 ORDER BY 2 DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 22
+    },
+    {
+      "type": "timeseries",
+      "title": "Trap visits per day by outcome",
+      "description": "Counted by the API (migration 152): banned = a new 24 h ban, banned-again = a ban renewed, trap-off = flag CLOSE_KNIT_TRAP_FREE_CRAWL or a private preview; the rest were never banned: team, verified-crawler, assistant-range, own-network, browser, named-bot (FLAGS.md).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 75,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, outcome AS metric, sum(visits) AS value FROM crawler_trap_daily WHERE $__timeFilter(day) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 23
+    },
+    {
+      "type": "stat",
+      "title": "New bans",
+      "description": "Clients the trap banned for 24 h that were not banned already, as the API counted them.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 75,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(visits) FROM crawler_trap_daily WHERE $__timeFilter(day) AND outcome = 'banned'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 24
+    },
+    {
+      "type": "stat",
+      "title": "Never banned",
+      "description": "Trap visits from clients the trap never bans (by reason in the table).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 79,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(visits) FROM crawler_trap_daily WHERE $__timeFilter(day) AND outcome NOT IN ('banned', 'banned-again', 'trap-off')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 25
+    },
+    {
+      "type": "table",
+      "title": "Trap visits by outcome and network",
+      "description": "network: the address's family (ipv4, ipv6; none = no address). Counts only, no addresses.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 75,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT outcome, network, sum(visits) AS visits FROM crawler_trap_daily WHERE $__timeFilter(day) GROUP BY 1, 2 ORDER BY 3 DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 26
+    },
+    {
+      "type": "row",
+      "title": "AI training bots: GPTBot, ClaudeBot, Amazonbot…",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 83,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 27
+    },
+    {
+      "type": "stat",
+      "title": "Requests",
+      "description": "Crawlers collecting pages to train a model (web/src/lib/ai-crawlers.ts AI_TRAINING_CRAWLERS). In the chosen period.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 84,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(requests) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('training')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 28
+    },
+    {
+      "type": "stat",
+      "title": "MB downloaded",
+      "description": "Bytes served to them (as sent, compressed or not), in MB.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 84,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT round(sum(bytes) / 1e6, 1) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('training')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 29
+    },
+    {
+      "type": "stat",
+      "title": "403 share",
+      "description": "403s of all their requests: refused by robots rules (flags CLOSE_KNIT_AI_TRAINING_CRAWL, CLOSE_KNIT_SEO_CRAWL) or banned by the crawler trap.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 84,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(forbidden)::float / nullif(sum(requests), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('training')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 30
+    },
+    {
+      "type": "stat",
+      "title": "Shell share",
+      "description": "Data pages (area, property, postcode, sector, school) answered 2xx so small they are the \"didn't load\" page, not the page.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 84,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('training')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 31
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per day by bot",
+      "description": "One name per bot.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 88,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, bot AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('training') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 32
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per day by status",
+      "description": "Status classes of their requests per day.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 88,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, status_class AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('training') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 33
+    },
+    {
+      "type": "table",
+      "title": "Top bots",
+      "description": "403 and 503 are within 4xx and 5xx. Shell share: of their 2xx data pages.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 96,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT bot, kind, sum(requests) AS requests, sum(requests) FILTER (WHERE status_class = '2xx') AS \"2xx\", sum(requests) FILTER (WHERE status_class = '3xx') AS \"3xx\", sum(requests) FILTER (WHERE status_class = '4xx') AS \"4xx\", sum(forbidden) AS \"403\", sum(requests) FILTER (WHERE status_class = '5xx') AS \"5xx\", sum(unavailable) AS \"503\", round(sum(bytes) / 1e6, 1) AS \"MB\", round((sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0))::numeric, 3) AS \"shell share\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('training') GROUP BY 1, 2 ORDER BY requests DESC LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 34
+    },
+    {
+      "type": "table",
+      "title": "Pages they read",
+      "description": "The kind of page, never its address (trap = the crawler trap's hidden link).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 96,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT target AS page, sum(requests) AS requests, sum(forbidden) AS \"403\", sum(unavailable) AS \"503\", sum(shells) AS shells, round(sum(bytes) / 1e6, 1) AS \"MB\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('training') GROUP BY 1 ORDER BY requests DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 35
+    },
+    {
+      "type": "row",
+      "title": "SEO bots: QlyzeBot, DataForSeoBot, AhrefsBot…",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 105,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 36
+    },
+    {
+      "type": "stat",
+      "title": "Requests",
+      "description": "SEO tools' crawlers (web/src/lib/ai-crawlers.ts SEO_CRAWLERS). In the chosen period.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 106,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(requests) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('seo')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 37
+    },
+    {
+      "type": "stat",
+      "title": "MB downloaded",
+      "description": "Bytes served to them (as sent, compressed or not), in MB.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 106,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT round(sum(bytes) / 1e6, 1) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('seo')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 38
+    },
+    {
+      "type": "stat",
+      "title": "403 share",
+      "description": "403s of all their requests: refused by robots rules (flags CLOSE_KNIT_AI_TRAINING_CRAWL, CLOSE_KNIT_SEO_CRAWL) or banned by the crawler trap.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 106,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(forbidden)::float / nullif(sum(requests), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('seo')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 39
+    },
+    {
+      "type": "stat",
+      "title": "Shell share",
+      "description": "Data pages (area, property, postcode, sector, school) answered 2xx so small they are the \"didn't load\" page, not the page.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 106,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('seo')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 40
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per day by bot",
+      "description": "One name per bot.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 110,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, bot AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('seo') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 41
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per day by status",
+      "description": "Status classes of their requests per day.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 110,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, status_class AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('seo') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 42
+    },
+    {
+      "type": "table",
+      "title": "Top bots",
+      "description": "403 and 503 are within 4xx and 5xx. Shell share: of their 2xx data pages.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 118,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT bot, kind, sum(requests) AS requests, sum(requests) FILTER (WHERE status_class = '2xx') AS \"2xx\", sum(requests) FILTER (WHERE status_class = '3xx') AS \"3xx\", sum(requests) FILTER (WHERE status_class = '4xx') AS \"4xx\", sum(forbidden) AS \"403\", sum(requests) FILTER (WHERE status_class = '5xx') AS \"5xx\", sum(unavailable) AS \"503\", round(sum(bytes) / 1e6, 1) AS \"MB\", round((sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0))::numeric, 3) AS \"shell share\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('seo') GROUP BY 1, 2 ORDER BY requests DESC LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 43
+    },
+    {
+      "type": "table",
+      "title": "Pages they read",
+      "description": "The kind of page, never its address (trap = the crawler trap's hidden link).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 118,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT target AS page, sum(requests) AS requests, sum(forbidden) AS \"403\", sum(unavailable) AS \"503\", sum(shells) AS shells, round(sum(bytes) / 1e6, 1) AS \"MB\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('seo') GROUP BY 1 ORDER BY requests DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 44
+    },
+    {
+      "type": "row",
+      "title": "Search bots: search engines and AI search",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 127,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 45
+    },
+    {
+      "type": "stat",
+      "title": "Requests",
+      "description": "Googlebot, Bingbot, Applebot… (search) and Claude-SearchBot, OAI-SearchBot, PerplexityBot, meta-webindexer (ai-search). Only those on their operator's published addresses, where it has any. In the chosen period.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 128,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(requests) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('search', 'ai-search')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 46
+    },
+    {
+      "type": "stat",
+      "title": "MB downloaded",
+      "description": "Bytes served to them (as sent, compressed or not), in MB.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 128,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT round(sum(bytes) / 1e6, 1) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('search', 'ai-search')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 47
+    },
+    {
+      "type": "stat",
+      "title": "503 share",
+      "description": "503s (come back later) of all their requests: a good bot getting them means the limiter is hurting indexing.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 128,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(unavailable)::float / nullif(sum(requests), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('search', 'ai-search')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 48
+    },
+    {
+      "type": "stat",
+      "title": "Shell share",
+      "description": "Data pages (area, property, postcode, sector, school) answered 2xx so small they are the \"didn't load\" page, not the page.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 128,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('search', 'ai-search')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 49
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per day by bot",
+      "description": "One name per bot.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 132,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, bot AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('search', 'ai-search') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 50
+    },
+    {
+      "type": "timeseries",
+      "title": "2xx, 5xx and 503 shares per day",
+      "description": "Shares of their requests per day. 503s rising: the limiter is slowing an index down.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 132,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, sum(requests) FILTER (WHERE status_class = '2xx')::float / nullif(sum(requests), 0) AS \"2xx\", sum(requests) FILTER (WHERE status_class = '5xx')::float / nullif(sum(requests), 0) AS \"5xx\", sum(unavailable)::float / nullif(sum(requests), 0) AS \"503\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('search', 'ai-search') GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 51
+    },
+    {
+      "type": "table",
+      "title": "Top bots",
+      "description": "403 and 503 are within 4xx and 5xx. Shell share: of their 2xx data pages.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 140,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT bot, kind, sum(requests) AS requests, sum(requests) FILTER (WHERE status_class = '2xx') AS \"2xx\", sum(requests) FILTER (WHERE status_class = '3xx') AS \"3xx\", sum(requests) FILTER (WHERE status_class = '4xx') AS \"4xx\", sum(forbidden) AS \"403\", sum(requests) FILTER (WHERE status_class = '5xx') AS \"5xx\", sum(unavailable) AS \"503\", round(sum(bytes) / 1e6, 1) AS \"MB\", round((sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0))::numeric, 3) AS \"shell share\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('search', 'ai-search') GROUP BY 1, 2 ORDER BY requests DESC LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 52
+    },
+    {
+      "type": "table",
+      "title": "Pages they read",
+      "description": "The kind of page, never its address (trap = the crawler trap's hidden link).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 140,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT target AS page, sum(requests) AS requests, sum(forbidden) AS \"403\", sum(unavailable) AS \"503\", sum(shells) AS shells, round(sum(bytes) / 1e6, 1) AS \"MB\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('search', 'ai-search') GROUP BY 1 ORDER BY requests DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 53
+    },
+    {
+      "type": "row",
+      "title": "Useful traffic: assistants, MCP and AI-referred visits",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 149,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 54
+    },
+    {
+      "type": "stat",
+      "title": "Requests",
+      "description": "Assistants fetching a page for one person's question (Claude-User, ChatGPT-User, Perplexity-User…). In the chosen period.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 150,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(requests) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('assistant')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 55
+    },
+    {
+      "type": "stat",
+      "title": "MB downloaded",
+      "description": "Bytes served to them (as sent, compressed or not), in MB.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 150,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT round(sum(bytes) / 1e6, 1) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('assistant')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 56
+    },
+    {
+      "type": "stat",
+      "title": "403 share",
+      "description": "403s of all their requests: refused by robots rules (flags CLOSE_KNIT_AI_TRAINING_CRAWL, CLOSE_KNIT_SEO_CRAWL) or banned by the crawler trap.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 150,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(forbidden)::float / nullif(sum(requests), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('assistant')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 57
+    },
+    {
+      "type": "stat",
+      "title": "Shell share",
+      "description": "Data pages (area, property, postcode, sector, school) answered 2xx so small they are the \"didn't load\" page, not the page.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 150,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('assistant')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 58
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per day by bot",
+      "description": "One name per bot.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 154,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, bot AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('assistant') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 59
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per day by status",
+      "description": "Status classes of their requests per day.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 154,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, status_class AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('assistant') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 60
+    },
+    {
+      "type": "table",
+      "title": "Top bots",
+      "description": "403 and 503 are within 4xx and 5xx. Shell share: of their 2xx data pages.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 162,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT bot, kind, sum(requests) AS requests, sum(requests) FILTER (WHERE status_class = '2xx') AS \"2xx\", sum(requests) FILTER (WHERE status_class = '3xx') AS \"3xx\", sum(requests) FILTER (WHERE status_class = '4xx') AS \"4xx\", sum(forbidden) AS \"403\", sum(requests) FILTER (WHERE status_class = '5xx') AS \"5xx\", sum(unavailable) AS \"503\", round(sum(bytes) / 1e6, 1) AS \"MB\", round((sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0))::numeric, 3) AS \"shell share\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('assistant') GROUP BY 1, 2 ORDER BY requests DESC LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 61
+    },
+    {
+      "type": "table",
+      "title": "Pages they read",
+      "description": "The kind of page, never its address (trap = the crawler trap's hidden link).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 162,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT target AS page, sum(requests) AS requests, sum(forbidden) AS \"403\", sum(unavailable) AS \"503\", sum(shells) AS shells, round(sum(bytes) / 1e6, 1) AS \"MB\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('assistant') GROUP BY 1 ORDER BY requests DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 62
+    },
+    {
+      "type": "stat",
+      "title": "MCP connects",
+      "description": "MCP initialize requests the server accepted, in the chosen period (Traffic box).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 171,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'mcp_connect' AND $__timeFilter(occurred_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 63
+    },
+    {
+      "type": "stat",
+      "title": "Tool calls",
+      "description": "MCP and /api/v2/tools calls, in the chosen period (Traffic box).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 171,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'tool_call' AND channel IN ('mcp', 'api') AND $__timeFilter(occurred_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 64
+    },
+    {
+      "type": "stat",
+      "title": "People from AI answers",
+      "description": "People who arrived from an assistant's answer or a link one of our MCP tools gave.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 171,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(DISTINCT coalesce(visitor_id::text, session_id)) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND props->>'source_group' = 'ai' AND $__timeFilter(occurred_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 65
+    },
+    {
+      "type": "stat",
+      "title": "MCP conversations",
+      "description": "Distinct MCP sessions with a tool call.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 171,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(DISTINCT session_id) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'tool_call' AND channel = 'mcp' AND $__timeFilter(occurred_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 66
+    },
+    {
+      "type": "timeseries",
+      "title": "MCP and AI-referred visits per day",
+      "description": "Live traffic by default (the Traffic box).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 175,
+        "w": 16,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroupAlias(occurred_at, 1d), count(*) FILTER (WHERE name = 'mcp_connect') AS \"MCP connects\", count(*) FILTER (WHERE name = 'tool_call' AND channel IN ('mcp', 'api')) AS \"tool calls\", count(DISTINCT coalesce(visitor_id::text, session_id)) FILTER (WHERE name = 'page_view' AND props->>'source_group' = 'ai') AS \"people from AI\" FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name IN ('mcp_connect', 'tool_call', 'page_view') AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 67
+    },
+    {
+      "type": "table",
+      "title": "AI-referred visits by source",
+      "description": "One name per engine; mcp = links from our tools.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 175,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT props->>'source' AS source, count(DISTINCT coalesce(visitor_id::text, session_id)) AS people, count(*) AS \"page views\" FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND name = 'page_view' AND props->>'source_group' = 'ai' AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY people DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 68
+    },
+    {
+      "type": "row",
+      "title": "Live users: people on the web",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 183,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 69
+    },
+    {
+      "type": "stat",
+      "title": "People",
+      "description": "Distinct anonymous browser ids in the chosen period.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 184,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(DISTINCT visitor_id) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND $__timeFilter(occurred_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 70
+    },
+    {
+      "type": "stat",
+      "title": "Visits",
+      "description": "A visit ends after 30 idle minutes.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 184,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(DISTINCT session_id) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND $__timeFilter(occurred_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 71
+    },
+    {
+      "type": "stat",
+      "title": "Page views",
+      "description": "Pages people opened.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 184,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND name = 'page_view' AND $__timeFilter(occurred_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 72
+    },
+    {
+      "type": "stat",
+      "title": "Pages per visit",
+      "description": "Page views per visit.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 184,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT count(*)::float / nullif(count(DISTINCT session_id), 0) FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND name = 'page_view' AND $__timeFilter(occurred_at)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 73
+    },
+    {
+      "type": "timeseries",
+      "title": "People and visits per day",
+      "description": "Live people by default (the Traffic box).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 188,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroupAlias(occurred_at, 1d), count(DISTINCT visitor_id) AS \"people\", count(DISTINCT session_id) AS \"visits\" FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 74
+    },
+    {
+      "type": "timeseries",
+      "title": "People per day by where they came from",
+      "description": "ai = an assistant's answer or our MCP links; search = a search engine.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 188,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT $__timeGroupAlias(occurred_at, 1d), coalesce(props->>'source_group', 'direct or other') AS metric, count(DISTINCT visitor_id) AS value FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND name = 'page_view' AND $__timeFilter(occurred_at) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 75
+    },
+    {
+      "type": "table",
+      "title": "Pages people open",
+      "description": "The first part of the path: area, postcode, property, agents…",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 196,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT coalesce(nullif(split_part(props->>'path', '/', 2), ''), 'home') AS page, count(*) AS \"page views\", count(DISTINCT visitor_id) AS people FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND name = 'page_view' AND $__timeFilter(occurred_at) GROUP BY 1 ORDER BY 2 DESC LIMIT 20"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 76
+    },
+    {
+      "type": "table",
+      "title": "Where people come from",
+      "description": "One name per source (web/src/lib/usage.ts sourceName).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 196,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT coalesce(props->>'source', 'direct') AS source, coalesce(props->>'source_group', '') AS \"group\", count(DISTINCT visitor_id) AS people, count(*) AS \"page views\" FROM product_event WHERE coalesce(props->>'traffic', 'live') IN ($traffic) AND channel = 'web' AND name = 'page_view' AND $__timeFilter(occurred_at) GROUP BY 1, 2 ORDER BY people DESC LIMIT 20"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 77
+    },
+    {
+      "type": "row",
+      "title": "Other bots: link previews, MCP registries, spoofers, the rest",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 205,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 78
+    },
+    {
+      "type": "stat",
+      "title": "Requests",
+      "description": "Link previews (Slack, LinkedIn…), MCP directories (Smithery, Glama, mcpbeat…), spoofers (kind spoofed-bots, under the name they claim, outside its operator's published addresses) and any other bot under its own name. In the chosen period.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 206,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(requests) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('preview', 'mcp-registry', 'spoofed-bots', 'other')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 79
+    },
+    {
+      "type": "stat",
+      "title": "MB downloaded",
+      "description": "Bytes served to them (as sent, compressed or not), in MB.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 206,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT round(sum(bytes) / 1e6, 1) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('preview', 'mcp-registry', 'spoofed-bots', 'other')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 80
+    },
+    {
+      "type": "stat",
+      "title": "403 share",
+      "description": "403s of all their requests: refused by robots rules (flags CLOSE_KNIT_AI_TRAINING_CRAWL, CLOSE_KNIT_SEO_CRAWL) or banned by the crawler trap.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 206,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(forbidden)::float / nullif(sum(requests), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('preview', 'mcp-registry', 'spoofed-bots', 'other')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 81
+    },
+    {
+      "type": "stat",
+      "title": "Shell share",
+      "description": "Data pages (area, property, postcode, sector, school) answered 2xx so small they are the \"didn't load\" page, not the page.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 206,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0) FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('preview', 'mcp-registry', 'spoofed-bots', 'other')"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      },
+      "id": 82
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per day by bot",
+      "description": "One name per bot.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 210,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, bot AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('preview', 'mcp-registry', 'spoofed-bots', 'other') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 83
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests per day by status",
+      "description": "Status classes of their requests per day.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 210,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT day::timestamptz AS time, status_class AS metric, sum(requests) AS value FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('preview', 'mcp-registry', 'spoofed-bots', 'other') GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 30,
+            "lineWidth": 2,
+            "pointSize": 5,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "id": 84
+    },
+    {
+      "type": "table",
+      "title": "Top bots",
+      "description": "403 and 503 are within 4xx and 5xx. Shell share: of their 2xx data pages.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 218,
+        "w": 16,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT bot, kind, sum(requests) AS requests, sum(requests) FILTER (WHERE status_class = '2xx') AS \"2xx\", sum(requests) FILTER (WHERE status_class = '3xx') AS \"3xx\", sum(requests) FILTER (WHERE status_class = '4xx') AS \"4xx\", sum(forbidden) AS \"403\", sum(requests) FILTER (WHERE status_class = '5xx') AS \"5xx\", sum(unavailable) AS \"503\", round(sum(bytes) / 1e6, 1) AS \"MB\", round((sum(shells)::float / nullif(sum(requests) FILTER (WHERE status_class = '2xx' AND target IN ('area', 'property', 'postcode', 'sector', 'school')), 0))::numeric, 3) AS \"shell share\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('preview', 'mcp-registry', 'spoofed-bots', 'other') GROUP BY 1, 2 ORDER BY requests DESC LIMIT 30"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 85
+    },
+    {
+      "type": "table",
+      "title": "Pages they read",
+      "description": "The kind of page, never its address (trap = the crawler trap's hidden link).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "close-knit-analytics"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 218,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "close-knit-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT target AS page, sum(requests) AS requests, sum(forbidden) AS \"403\", sum(unavailable) AS \"503\", sum(shells) AS shells, round(sum(bytes) / 1e6, 1) AS \"MB\" FROM crawler_daily WHERE $__timeFilter(day) AND kind IN ('preview', 'mcp-registry', 'spoofed-bots', 'other') GROUP BY 1 ORDER BY requests DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 86
+    }
+  ]
+}

@@ -12,7 +12,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Before changing any UI, CSS, chart, map style or icon, read `../DESIGN.md` and follow it:
 - Use tokens only, in both Day and Night.
-- Charts are satin stitch, lines stem stitch, icons plied yarn, places plain dots (`Dot`), all from `src/components/knit`; never a texture, never system emoji.
+- Charts are plain rounded blocks, lines stem stitch, icons one round-capped strand, places plain dots (`Dot`), all from `src/components/knit`; never a texture, never system emoji.
+- Every public page's raw HTML stays under 500 KB (`node scripts/page-weight.mjs`, `--base <origin>` for a live site): server-drawn SVG is sent twice (markup and RSC payload), so keep it to a few shapes.
 - Only the primary action and the chosen tag carry a running stitch; silhouettes stay solid with no gaps between stitches.
 - The map stays real; knitting goes only on objects on top of it (yarn routes, dot places, the house).
 - One font: Bricolage Grotesque.

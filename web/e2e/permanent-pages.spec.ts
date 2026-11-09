@@ -8,7 +8,7 @@ import { openTopMenu } from "./top-bar";
 // ids must be an honest 404 rather than an empty map.
 test("a permanent area page is the full area page, one click from the map", async ({ page }) => {
   await page.goto("/area/lsoa/E01000001");
-  await expect(page).toHaveTitle(/St James's · SW1A/);
+  await expect(page).toHaveTitle(/St James's, SW1A/);
   await expect(page.getByTestId("area-full-page")).toBeVisible();
   await expect(page.getByTestId("area-page-title")).toContainText(/St James's|Westminster/);
   await expect(page.getByTestId("open-on-map")).toHaveAttribute("href", /\/\?selected=uk%3Alsoa%3AE01000001/);
@@ -30,8 +30,8 @@ test("unknown or malformed area ids are 404s", async ({ request }) => {
 test("a postcode page lists every recorded sale with its numbers and links the area", async ({ page }) => {
   await page.goto("/postcode/sw1a-1ab");
   // G-E22: the neighbourhood by name, without its own district (the postcode says where it is).
-  await expect(page).toHaveTitle(/^SW1A 1AB · St James's · Close Knit$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SW1A 1AB");
+  await expect(page).toHaveTitle(/^SW1A 1AB house prices, St James's · Close Knit$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SW1A 1AB house prices");
 
   // The infographics answer "what are homes like and what do they cost" first.
   await expect(page.getByTestId("postcode-typical-price")).toContainText("£");
@@ -43,8 +43,8 @@ test("a postcode page lists every recorded sale with its numbers and links the a
   await expect(page.getByTestId("postcode-hero")).not.toContainText("Every sale since");
   await expect(page.getByTestId("postcode-sources")).toHaveCount(1);
   // Three chart panels, "Is the asking price fair?" (#16) and the borough's private rents.
-  // PR #128 (v4.3 homes pages): Homes here at the top is a panel too.
-  await expect(page.locator(".postcode-panel h2")).toHaveCount(6);
+  // PR #128 (v4.3 homes pages): Homes here at the top is a panel too; the FAQ (SEO board item 5) closes the figures.
+  await expect(page.locator(".postcode-panel h2")).toHaveCount(7);
   await expect(page.locator(".postcode-panel h2", { hasText: /^Private rents in / })).toHaveCount(1);
   await expect(page.locator(".postcode-panel h2", { hasText: "Is the asking price fair?" })).toHaveCount(1);
 
@@ -91,7 +91,7 @@ test("llms.txt tells agents where the pages and the structured data are", async 
   expect(response.status()).toBe(200);
   expect(response.headers()["content-type"]).toContain("text/plain");
   const body = await response.text();
-  expect(body).toContain("/area/{lsoa|msoa|borough}/{code}");
+  expect(body).toContain("/area/{lsoa|msoa|lad}/{GSS code}");
   expect(body).toContain("/postcode/{POSTCODE}");
   // The JSON endpoints beyond /api/v1/metrics are listed only with an evidence API (lib/llms-txt.ts hasApi);
   // the test server has none.

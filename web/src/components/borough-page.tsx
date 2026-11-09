@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
-import { AreaFaq, AreaUnavailable, DemoNote } from "./area-pages";
+import { AreaAnswer, FaqBlock } from "./area-answer";
+import { AreaUnavailable, DemoNote } from "./area-pages";
 import { AreaPageActions } from "./area-save-actions";
 import { KeyNumbers, SectionFrame, type MaybeRow } from "./area-section-frame";
 import { AreaVerdict } from "./area-standouts";
@@ -12,11 +13,13 @@ import { BoroughAreas, BoroughLivingCosts, BoroughTiles } from "./borough-page-c
 import { Breadcrumbs, WhatsNext } from "./entity-nav";
 import { retryLaterForCrawlers } from "./unavailable-page";
 import { BreadcrumbData } from "./breadcrumb-data";
+import { HomesHere } from "./homes-here";
 import { SectionTabs, type TabSection } from "./section-tabs";
 import { SiteHeader } from "./site-header";
-import { friendlyTitle } from "@/lib/area-labels";
+import { areaFaq, areaIntro } from "@/lib/area-answer";
+import { AREA_SEARCH_WORDS, friendlyTitle } from "@/lib/area-labels";
 import {
-  areaFacts, areaPath, breadcrumb, countOf, descendants, formatCrimeRate, formatPercent, formatPerSquareMetre, indexScopeName, LONDON, median, neighbourhoodsWithPrice,
+  areaFacts, areaPath, breadcrumb, buildFaq, countOf, descendants, formatCrimeRate, formatPercent, formatPerSquareMetre, indexScopeName, LONDON, median, neighbourhoodsWithPrice,
   type AreaFacts, type AreaIndex, type PageMetricId,
 } from "@/lib/area-pages";
 import { loadAreaProfile, loadAreaPages } from "@/lib/area-pages-data";
@@ -25,7 +28,8 @@ import { compareHref } from "@/lib/compare-table";
 import type { GeographyId } from "@/lib/contracts";
 import { serverDefaults, serverStandouts } from "@/lib/deployment";
 import { findLikeHref } from "@/lib/profile-state";
-import { areaCrumbs, upLinks } from "@/lib/entity-nav";
+import { busiestDistricts } from "@/lib/listing-links";
+import { agentsLink, areaCrumbs, upLinks } from "@/lib/entity-nav";
 import { formatPounds, regionShare } from "@/lib/evidence-format";
 import { REAL_PILOT_RELEASE } from "@/lib/map-state";
 import { formatPoundsShort } from "@/lib/market";
@@ -135,6 +139,10 @@ export async function BoroughPage({ geography, sort }: { geography: GeographyId;
   const region = indexScopeName(index);
   const units = unitsOf(region);
   const unit = unitOf(region);
+  const intro = areaIntro(standouts ?? null, "lad", london?.crime?.value ?? null);
+  // The answer card's questions, then the borough's deprivation (the official index of its neighbourhoods) when known.
+  const faq = areaFaq(name, standouts ?? null, "lad",
+    facts.deprivation ? buildFaq(facts, london).filter((item) => item.id === "deprivation") : []);
   return (
     <AreaWords london={region === "London"}>
     <main className="methodology area-page area-full borough-page" data-testid="area-guide-page">
@@ -143,8 +151,9 @@ export async function BoroughPage({ geography, sort }: { geography: GeographyId;
         <div className="area-head__main">
           <Breadcrumbs crumbs={crumbs} label="Where this area sits" />
           <BreadcrumbData crumbs={crumbs} path={areaPath({ geographyId: geography })} />
-          <AreaTitle officialName={area.name} fields={area} fallback={area.name} testId="area-page-title" />
+          <AreaTitle officialName={area.name} fields={area} fallback={area.name} testId="area-page-title" words={AREA_SEARCH_WORDS} />
           <p className="area-head__borough" data-testid="area-level">{region === "London" ? "London borough" : `Local authority in ${region}`} · {countOf(lsoas.length, "neighbourhood")}</p>
+          {intro && <p className="area-intro" data-testid="area-intro">{intro}</p>}
           <AreaVerdict standouts={standouts ?? "unknown"} />
         </div>
         {/* r3 #38 (V4-17 board): ♡ · Compare · On map · ⋯ with Watch new listings, Find similar and the evidence pack. */}
@@ -152,6 +161,7 @@ export async function BoroughPage({ geography, sort }: { geography: GeographyId;
           packHref={`/area/${carrier}/${code}/pack`} homeHref={null} compareLink={compareHref("places", [geography])}
           similarHref={typical ? findLikeHref(typical) : null} watchLabel="Watch new listings" />
       </header>
+      <AreaAnswer name={name} standouts={standouts ?? null} level="lad" />
       <DemoNote mode={mode} />
       <BoroughTiles standouts={standouts} sections={sectionIds} mapHref={map} />
       <div className="area-card-body">
@@ -163,7 +173,8 @@ export async function BoroughPage({ geography, sort }: { geography: GeographyId;
           </div>
           <BoroughAreas rows={rows} initial={order} scope={region} />
         </section>
-        <PriceSection index={index} geography={geography} facts={facts} london={london} lsoas={lsoas} tile={tile} units={units} unit={unit} />
+        <PriceSection index={index} geography={geography} facts={facts} london={london} lsoas={lsoas} tile={tile} units={units} unit={unit}
+          outcodes={busiestDistricts(lsoas)} />
         <SectionFrame id="safety" title="Safety" icon="crime"
           headline={facts.crime ? `${formatCrimeRate(facts.crime.value)} / 1,000` : null}
           chip={tile("safety") ? `${tile("safety")!.display} of ${units}` : null} mapHref={mapLink(geography, "crime")}
@@ -198,13 +209,13 @@ export async function BoroughPage({ geography, sort }: { geography: GeographyId;
         <SectionFrame id="living-costs" title="Living costs" icon="income">
           <BoroughLivingCosts geographyId={geography} mode={mode} />
         </SectionFrame>
-        <div id="questions" className="borough-page__questions"><AreaFaq facts={facts} london={london} /></div>
+        <div id="questions" className="borough-page__questions"><FaqBlock items={faq} title={`Questions people ask about ${name}`} /></div>
       </div>
       <WhatsNext columns={{
         up: upLinks(crumbs),
         inside: [{ label: "Areas", href: "#areas" }],
         nearby: [{ label: "On map", href: map, reload: true }, { label: "Rankings", href: "/rankings" }],
-        act: [{ label: "Evidence pack", href: `/area/${carrier}/${code}/pack` }],
+        act: [{ label: "Evidence pack", href: `/area/${carrier}/${code}/pack` }, agentsLink(geography)],
       }} />
       <footer className="area-full__sources" data-testid="area-sources">
         <h2>Sources</h2>
@@ -224,9 +235,11 @@ function rowsFor(entries: readonly [StandoutTileId, string][], tile: (id: Stando
   });
 }
 
-function PriceSection({ index, geography, facts, london, lsoas, tile, units, unit }: {
+function PriceSection({ index, geography, facts, london, lsoas, tile, units, unit, outcodes }: {
   index: AreaIndex; geography: GeographyId; facts: AreaFacts; london: AreaFacts | null;
   lsoas: readonly { geographyId: GeographyId }[]; tile: (id: StandoutTileId) => StandoutTile | null; units: string; unit: string;
+  /** Its busiest postcode districts, for the portals' searches under the figures (as on an area page). */
+  outcodes: string[];
 }) {
   const price = tile("price");
   const region = london?.name ?? "London";
@@ -250,6 +263,7 @@ function PriceSection({ index, geography, facts, london, lsoas, tile, units, uni
         trend && { term: "1-year change", value: `${trend.percent > 0 ? "+" : trend.percent < 0 ? "−" : ""}${Math.abs(trend.percent)}%` },
         { term: "Neighbourhoods", value: neighbourhoodsWithPrice(index, lsoas) },
       ]} />
+      <HomesHere geographyId={geography} from="borough_page" outcodes={outcodes} />
     </SectionFrame>
   );
 }

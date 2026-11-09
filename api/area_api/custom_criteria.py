@@ -40,7 +40,7 @@ import threading
 from collections import OrderedDict, defaultdict
 from typing import Any, Callable, Mapping
 
-from . import kinds, personal_places, regions, release_store
+from . import kinds, nearest_grid, personal_places, regions, release_store
 from .scope import Scope, current as current_scope
 from .percentiles import competition_percentiles, regional_percentiles
 
@@ -59,6 +59,12 @@ PEOPLE_WORDS = ("cathedral", "chapel", "christian", "church", "catholic", "gurdw
 FORMULAS = ("count", "density", "per_resident", "balance", "share", "variety", "nearest")
 # Balance shrinks small counts towards "even": two kebab shops and no café is not a kebab street.
 BALANCE_PRIOR = 5
+# share: an LSOA with fewer places of either kind takes its MSOA's share (carrier msoa, quality fallback).
+SHARE_MIN_PLACES = 3
+# For assistants (strict_shares) a share on fewer places than this, at the level its value came from, reads null:
+# one independent café in an MSOA is not "100% independent". The map keeps its value.
+SHARE_MIN_SAMPLE = 5
+SHARE_TOO_FEW = f"A share on fewer than {SHARE_MIN_SAMPLE} places reads null: too few places to judge, not none."
 # Pair formulas are coloured relative to London (see legend()).
 RELATIVE_QUANTILES = (0.05, 0.25, 0.5, 0.75, 0.95)
 PAIR_FORMULAS = ("balance", "share")
@@ -381,58 +387,26 @@ def place_total(places: list[Mapping[str, Any]]) -> int:
 
 # --- Geometry ----------------------------------------------------------------------------------
 
-def metres_per_degree(lat: float) -> tuple[float, float]:
-    """WGS84 lengths of a degree of latitude and longitude at a latitude."""
-    phi = math.radians(lat)
-    return (111132.954 - 559.822 * math.cos(2 * phi) + 1.175 * math.cos(4 * phi),
-            111412.84 * math.cos(phi) - 93.5 * math.cos(3 * phi))
+metres_per_degree = nearest_grid.metres_per_degree
+_Grid = nearest_grid.Grid  # the grid moved to nearest_grid (personal_places' nearest places use it too)
 
 
-_GRID_LAT, _GRID_LON = metres_per_degree(51.5)
+def _nearest_metres(grid: nearest_grid.Grid, lon: float, lat: float) -> float | None:
+    return grid.nearest_metres(lon, lat, NEAREST_MAX_METRES)
 
 
-class _Grid:
-    """Places bucketed into square cells of ``cell`` metres (a fixed London projection)."""
-
-    def __init__(self, places: list[Mapping[str, Any]], cell: float) -> None:
-        self.cell = cell
-        self.cells: dict[tuple[int, int], list[Mapping[str, Any]]] = defaultdict(list)
-        for place in places:
-            self.cells[self._key(place["lon"], place["lat"])].append(place)
-
-    def _key(self, lon: float, lat: float) -> tuple[int, int]:
-        return int(math.floor(lon * _GRID_LON / self.cell)), int(math.floor(lat * _GRID_LAT / self.cell))
-
-    def ring(self, lon: float, lat: float, step: int):
-        """The places in the cells exactly `step` cells from the point's cell (the square's border only:
-        England has ~34,000 areas, so walking every cell of the square cost seconds)."""
-        cx, cy = self._key(lon, lat)
-        if step == 0:
-            yield from self.cells.get((cx, cy), ())
-            return
-        cells = self.cells
-        for x in range(cx - step, cx + step + 1):
-            yield from cells.get((x, cy - step), ())
-            yield from cells.get((x, cy + step), ())
-        for y in range(cy - step + 1, cy + step):
-            yield from cells.get((cx - step, y), ())
-            yield from cells.get((cx + step, y), ())
-
-
-def _nearest_metres(grid: _Grid, lon: float, lat: float) -> float | None:
-    m_lat, m_lon = metres_per_degree(lat)
-    # The grid's cells are `cell` metres wide at London's latitude and narrower further north (England reaches
-    # 55.8°N), so the search reaches as far and stops as late as the narrowest cell here needs.
-    width = grid.cell * min(1.0, m_lon / _GRID_LON)
-    best = None
-    for step in range(0, int(NEAREST_MAX_METRES / width) + 2):
-        if best is not None and (step - 1) * width * 0.99 > best:
-            break
-        for place in grid.ring(lon, lat, step):
-            distance = math.hypot((place["lon"] - lon) * m_lon, (place["lat"] - lat) * m_lat)
-            if best is None or distance < best:
-                best = distance
-    return best if best is not None and best <= NEAREST_MAX_METRES else None
+def _msoa_counts(areas: list[Mapping[str, Any]], inside: Mapping[str, list[Mapping[str, Any]]],
+                 set_ids: list[str]) -> dict[str, dict[str, int]]:
+    """{msoa id: {set: places inside its LSOAs}} for the areas whose row names their MSOA (parent_id)."""
+    totals: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for area in areas:
+        if not area.get("parent_id"):
+            continue
+        for place in inside.get(area["geography_id"], ()):
+            for set_id in set_ids:
+                if place[f"in_{set_id}"]:
+                    totals[area["parent_id"]][set_id] += _n(place)
+    return totals
 
 
 def _kinds(place: Mapping[str, Any]) -> set[str]:
@@ -447,8 +421,9 @@ def _kinds(place: Mapping[str, Any]) -> set[str]:
 def area_values(definition: Mapping[str, Any], areas: list[Mapping[str, Any]],
                 places: list[Mapping[str, Any]], km2: Mapping[str, float] | None = None,
                 residents: Mapping[str, float] | None = None) -> dict[str, dict]:
-    """{geography_id: {"value": v | None, "counts": {set: n}}} for every area: the places inside its
-    boundary (``lsoa_id``); ``km2`` is each area's size for density, ``residents`` its population for
+    """{geography_id: {"value": v | None, "counts": {set: n}, "sample": n, "carrierCounts": {set: n}}} for every
+    area: the places inside its boundary (``lsoa_id``); sample (A + B) and carrierCounts are the level's the value
+    came from (its MSOA's for a share's fallback); ``km2`` is each area's size for density, ``residents`` its population for
     per_resident (an area without one stays null), ``nearest`` measures from its point."""
     formula = definition["formula"]
     set_ids = list(definition["sets"])
@@ -459,6 +434,7 @@ def area_values(definition: Mapping[str, Any], areas: list[Mapping[str, Any]],
             inside[place["lsoa_id"]].append(place)
     nearest = _Grid([place for place in places if place["in_a"]], 500.0) if formula == "nearest" else None
     km2, residents = km2 or {}, residents or {}
+    by_msoa = _msoa_counts(areas, inside, set_ids) if formula == "share" else {}
     values = {}
     for area in areas:
         lon, lat = area["lon"], area["lat"]
@@ -466,6 +442,15 @@ def area_values(definition: Mapping[str, Any], areas: list[Mapping[str, Any]],
         counts = {set_id: sum(_n(place) for place in found if place[f"in_{set_id}"]) for set_id in set_ids}
         a, b = counts["a"], counts.get("b", 0)
         total = place_total(found)
+        msoa = by_msoa.get(area.get("parent_id"))
+        if formula == "share" and a + b < SHARE_MIN_PLACES and msoa and sum(msoa.values()) > a + b:
+            # Too few places inside the LSOA to share out (a high street often runs along its edge): its MSOA's.
+            a_msoa, b_msoa = msoa.get("a", 0), msoa.get("b", 0)
+            values[area["geography_id"]] = {"value": round(a_msoa / (a_msoa + b_msoa), 3), "counts": counts,
+                                            "sample": a_msoa + b_msoa,
+                                            "carrierCounts": {set_id: msoa.get(set_id, 0) for set_id in set_ids},
+                                            "carrier": "msoa", "carrierId": area["parent_id"], "quality": "fallback"}
+            continue
         if formula == "count":
             value = float(total)
         elif formula == "density":
@@ -483,8 +468,34 @@ def area_values(definition: Mapping[str, Any], areas: list[Mapping[str, Any]],
         else:
             metres = _nearest_metres(nearest, lon, lat)
             value = None if metres is None else round(personal_places.estimate_minutes(metres / 1000, "walk"), 1)
-        values[area["geography_id"]] = {"value": value, "counts": counts}
+        values[area["geography_id"]] = {"value": value, "counts": counts, "sample": a + b, "carrierCounts": counts}
     return values
+
+
+def strict(values: Mapping[str, Mapping[str, Any]], formula: str,
+           areas: list[Mapping[str, Any]] = ()) -> dict[str, Mapping[str, Any]]:
+    """Assistants' values: a share on fewer than SHARE_MIN_SAMPLE places takes its MSOA's share when the MSOA has
+    enough (an LSOA with 3 cafés is not judged on fewer places than its neighbour with none), else it is null (too
+    few places, not none), so it is never ranked. The cached values are not touched."""
+    if formula != "share":
+        return dict(values)
+    parent = {area["geography_id"]: area.get("parent_id") for area in areas}
+    msoa: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for key, item in values.items():
+        if parent.get(key):
+            for set_id, n in item["counts"].items():
+                msoa[parent[key]][set_id] += n
+    result = {}
+    for key, item in values.items():
+        if item["value"] is None or item["sample"] >= SHARE_MIN_SAMPLE:
+            result[key] = item
+            continue
+        wider = msoa.get(parent.get(key)) or {}
+        a, b = wider.get("a", 0), wider.get("b", 0)
+        result[key] = ({**item, "value": round(a / (a + b), 3), "sample": a + b, "carrierCounts": dict(wider),
+                        "carrier": "msoa", "carrierId": parent[key], "quality": "fallback"}
+                       if a + b >= SHARE_MIN_SAMPLE else {**item, "value": None})
+    return result
 
 
 # --- Percentiles, legend, pack ------------------------------------------------------------------
@@ -693,14 +704,16 @@ def _active_release(connection: Any) -> str:
 def _area_entry(geography_id: str, name: str, item: Mapping[str, Any], percentile: int | None,
                 titles: Mapping[str, str]) -> dict:
     return {"geographyId": geography_id, "name": name, "title": titles.get(geography_id),
-            "value": item["value"], "percentile": percentile, "counts": item["counts"]}
+            "value": item["value"], "percentile": percentile, "counts": item["counts"],
+            **{key: item[key] for key in ("carrier", "quality", "sample") if key in item}}
 
 
 def evaluate(connection: Any, definition: Any, titles: Mapping[str, str] | None = None,
              cancel: Callable[[], bool] | None = None, summary_only: bool = False,
-             scope: Scope | None = None) -> dict:
+             scope: Scope | None = None, strict_shares: bool = False) -> dict:
     """The criterion for every LSOA in the scope (custom-criterion-pack.v1): London's with CLOSE_KNIT_ENGLAND
-    off, else England's or the regions asked for; percentiles within each area's region."""
+    off, else England's or the regions asked for; percentiles within each area's region. strict_shares (the MCP
+    tools): a share on too few places is null and unranked (strict); the map leaves it off."""
     scope = scope or current_scope()
     criterion = normalise(definition)
     release_id = _active_release(connection)
@@ -708,6 +721,8 @@ def evaluate(connection: Any, definition: Any, titles: Mapping[str, str] | None 
         from .evidence import Cancelled
         raise Cancelled("request cancelled")
     values, source, areas = _evaluate_values(connection, release_id, criterion, scope)
+    if strict_shares:
+        values = strict(values, criterion["formula"], areas)
     region_map = regions.area_regions_on(connection)
     names = {area["geography_id"]: area["name"] for area in areas}
     ranks = percentiles({k: v["value"] for k, v in values.items()}, criterion["formula"], region_map)
@@ -736,11 +751,14 @@ def evaluate(connection: Any, definition: Any, titles: Mapping[str, str] | None 
                     "tied": {end: sum(e["value"] == ends[0]["value"] for e in present) if ends else 0
                              for end, ends in (("top", top), ("bottom", bottom))}},
         "sources": place_sources(source, [], unified),
-        "caveats": caveats(criterion, unified),
+        "caveats": caveats(criterion, unified) + ([SHARE_TOO_FEW] if strict_shares and criterion["formula"] == "share"
+                                                  else []),
     }
     if not summary_only:
         # Every LSOA for the map: names and titles stay in the summary to keep the pack small.
-        pack["values"] = [{key: e[key] for key in ("geographyId", "value", "percentile", "counts")}
+        # Assistants also get each value's sample (places at the level it came from); the map pack stays small.
+        keys = ("geographyId", "value", "percentile", "counts") + (("sample",) if strict_shares else ())
+        pack["values"] = [{key: e[key] for key in keys if key in e}
                           for e in sorted(entries, key=lambda e: e["geographyId"])]
         if square:
             for entry in pack["values"]:
@@ -775,14 +793,17 @@ def roll_up_pack(pack: Mapping[str, Any], parent: Callable[[str], str | None], l
 
 
 def rows(connection: Any, release_id: str, entries: list[Mapping[str, Any]],
-         scope: Scope | None = None) -> list[dict]:
+         scope: Scope | None = None, strict_shares: bool = False) -> list[dict]:
     """`custom:<id>` match evidence rows per LSOA in the scope: raw value and its percentile within the area's
-    region as utility (``matching._static_component`` applies the household's direction)."""
+    region as utility (``matching._static_component`` applies the household's direction). strict_shares as in
+    evaluate: a share on too few places has no row."""
     scope = scope or current_scope()
     result = []
     for entry in entries:
         criterion = normalise(entry["criterion"])
         values, source, areas = _evaluate_values(connection, release_id, criterion, scope)
+        if strict_shares:
+            values = strict(values, criterion["formula"], areas)
         region_map = regions.area_regions_on(connection)
         names = {area["geography_id"]: area["name"] for area in areas}
         ranks = percentiles({k: v["value"] for k, v in values.items()}, criterion["formula"], region_map)
@@ -793,7 +814,8 @@ def rows(connection: Any, release_id: str, entries: list[Mapping[str, Any]],
             result.append({"geography_id": geography_id, "name": names.get(geography_id, geography_id),
                            "factor_id": factor_id, "raw_value": item["value"], "utility": ranks[geography_id],
                            "unit": UNITS[criterion["formula"]], "carrier_geography_id": geography_id,
-                           "quality": "observed", "source_release_id": source or "place-poi"})
+                           "quality": item.get("quality", "observed"), "source_release_id": source or "place-poi",
+                           **({"carrier": item["carrier"]} if item.get("carrier") else {})})
     return result
 
 

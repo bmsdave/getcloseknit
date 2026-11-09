@@ -1,11 +1,12 @@
 /**
  * One school on one page (docs/area-card-2026-10/school-card-open-spec.md): the header (name, type tags, the Ofsted
- * badge and one ☰ menu holding every source, licence, definition and method note), then every section open, in the
+ * badge, a dated lead sentence and a ☰ button to the method), then every section open, in the
  * order a parent decides by: Results, Getting in, Visit & links, Inspections, Pupils, Parent View, Workforce, Financials, Destinations.
  * Each figure sits against London and its borough on one CompareRow; a disclosure only holds long detail (Ofsted's
  * words, results by year, the preference table). Every figure is published open data with its year (said once, in the
  * section heading, or beside a figure from another year); a section with none says "No data" and why.
- * Server-rendered: the menu is a native popover, no client state.
+ * Every source, licence, definition and method note sits after the facts, folded in "How we read these figures".
+ * Server-rendered: only the ☰ button that opens that disclosure runs client code.
  */
 import Link from "next/link";
 import { Fragment, type ReactNode } from "react";
@@ -21,8 +22,8 @@ import { guidePath } from "@/lib/guide-slugs";
 import { ratingLabel, ratingModel } from "@/lib/rating";
 import {
   cardSections, compareText, compareTone, distanceVerdict, entryPointLabel, formatDay, formatFte, formatKm, formatMeasure, shownPlaces, followUpShare,
-  formatMonthYear, formatPounds, HEADLINE_MEASURES, inspectionDot, inspectionMark, latestPoint, lowestArea, missingLine, offeredGroups, offeredText, ofstedStanding,
-  oversubscriptionGroups, firstChoiceOfferedPercent, rankSlots, resultsSlots, schoolHeaderTags, schoolPath, standingMark,
+  formatMonthYear, formatPounds, HEADLINE_MEASURES, inspectionDot, inspectionMark, latestInspectionDate, latestPoint, lowestArea, missingLine, offeredGroups, offeredText, ofstedStanding,
+  oversubscriptionGroups, firstChoiceOfferedPercent, rankSlots, resultsSlots, schoolHeaderTags, schoolLead, schoolPath, standingMark,
   type CardSection, type CompareKey, type CompareMeasure, type GradeTone, type LastOffered, type NationalRank, type OfferedGroup, type OfstedStanding,
   type ParentViewQuestion, type ResultsSlot, type SchoolCard, type SchoolInspection, type SchoolDemand, type SchoolDestination, type SchoolKpi,
   type SchoolMeasure, type SectionId, type TopBadge, scopeName,
@@ -31,6 +32,8 @@ import { londonOnlyWords, outsideLondon } from "@/lib/coverage-reason";
 
 import { OFSTED_COLOUR, OFSTED_LABEL, type OfstedMark } from "@/lib/school-icons";
 
+import { CompareSavedSchools } from "./compare-saved-schools";
+import { MethodButton } from "./method-button";
 import { OfstedIcon } from "./ofsted-icon";
 import { SchoolLinksBody } from "./school-links";
 import "./school-card.css";
@@ -59,7 +62,7 @@ export function SchoolCardView({ card, distance = null, homesNear = null }: { ca
   const sections = cardSections(card);
   return (
     <article className="school-card-view" data-testid="school-card" data-phase={card.school.phase}>
-      <SchoolHeader card={card} standing={standing} distance={distance} sections={sections} />
+      <SchoolHeader card={card} standing={standing} />
       {homesNear}
       <div className="sc-sections" data-testid="school-sections">
         {sections.map((section) => (
@@ -71,9 +74,12 @@ export function SchoolCardView({ card, distance = null, homesNear = null }: { ca
           </Section>
         ))}
       </div>
+      <More summary="How we read these figures" className="sc-method" testId="school-sources" id={METHOD_ID}>
+        <MethodNotes card={card} standing={standing} distance={distance} sections={sections} />
+      </More>
       {!homesNear && card.areaId && /^uk:(lsoa|msoa|lad):E\d{8}$/.test(card.areaId) && (
         <p className="sc-homes">
-          <Link href={areaPath({ geographyId: card.areaId as GeographyId })} data-testid="school-area-link">
+          <Link href={areaPath({ geographyId: card.areaId as GeographyId })} data-control="school.area-link" data-testid="school-area-link">
             <KnitIcon name="home" className="sc-icon" /> Homes and area around this school
           </Link>
         </p>
@@ -117,7 +123,7 @@ function Section({ section, children }: { section: CardSection; children: ReactN
 
 // ---- Header -------------------------------------------------------------------------------------
 
-function SchoolHeader({ card, standing, distance, sections }: { card: SchoolCard; standing: OfstedStanding | null; distance: FromArea | null; sections: CardSection[] }) {
+function SchoolHeader({ card, standing }: { card: SchoolCard; standing: OfstedStanding | null }) {
   const { school } = card;
   const tags = schoolHeaderTags(card);
   return (
@@ -130,23 +136,30 @@ function SchoolHeader({ card, standing, distance, sections }: { card: SchoolCard
         <span className="sc-head__actions">
           <SaveItemButton item={{ kind: "school", id: card.urn, name: school.name, meta: `${capitalise(school.phase)} school`,
             href: schoolPath(card.urn), at: [school.longitude, school.latitude] }} testId="school-save" />
-          <SourcesMenu card={card} standing={standing} distance={distance} sections={sections} />
+          <CompareSavedSchools urn={card.urn} />
+          <MethodButton target={METHOD_ID} label="How we read these figures">
+            <KnitIcon name="menu" colour="currentColor" className="sc-menu__icon" />
+          </MethodButton>
         </span>
       </div>
       <h1 className="sc-name">{school.name}</h1>
       <ul className="sc-tags" data-testid="school-tags">{tags.map((tag, index) => <li key={index}>{tag}</li>)}</ul>
       <div className="sc-badges" data-testid="school-badges">
-        <OfstedBadge standing={standing} />
-        {/* No result chips: Results says how high and how it moved; why a school is Top sits in the ☰ menu. */}
+        <OfstedBadge standing={standing} latest={latestInspectionDate(card.history.inspections)} />
+        {/* No result chips: Results says how high and how it moved; why a school is Top sits in "How we read these figures". */}
         <TopSchoolBadge badge={card.topBadge} />
       </div>
+      <p className="sc-lead" data-testid="school-lead">{schoolLead(card)}</p>
     </header>
   );
 }
 
-/** The latest Ofsted standing, once: a legacy grade, or (report card, 2024–25) the lowest area's colour and never an overall word. */
-function OfstedBadge({ standing }: { standing: OfstedStanding | null }) {
-  if (!standing) return <span className="sc-chip" data-testid="ofsted-badge">Ofsted: not inspected yet</span>;
+/**
+ * The latest Ofsted standing, once: a legacy grade, or (report card, 2024–25) the lowest area's colour and never an
+ * overall word; always with the newest inspection's date, the grade's own year beside it when an ungraded visit came later.
+ */
+function OfstedBadge({ standing, latest }: { standing: OfstedStanding | null; latest: string | null }) {
+  if (!standing) return <span className="sc-chip" data-control="school.report" data-testid="ofsted-badge">{latest ? `Ofsted: no grade yet · ${inspected(latest)}` : "Ofsted: not inspected yet"}</span>;
   const areas = standing.kind === "areas" ? standing : null;
   const tone = areas ? lowestArea(areas)?.tone ?? "none" : standing.kind === "legacy" ? standing.tone : "none";
   const title = standing.kind === "legacy" ? `Ofsted ${standing.grade}`
@@ -156,11 +169,12 @@ function OfstedBadge({ standing }: { standing: OfstedStanding | null }) {
   const swatch = mark || !areas
     ? <OfstedIcon mark={mark} label={null} size={20} className="sc-ofsted__top" />
     : <Dot colour={TONE_COLOUR[tone]} size={12} />;
-  const body = <>{swatch}{title} · {inspected(standing.date)}</>;
+  const since = latest && standing.date && latest !== standing.date ? ` (${(standing.date).slice(0, 4)})` : "";
+  const body = <>{swatch}{title}{since} · {inspected(latest ?? standing.date)}</>;
   const framework = areas ? areas.framework : "legacy";
   return standing.reportUrl
-    ? <a className="sc-ofsted" data-tone={tone} data-framework={framework} data-testid="ofsted-badge" href={standing.reportUrl}>{body}</a>
-    : <span className="sc-ofsted" data-tone={tone} data-framework={framework} data-testid="ofsted-badge">{body}</span>;
+    ? <a className="sc-ofsted" data-tone={tone} data-framework={framework} data-control="school.report" data-testid="ofsted-badge" href={standing.reportUrl}>{body}</a>
+    : <span className="sc-ofsted" data-tone={tone} data-framework={framework} data-control="school.report" data-testid="ofsted-badge">{body}</span>;
 }
 
 function TopSchoolBadge({ badge }: { badge: TopBadge }) {
@@ -175,9 +189,9 @@ function TopSchoolBadge({ badge }: { badge: TopBadge }) {
 // ---- Shared pieces ------------------------------------------------------------------------------------
 
 /** A disclosure for long detail only ("Read what Ofsted said (5)", "Show by year", "By preference"). */
-function More({ summary, className, testId, children }: { summary: string; className?: string; testId?: string; children: React.ReactNode }) {
+function More({ summary, className, testId, id, children }: { summary: string; className?: string; testId?: string; id?: string; children: React.ReactNode }) {
   return (
-    <details className={`sc-more${className ? ` ${className}` : ""}`} data-testid={testId}>
+    <details className={`sc-more${className ? ` ${className}` : ""}`} data-testid={testId} id={id}>
       <summary>{summary}<KnitIcon name="chevron-down" colour="currentColor" className="sc-more__chevron" /></summary>
       <div className="sc-more__body">{children}</div>
     </details>
@@ -538,7 +552,7 @@ function OfstedWords({ card }: { card: SchoolCard }) {
     <More summary={`Read what Ofsted said (${tldr.strengths.length + tldr.improve.length})`} testId="school-tldr">
       <p className="sc-caption">
         {tldr.reportUrl
-          ? <a className="sc-link" href={tldr.reportUrl} data-testid="school-tldr-report">From Ofsted report, {date}</a>
+          ? <a className="sc-link" href={tldr.reportUrl} data-control="school.report" data-testid="school-tldr-report">From Ofsted report, {date}</a>
           : <>From Ofsted report, {date}</>}
         {tldr.inspectedAsPredecessor && " (inspected as predecessor)"}
       </p>
@@ -1197,28 +1211,10 @@ function DestinationsBody({ card }: { card: SchoolCard }) {
   );
 }
 
-// ---- The ☰ menu: every source, licence, definition and method note -------------------------------------------
+// ---- How we read these figures: every source, licence, definition and method note ------------------------------
 
-/** One native popover (no client code): the ☰ button opens it, Esc, a tap outside or Close shuts it. */
-function SourcesMenu({ card, standing, distance, sections }: { card: SchoolCard; standing: OfstedStanding | null; distance: FromArea | null; sections: CardSection[] }) {
-  return (
-    <>
-      <button type="button" className="sc-menu" popoverTarget="school-sources" aria-label="Sources, definitions and method" title="Sources, definitions and method"
-        data-testid="school-sources-button">
-        <KnitIcon name="menu" colour="currentColor" className="sc-menu__icon" />
-      </button>
-      <div id="school-sources" popover="auto" role="dialog" aria-labelledby="school-sources-title" className="sc-sheet" data-testid="school-sources">
-        <div className="sc-sheet__head">
-          <h2 className="sc-h2" id="school-sources-title">Sources and method</h2>
-          <button type="button" className="sc-menu" popoverTarget="school-sources" popoverTargetAction="hide" aria-label="Close" data-testid="school-sources-close">
-            <KnitIcon name="cross" colour="currentColor" className="sc-menu__icon" />
-          </button>
-        </div>
-        <MethodNotes card={card} standing={standing} distance={distance} sections={sections} />
-      </div>
-    </>
-  );
-}
+/** The disclosure after the sections; the header's ☰ button opens it. */
+const METHOD_ID = "school-method";
 
 function Note({ title, testId, children }: { title: string; testId?: string; children: ReactNode }) {
   return <section className="sc-note" data-testid={testId}><h3 className="sc-h3">{title}</h3>{children}</section>;

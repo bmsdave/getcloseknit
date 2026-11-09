@@ -1,4 +1,4 @@
-"""Outbound notifications for corrections and privacy objections.
+"""Outbound notifications for corrections, privacy objections and the deploy tools' alerts to the owner.
 
 Both channels are optional and configured by environment; delivery failures
 are logged and never fail the request that triggered them.
@@ -89,14 +89,20 @@ def self_test(email: str) -> dict[str, bool]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """python -m area_api.notify test <email>"""
+    """python -m area_api.notify test <email>, or alert <kind> with the message on stdin"""
     import argparse
+    import datetime
     import sys
 
     parser = argparse.ArgumentParser(prog="area_api.notify", description=main.__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("test", help="send a test mail / webhook through the configured channels").add_argument("email")
+    sub.add_parser("alert", help="send stdin to the owner's configured channels").add_argument("kind")
     args = parser.parse_args(argv)
+    if args.command == "alert":
+        delivered = deliver({"kind": args.kind, "id": datetime.date.today().isoformat(), "message": sys.stdin.read()})
+        print(f"{args.kind}: {', '.join(delivered) or 'no channel delivered it'}")
+        return 0 if delivered else 1
     results = self_test(args.email)
     if not results:
         print("no notification channel configured: set CLOSE_KNIT_SMTP_HOST and/or "

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "close-knit": {
+      "type": "streamable-http",
+      "url": "https://getcloseknit.com/mcp"
+    }
+  }
+}

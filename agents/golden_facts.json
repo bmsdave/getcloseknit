@@ -1,0 +1,1136 @@
+{
+ "recordedAt": "2026-10-30T17:00:38Z",
+ "departure": "2026-11-03 08:30",
+ "source": "TfL Journey Planner API (/Journey/JourneyResults, journeyPreference leasttime)",
+ "attribution": "Powered by TfL Open Data.",
+ "queries": {
+  "kx-25": {
+   "market": "rent",
+   "max_budget": 2800,
+   "bedrooms": 1,
+   "top_n": 20,
+   "priorities": [
+    {
+     "factor": "crime",
+     "importance": 3
+    }
+   ],
+   "places": [
+    {
+     "label": "King's Cross",
+     "latitude": 51.5306,
+     "longitude": -0.1239,
+     "mode": "transit",
+     "max_minutes": 25,
+     "must": true
+    }
+   ]
+  },
+  "cw-45": {
+   "market": "rent",
+   "max_budget": 2300,
+   "bedrooms": 1,
+   "top_n": 20,
+   "priorities": [
+    {
+     "factor": "crime",
+     "importance": 3
+    }
+   ],
+   "places": [
+    {
+     "label": "Canary Wharf",
+     "latitude": 51.5051073,
+     "longitude": -0.0209849,
+     "mode": "transit",
+     "max_minutes": 45,
+     "must": true
+    }
+   ]
+  },
+  "ls-40": {
+   "max_budget": 750000,
+   "bedrooms": 3,
+   "property_type": "house",
+   "top_n": 20,
+   "priorities": [
+    {
+     "factor": "crime",
+     "importance": 3
+    }
+   ],
+   "places": [
+    {
+     "label": "Liverpool St",
+     "latitude": 51.5176474,
+     "longitude": -0.0864414,
+     "mode": "transit",
+     "max_minutes": 40,
+     "must": true
+    }
+   ]
+  },
+  "lac-30": {
+   "max_budget": 1000000,
+   "bedrooms": 3,
+   "property_type": "house",
+   "top_n": 20,
+   "regions": [
+    "london"
+   ],
+   "priorities": [
+    {
+     "factor": "crime",
+     "importance": 3
+    }
+   ],
+   "places": [
+    {
+     "label": "London Aquatics Centre",
+     "latitude": 51.5406,
+     "longitude": -0.0106,
+     "mode": "transit",
+     "max_minutes": 30
+    }
+   ]
+  },
+  "ev-45": {
+   "max_budget": 750000,
+   "bedrooms": 2,
+   "top_n": 20,
+   "boroughs": [
+    "Newham"
+   ],
+   "places": [
+    {
+     "label": "Clifton St",
+     "latitude": 51.524001,
+     "longitude": -0.081165,
+     "mode": "transit",
+     "max_minutes": 45,
+     "must": true
+    }
+   ]
+  }
+ },
+ "pairs": [
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01035647",
+   "name": "Hackney 026F",
+   "title": "Hoxton North & West \u00b7 N1",
+   "origin": [
+    51.53236307372956,
+    -0.09535372952590519
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 24.1,
+   "verified": true,
+   "commuteMinutes": 24,
+   "commuteRange": [
+    22,
+    25
+   ],
+   "jpMinutes": 24,
+   "jpLines": [
+    "205"
+   ],
+   "jpModes": [
+    "bus"
+   ],
+   "jpChanges": 0,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.532363%2C-0.095354&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01000849",
+   "name": "Camden 011D",
+   "title": "Belsize Park \u00b7 NW3",
+   "origin": [
+    51.549476436977486,
+    -0.16536230140181712
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 17.1,
+   "verified": true,
+   "commuteMinutes": 17,
+   "commuteRange": [
+    15,
+    19
+   ],
+   "jpMinutes": 30,
+   "jpLines": [
+    "Northern"
+   ],
+   "jpModes": [
+    "tube"
+   ],
+   "jpChanges": 0,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.549476%2C-0.165362&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01002802",
+   "name": "Islington 020D",
+   "title": "Angel \u00b7 N1",
+   "origin": [
+    51.5334910967822,
+    -0.09843386040282795
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 18.1,
+   "verified": true,
+   "commuteMinutes": 18,
+   "commuteRange": [
+    17,
+    19
+   ],
+   "jpMinutes": 21,
+   "jpLines": [
+    "205"
+   ],
+   "jpModes": [
+    "bus"
+   ],
+   "jpChanges": 0,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.533491%2C-0.098434&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01002055",
+   "name": "Haringey 029D",
+   "title": "South Tottenham \u00b7 N15",
+   "origin": [
+    51.57667970593261,
+    -0.07174103722867878
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 23.1,
+   "verified": true,
+   "commuteMinutes": 23,
+   "commuteRange": [
+    22,
+    24
+   ],
+   "jpMinutes": 31,
+   "jpLines": [
+    "243",
+    "Victoria"
+   ],
+   "jpModes": [
+    "bus",
+    "tube"
+   ],
+   "jpChanges": 1,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.576680%2C-0.071741&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01035688",
+   "name": "Tower Hamlets 021I",
+   "title": "Aldgate \u00b7 E1",
+   "origin": [
+    51.51389326575269,
+    -0.06945789892634219
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 23.1,
+   "verified": true,
+   "commuteMinutes": 23,
+   "commuteRange": [
+    22,
+    24
+   ],
+   "jpMinutes": 31,
+   "jpLines": [
+    "Hammersmith & City"
+   ],
+   "jpModes": [
+    "tube"
+   ],
+   "jpChanges": 0,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.513893%2C-0.069458&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01003936",
+   "name": "Southwark 009A",
+   "title": "Elephant & Castle \u00b7 SE1",
+   "origin": [
+    51.498153523430275,
+    -0.0921992367896155
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 24.1,
+   "verified": true,
+   "commuteMinutes": 24,
+   "commuteRange": [
+    23,
+    25
+   ],
+   "jpMinutes": 32,
+   "jpLines": [
+    "21",
+    "Northern"
+   ],
+   "jpModes": [
+    "bus",
+    "tube"
+   ],
+   "jpChanges": 1,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.498154%2C-0.092199&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01002064",
+   "name": "Haringey 036C",
+   "title": "Stroud Green \u00b7 N4",
+   "origin": [
+    51.570847840215016,
+    -0.11119495190326273
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 24.1,
+   "verified": true,
+   "commuteMinutes": 24,
+   "commuteRange": [
+    23,
+    26
+   ],
+   "jpMinutes": 27,
+   "jpLines": [
+    "210",
+    "Victoria"
+   ],
+   "jpModes": [
+    "bus",
+    "tube"
+   ],
+   "jpChanges": 1,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.570848%2C-0.111195&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01004737",
+   "name": "Westminster 024C",
+   "title": "Pimlico South \u00b7 SW1V",
+   "origin": [
+    51.488048908284895,
+    -0.1315535739341321
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 22.1,
+   "verified": true,
+   "commuteMinutes": 22,
+   "commuteRange": [
+    21,
+    22
+   ],
+   "jpMinutes": 30,
+   "jpLines": [
+    "Victoria"
+   ],
+   "jpModes": [
+    "tube"
+   ],
+   "jpChanges": 0,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.488049%2C-0.131554&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "cw-45",
+   "areaId": "uk:lsoa:E01000419",
+   "name": "Bexley 006C",
+   "title": "Lesnes Abbey \u00b7 DA7",
+   "origin": [
+    51.4780882131474,
+    0.1276614343015969
+   ],
+   "place": {
+    "label": "Canary Wharf",
+    "latitude": 51.5051073,
+    "longitude": -0.0209849
+   },
+   "targetMinutes": 45,
+   "must": true,
+   "modelledMinutes": 40.2,
+   "verified": true,
+   "commuteMinutes": 40,
+   "commuteRange": [
+    37,
+    47
+   ],
+   "jpMinutes": 42,
+   "jpLines": [
+    "469",
+    "Elizabeth line"
+   ],
+   "jpModes": [
+    "bus",
+    "elizabeth-line"
+   ],
+   "jpChanges": 1,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.478088%2C0.127661&InputTo=51.505107%2C-0.020985&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "cw-45",
+   "areaId": "uk:lsoa:E01000464",
+   "name": "Bexley 002D",
+   "title": "South Thamesmead \u00b7 DA18",
+   "origin": [
+    51.492783255867934,
+    0.13258791376654858
+   ],
+   "place": {
+    "label": "Canary Wharf",
+    "latitude": 51.5051073,
+    "longitude": -0.0209849
+   },
+   "targetMinutes": 45,
+   "must": true,
+   "modelledMinutes": 36.2,
+   "verified": true,
+   "commuteMinutes": 36,
+   "commuteRange": [
+    34,
+    40
+   ],
+   "jpMinutes": 35,
+   "jpLines": [
+    "Elizabeth line"
+   ],
+   "jpModes": [
+    "elizabeth-line"
+   ],
+   "jpChanges": 0,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.492783%2C0.132588&InputTo=51.505107%2C-0.020985&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "cw-45",
+   "areaId": "uk:lsoa:E01003779",
+   "name": "Redbridge 014F",
+   "title": "Snaresbrook \u00b7 E11",
+   "origin": [
+    51.574622354439725,
+    0.02045474186183464
+   ],
+   "place": {
+    "label": "Canary Wharf",
+    "latitude": 51.5051073,
+    "longitude": -0.0209849
+   },
+   "targetMinutes": 45,
+   "must": true,
+   "modelledMinutes": 42.2,
+   "verified": true,
+   "commuteMinutes": 42,
+   "commuteRange": [
+    40,
+    44
+   ],
+   "jpMinutes": 43,
+   "jpLines": [
+    "Central",
+    "Elizabeth line",
+    "Elizabeth line"
+   ],
+   "jpModes": [
+    "tube",
+    "elizabeth-line",
+    "elizabeth-line"
+   ],
+   "jpChanges": 2,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.574622%2C0.020455&InputTo=51.505107%2C-0.020985&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "cw-45",
+   "areaId": "uk:lsoa:E01003718",
+   "name": "Redbridge 034E",
+   "title": "Goodmayes South \u00b7 IG3",
+   "origin": [
+    51.564882772194935,
+    0.11456503076360415
+   ],
+   "place": {
+    "label": "Canary Wharf",
+    "latitude": 51.5051073,
+    "longitude": -0.0209849
+   },
+   "targetMinutes": 45,
+   "must": true,
+   "modelledMinutes": 44.2,
+   "verified": true,
+   "commuteMinutes": 44,
+   "commuteRange": [
+    41,
+    47
+   ],
+   "jpMinutes": 42,
+   "jpLines": [
+    "Elizabeth line",
+    "Elizabeth line"
+   ],
+   "jpModes": [
+    "elizabeth-line",
+    "elizabeth-line"
+   ],
+   "jpChanges": 1,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.564883%2C0.114565&InputTo=51.505107%2C-0.020985&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "cw-45",
+   "areaId": "uk:lsoa:E01000741",
+   "name": "Bromley 005B",
+   "title": "Crystal Palace Park \u00b7 SE19",
+   "origin": [
+    51.41485115061114,
+    -0.07363625690904466
+   ],
+   "place": {
+    "label": "Canary Wharf",
+    "latitude": 51.5051073,
+    "longitude": -0.0209849
+   },
+   "targetMinutes": 45,
+   "must": true,
+   "modelledMinutes": 44.2,
+   "verified": true,
+   "commuteMinutes": 44,
+   "commuteRange": [
+    41,
+    47
+   ],
+   "jpMinutes": 47,
+   "jpLines": [
+    "Windrush",
+    "Jubilee"
+   ],
+   "jpModes": [
+    "overground",
+    "tube"
+   ],
+   "jpChanges": 1,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.414851%2C-0.073636&InputTo=51.505107%2C-0.020985&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "cw-45",
+   "areaId": "uk:lsoa:E01003340",
+   "name": "Lewisham 006C",
+   "title": "Telegraph Hill \u00b7 SE14",
+   "origin": [
+    51.47256548693886,
+    -0.04208134510958578
+   ],
+   "place": {
+    "label": "Canary Wharf",
+    "latitude": 51.5051073,
+    "longitude": -0.0209849
+   },
+   "targetMinutes": 45,
+   "must": true,
+   "modelledMinutes": 27.2,
+   "verified": true,
+   "commuteMinutes": 27,
+   "commuteRange": [
+    26,
+    30
+   ],
+   "jpMinutes": 27,
+   "jpLines": [
+    "Windrush",
+    "Jubilee"
+   ],
+   "jpModes": [
+    "overground",
+    "tube"
+   ],
+   "jpChanges": 1,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.472565%2C-0.042081&InputTo=51.505107%2C-0.020985&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ls-40",
+   "areaId": "uk:lsoa:E01001710",
+   "name": "Greenwich 005D",
+   "title": "Woolwich West \u00b7 SE18",
+   "origin": [
+    51.488675997182064,
+    0.05282570510070758
+   ],
+   "place": {
+    "label": "Liverpool St",
+    "latitude": 51.5176474,
+    "longitude": -0.0864414
+   },
+   "targetMinutes": 40,
+   "must": true,
+   "modelledMinutes": 39.2,
+   "verified": true,
+   "commuteMinutes": 39,
+   "commuteRange": [
+    36,
+    43
+   ],
+   "jpMinutes": 42,
+   "jpLines": [
+    "380",
+    "Elizabeth line"
+   ],
+   "jpModes": [
+    "bus",
+    "elizabeth-line"
+   ],
+   "jpChanges": 1,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.488676%2C0.052826&InputTo=51.517647%2C-0.086441&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ls-40",
+   "areaId": "uk:lsoa:E01001572",
+   "name": "Greenwich 008B",
+   "title": "Abbey Wood South \u00b7 SE2",
+   "origin": [
+    51.48766570781236,
+    0.11757845241696155
+   ],
+   "place": {
+    "label": "Liverpool St",
+    "latitude": 51.5176474,
+    "longitude": -0.0864414
+   },
+   "targetMinutes": 40,
+   "must": true,
+   "modelledMinutes": 39.2,
+   "verified": true,
+   "commuteMinutes": 39,
+   "commuteRange": [
+    35,
+    42
+   ],
+   "jpMinutes": 40,
+   "jpLines": [
+    "Elizabeth line"
+   ],
+   "jpModes": [
+    "elizabeth-line"
+   ],
+   "jpChanges": 0,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.487666%2C0.117578&InputTo=51.517647%2C-0.086441&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ls-40",
+   "areaId": "uk:lsoa:E01003629",
+   "name": "Newham 015E",
+   "title": "Wallend North \u00b7 E6",
+   "origin": [
+    51.53716081989629,
+    0.055771716628593974
+   ],
+   "place": {
+    "label": "Liverpool St",
+    "latitude": 51.5176474,
+    "longitude": -0.0864414
+   },
+   "targetMinutes": 40,
+   "must": true,
+   "modelledMinutes": 39.2,
+   "verified": true,
+   "commuteMinutes": 39,
+   "commuteRange": [
+    38,
+    40
+   ],
+   "jpMinutes": 39,
+   "jpLines": [
+    "District",
+    "Central"
+   ],
+   "jpModes": [
+    "tube",
+    "tube"
+   ],
+   "jpChanges": 1,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.537161%2C0.055772&InputTo=51.517647%2C-0.086441&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ls-40",
+   "areaId": "uk:lsoa:E01004368",
+   "name": "Waltham Forest 019E",
+   "title": "Whipps Cross \u00b7 E11",
+   "origin": [
+    51.571193933645624,
+    -0.003082970918159385
+   ],
+   "place": {
+    "label": "Liverpool St",
+    "latitude": 51.5176474,
+    "longitude": -0.0864414
+   },
+   "targetMinutes": 40,
+   "must": true,
+   "modelledMinutes": 38.2,
+   "verified": true,
+   "commuteMinutes": 38,
+   "commuteRange": [
+    37,
+    41
+   ],
+   "jpMinutes": 42,
+   "jpLines": [
+    "W15",
+    "Central"
+   ],
+   "jpModes": [
+    "bus",
+    "tube"
+   ],
+   "jpChanges": 1,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.571194%2C-0.003083&InputTo=51.517647%2C-0.086441&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ls-40",
+   "areaId": "uk:lsoa:E01003585",
+   "name": "Newham 004B",
+   "title": "Manor Park South \u00b7 E12",
+   "origin": [
+    51.54952458808303,
+    0.05239953462262674
+   ],
+   "place": {
+    "label": "Liverpool St",
+    "latitude": 51.5176474,
+    "longitude": -0.0864414
+   },
+   "targetMinutes": 40,
+   "must": true,
+   "modelledMinutes": 35.2,
+   "verified": true,
+   "commuteMinutes": 35,
+   "commuteRange": [
+    33,
+    39
+   ],
+   "jpMinutes": 39,
+   "jpLines": [
+    "86",
+    "Elizabeth line"
+   ],
+   "jpModes": [
+    "bus",
+    "elizabeth-line"
+   ],
+   "jpChanges": 1,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.549525%2C0.052400&InputTo=51.517647%2C-0.086441&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ls-40",
+   "areaId": "uk:lsoa:E01004338",
+   "name": "Waltham Forest 027C",
+   "title": "Leytonstone South West \u00b7 E11",
+   "origin": [
+    51.55503906112927,
+    -0.0024926508793668254
+   ],
+   "place": {
+    "label": "Liverpool St",
+    "latitude": 51.5176474,
+    "longitude": -0.0864414
+   },
+   "targetMinutes": 40,
+   "must": true,
+   "modelledMinutes": 30.2,
+   "verified": true,
+   "commuteMinutes": 30,
+   "commuteRange": [
+    29,
+    31
+   ],
+   "jpMinutes": 34,
+   "jpLines": [
+    "Central"
+   ],
+   "jpModes": [
+    "tube"
+   ],
+   "jpChanges": 0,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.555039%2C-0.002493&InputTo=51.517647%2C-0.086441&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "lac-30",
+   "areaId": "uk:lsoa:E01004427",
+   "name": "Waltham Forest 022E",
+   "title": "Lea Bridge \u00b7 E10",
+   "origin": [
+    51.565229345778356,
+    -0.030604468600816694
+   ],
+   "place": {
+    "label": "London Aquatics Centre",
+    "latitude": 51.5406,
+    "longitude": -0.0106
+   },
+   "targetMinutes": 30,
+   "must": false,
+   "modelledMinutes": 19.1,
+   "verified": false,
+   "commuteMinutes": 48,
+   "commuteRange": [
+    47,
+    51
+   ],
+   "jpMinutes": 32,
+   "jpLines": [
+    "Greater Anglia",
+    "97"
+   ],
+   "jpModes": [
+    "national-rail",
+    "bus"
+   ],
+   "jpChanges": 1,
+   "routeType": "national-rail",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.565229%2C-0.030604&InputTo=51.540600%2C-0.010600&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ls-40",
+   "areaId": "uk:lsoa:E01004379",
+   "name": "Waltham Forest 007A",
+   "title": "Highams Park East \u00b7 E4",
+   "origin": [
+    51.60988862837669,
+    -0.0020414612655510703
+   ],
+   "place": {
+    "label": "Liverpool St",
+    "latitude": 51.5176474,
+    "longitude": -0.0864414
+   },
+   "targetMinutes": 40,
+   "must": true,
+   "modelledMinutes": 47,
+   "verified": null,
+   "commuteMinutes": 47,
+   "commuteRange": [
+    47,
+    57
+   ],
+   "modelRouteType": "overground",
+   "nationalRailMixed": false,
+   "jpMinutes": 41,
+   "jpLines": [
+    "Weaver"
+   ],
+   "jpModes": [
+    "overground"
+   ],
+   "jpChanges": 0,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.609889%2C-0.002041&InputTo=51.517647%2C-0.086441&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ls-40",
+   "areaId": "uk:lsoa:E01004353",
+   "name": "Waltham Forest 002B",
+   "title": "Chingford Green East \u00b7 E4",
+   "origin": [
+    51.630160976494814,
+    0.015746371614833776
+   ],
+   "place": {
+    "label": "Liverpool St",
+    "latitude": 51.5176474,
+    "longitude": -0.0864414
+   },
+   "targetMinutes": 40,
+   "must": true,
+   "modelledMinutes": 58,
+   "verified": null,
+   "commuteMinutes": 58,
+   "commuteRange": [
+    58,
+    68
+   ],
+   "modelRouteType": "overground",
+   "nationalRailMixed": false,
+   "jpMinutes": 52,
+   "jpLines": [
+    "Weaver"
+   ],
+   "jpModes": [
+    "overground"
+   ],
+   "jpChanges": 0,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.630161%2C0.015746&InputTo=51.517647%2C-0.086441&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01001715",
+   "name": "Hackney 007A",
+   "title": "Brownswood \u00b7 N4",
+   "origin": [
+    51.56711549879273,
+    -0.0969033725985238
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 22,
+   "verified": null,
+   "commuteMinutes": 22,
+   "commuteRange": [
+    22,
+    33
+   ],
+   "modelRouteType": "tube",
+   "nationalRailMixed": true,
+   "jpMinutes": 25,
+   "jpLines": [
+    "310",
+    "Victoria"
+   ],
+   "jpModes": [
+    "bus",
+    "tube"
+   ],
+   "jpChanges": 1,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.567115%2C-0.096903&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "cw-45",
+   "areaId": "uk:lsoa:E01033727",
+   "name": "Greenwich 035B",
+   "title": "Greenwich & Deptford Creekside \u00b7 SE8",
+   "origin": [
+    51.482044989981425,
+    -0.022789145217376284
+   ],
+   "place": {
+    "label": "Canary Wharf",
+    "latitude": 51.5051073,
+    "longitude": -0.0209849
+   },
+   "targetMinutes": 45,
+   "must": true,
+   "modelledMinutes": 32,
+   "verified": null,
+   "commuteMinutes": 32,
+   "commuteRange": [
+    32,
+    42
+   ],
+   "modelRouteType": "overground",
+   "nationalRailMixed": true,
+   "jpMinutes": 26,
+   "jpLines": [
+    "188",
+    "DLR"
+   ],
+   "jpModes": [
+    "bus",
+    "dlr"
+   ],
+   "jpChanges": 1,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.482045%2C-0.022789&InputTo=51.505107%2C-0.020985&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "kx-25",
+   "areaId": "uk:lsoa:E01002061",
+   "name": "Haringey 036A",
+   "title": "Stroud Green \u00b7 N4",
+   "origin": [
+    51.57580036893868,
+    -0.10746625914419104
+   ],
+   "place": {
+    "label": "King's Cross",
+    "latitude": 51.5306,
+    "longitude": -0.1239
+   },
+   "targetMinutes": 25,
+   "must": true,
+   "modelledMinutes": 34,
+   "verified": null,
+   "commuteMinutes": 34,
+   "commuteRange": [
+    34,
+    45
+   ],
+   "modelRouteType": "tube",
+   "nationalRailMixed": true,
+   "jpMinutes": 31,
+   "jpLines": [
+    "Great Northern",
+    "Victoria"
+   ],
+   "jpModes": [
+    "national-rail",
+    "tube"
+   ],
+   "jpChanges": 1,
+   "routeType": "national-rail",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.575800%2C-0.107466&InputTo=51.530600%2C-0.123900&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ls-40",
+   "areaId": "uk:lsoa:E01003654",
+   "name": "Redbridge 004A",
+   "title": "Woodford Green \u00b7 IG8",
+   "origin": [
+    51.60423554096018,
+    0.03778332827942336
+   ],
+   "place": {
+    "label": "Liverpool St",
+    "latitude": 51.5176474,
+    "longitude": -0.0864414
+   },
+   "targetMinutes": 40,
+   "must": true,
+   "modelledMinutes": 46,
+   "verified": null,
+   "commuteMinutes": 46,
+   "commuteRange": [
+    46,
+    57
+   ],
+   "modelRouteType": "tube",
+   "nationalRailMixed": false,
+   "jpMinutes": 45,
+   "jpLines": [
+    "Central"
+   ],
+   "jpModes": [
+    "tube"
+   ],
+   "jpChanges": 0,
+   "routeType": "tube",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.604236%2C0.037783&InputTo=51.517647%2C-0.086441&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  },
+  {
+   "query": "ev-45",
+   "areaId": "uk:lsoa:E01034213",
+   "name": "East Village \u00b7 E20",
+   "title": "East Village \u00b7 E20",
+   "recordedAt": "2026-11-09",
+   "departure": "2026-11-11 08:30",
+   "origin": [
+    51.54906,
+    -0.01287
+   ],
+   "place": {
+    "label": "Clifton St",
+    "latitude": 51.524001,
+    "longitude": -0.081165
+   },
+   "targetMinutes": 45,
+   "must": true,
+   "modelledMinutes": 49,
+   "verified": null,
+   "commuteMinutes": 40,
+   "commuteRange": [
+    32,
+    40
+   ],
+   "jpMinutes": 40,
+   "jpLines": [
+    "DLR",
+    "Elizabeth line",
+    "Windrush"
+   ],
+   "jpModes": [
+    "dlr",
+    "elizabeth-line",
+    "overground"
+   ],
+   "jpChanges": 2,
+   "routeType": "overground-elizabeth",
+   "verifyUrl": "https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.54906%2C-0.01287&InputTo=51.52325%2C-0.07447&Date=20261111&Time=0830&TimeIs=Departing&JourneyPreference=leasttime"
+  }
+ ],
+ "margins": {
+  "national-rail": {
+   "pairs": 2,
+   "p80": 12.9
+  },
+  "overground-elizabeth": {
+   "pairs": 12,
+   "p80": 2.8
+  },
+  "tube": {
+   "pairs": 14,
+   "p80": 7.9
+  }
+ }
+}

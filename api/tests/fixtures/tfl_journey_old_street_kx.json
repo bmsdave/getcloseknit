@@ -1,0 +1,39 @@
+{
+  "$type": "Tfl.Api.Presentation.Entities.JourneyPlanner.ItineraryResult, Tfl.Api.Presentation.Entities",
+  "journeys": [
+    {
+      "startDateTime": "2026-11-03T08:30:00",
+      "duration": 29,
+      "arrivalDateTime": "2026-11-03T08:59:00",
+      "legs": [
+        {"duration": 6, "instruction": {"summary": "Walk to Old Street Station"}, "mode": {"id": "walking", "name": "walking"},
+         "departurePoint": {"commonName": "Old Street"}, "arrivalPoint": {"commonName": "Old Street Underground Station"},
+         "routeOptions": [{"name": "", "directions": [""]}]},
+        {"duration": 15, "instruction": {"summary": "Bus 205 to King's Cross"}, "mode": {"id": "bus", "name": "bus"},
+         "departurePoint": {"commonName": "Old Street Underground Station"},
+         "arrivalPoint": {"commonName": "King's Cross Station"},
+         "routeOptions": [{"name": "205", "lineIdentifier": {"id": "205", "name": "205"}}]}
+      ]
+    },
+    {
+      "startDateTime": "2026-11-03T08:30:00",
+      "duration": 26,
+      "arrivalDateTime": "2026-11-03T08:56:00",
+      "legs": [
+        {"duration": 7, "instruction": {"summary": "Walk to Old Street Underground Station"},
+         "mode": {"id": "walking", "name": "walking"}, "departurePoint": {"commonName": "Old Street"},
+         "arrivalPoint": {"commonName": "Old Street Underground Station"},
+         "routeOptions": [{"name": "", "directions": [""]}]},
+        {"duration": 5, "instruction": {"summary": "Northern line to King's Cross St. Pancras"},
+         "mode": {"id": "tube", "name": "tube"}, "departurePoint": {"commonName": "Old Street Underground Station"},
+         "arrivalPoint": {"commonName": "King's Cross St. Pancras Underground Station"},
+         "routeOptions": [{"name": "Northern", "lineIdentifier": {"id": "northern", "name": "Northern"}}]},
+        {"duration": 4, "instruction": {"summary": "Walk to King's Cross St. Pancras"},
+         "mode": {"id": "walking", "name": "walking"},
+         "departurePoint": {"commonName": "King's Cross St. Pancras Underground Station"},
+         "arrivalPoint": {"commonName": "King's Cross St. Pancras"},
+         "routeOptions": [{"name": "", "directions": [""]}]}
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 
 import type { NextConfig } from "next";
@@ -35,10 +36,25 @@ function contentSecurityPolicy(): string {
   ].join("; ");
 }
 
-// Names this build's service-worker cache (components/pwa-registration.tsx,
-// public/sw.js): a deploy gets a fresh cache and the old one is dropped.
-// Pinned in the environment so build workers that reload this file agree.
-const buildId = process.env.CLOSE_KNIT_BUILD_ID ||= new Date().toISOString().replace(/\D/g, "").slice(0, 14);
+// Names the service worker's cache (components/pwa-registration.tsx, public/sw.js) by the worker's own bytes. A value
+// that changed with each build would sit in a shared chunk and make every page look changed to the page cache's hashes
+// (deploy/edge-cache): a page is re-rendered only when its code changes.
+const swVersion = createHash("sha256").update(readFileSync(new URL("./public/sw.js", import.meta.url))).digest("hex").slice(0, 12);
+// Next's build id, named by the code rather than the build. An open page whose build id differs from a navigation's
+// answer falls back to a full page load, which is safe, so a kept page (docs/edge-cache.md) still works after any deploy;
+// this keeps in-app navigation when a deploy changed nothing here.
+function codeHash(): string {
+  const root = new URL("./", import.meta.url);
+  const sources = readdirSync(new URL("src/", root), { recursive: true, encoding: "utf8" }).map((file) => `src/${file}`);
+  const files = ["next.config.ts", "package-lock.json", "public/sw.js", ...sources].sort();
+  const hash = createHash("sha256");
+  for (const file of files) {
+    const path = new URL(file, root);
+    if (statSync(path).isFile()) hash.update(file).update(readFileSync(path));
+  }
+  return hash.digest("hex").slice(0, 20);
+}
+
 // MapLibre's worker lives under its version (scripts/copy-maplibre-worker.mjs, lib/map-core.ts): served immutable.
 const maplibreVersion: string = JSON.parse(readFileSync(createRequire(import.meta.url).resolve("maplibre-gl/package.json"), "utf8")).version;
 // The area tiles' protocol for MapLibre's workers sits beside it, named by the pmtiles version (same script).
@@ -46,7 +62,8 @@ const pmtilesVersion: string = JSON.parse(readFileSync(createRequire(import.meta
 
 const config: NextConfig = {
   reactStrictMode: true,
-  env: { NEXT_PUBLIC_BUILD_ID: buildId, NEXT_PUBLIC_MAPLIBRE_VERSION: maplibreVersion, NEXT_PUBLIC_PMTILES_VERSION: pmtilesVersion },
+  generateBuildId: codeHash,
+  env: { NEXT_PUBLIC_SW_VERSION: swVersion, NEXT_PUBLIC_MAPLIBRE_VERSION: maplibreVersion, NEXT_PUBLIC_PMTILES_VERSION: pmtilesVersion },
   poweredByHeader: false,
   // Self-contained server bundle for the container image (web/Dockerfile).
   output: "standalone",
@@ -55,7 +72,7 @@ const config: NextConfig = {
   productionBrowserSourceMaps: true,
   // /methodology became the /guide articles. The fragment survives the
   // redirect; /guide sends old anchors (#crime, #real-data…) to an article.
-  // v3 Fix 17: pages folded into others keep their old links (308). /explore* are
+  // v3 pages folded into others keep their old links (308). /explore* are
   // route handlers (app/explore), since they map each lens to its map layer.
   async redirects() {
     return [
@@ -82,6 +99,10 @@ const config: NextConfig = {
       // (robots.txt, sitemap.xml, manifest.webmanifest, icon.svg, sw.js, public/ files) keep their own.
       source: "/((?!api/|_next/|.*opengraph-image|.*\\.\\w+$).*)",
       headers: [{ key: "Cache-Control", value: "private, no-cache" }],
+    }, {
+      // Public files with fixed names, read on every visit: a day, so a returning visitor does not fetch them again.
+      source: "/:file(icon\\.png|icon\\.svg|tfl-network\\.json|park-labels\\.json)",
+      headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
     }, {
       // MapLibre's worker, one folder per version (scripts/copy-maplibre-worker.mjs): never revalidated, so a
       // returning visitor's map starts without two round trips for it (perf/layer-load, phase C).

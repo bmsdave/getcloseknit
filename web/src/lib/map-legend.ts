@@ -1,3 +1,4 @@
+import { BUILD_AGE_LAYER, eraOfValue } from "./build-age";
 import { censusLegendTitle, censusValueText, isMsoaFigure, MSOA_FIGURES_NOTE } from "./census-layers";
 import { natureLegendTitle, natureValueText } from "./nature-layers";
 import type { MetricDefinition } from "./contracts";
@@ -55,6 +56,10 @@ const LEGEND_TITLES: Readonly<Record<string, string>> = {
   "supermarket-walk": "Minutes' walk to a supermarket",
   "gp-walk": "Minutes' walk to a GP",
   "broadband-gigabit": "% of premises with gigabit broadband",
+  [BUILD_AGE_LAYER]: "Building age · when most homes were built",
+  "planning-home-works": "Home works · householder applications a year per 1,000 homes",
+  "planning-refusal-rate": "Refusals · share of home-works applications refused",
+  "planning-renovation": "Renovation · how easy home works are, 0–100",
 };
 
 /** "Price per m²" for the price layer; the layer's own label for any other. */
@@ -139,6 +144,13 @@ export function mapValueText(value: number | null, metric: { id: string; unit: s
     case "supermarket-walk": return `${Math.round(value)} min walk to a supermarket`;
     case "gp-walk": return `${Math.round(value)} min walk to a GP`;
     case "broadband-gigabit": return `${Math.round(value)}% gigabit broadband`;
+    case "planning-home-works": return `${value.toFixed(1)} home works a year per 1,000 homes`;
+    case "planning-refusal-rate": return `${Math.round(value)}% of home works refused`;
+    case "planning-renovation": return `Renovation ${Math.round(value)}/100`;
+    case BUILD_AGE_LAYER: {
+      const era = eraOfValue(value);
+      return era ? `Mostly ${era.label} (${era.years})` : null;
+    }
     default: return censusValueText(metric.id, value) ?? natureValueText(metric.id, value) ?? `${Math.round(value * 10) / 10} ${metric.unit}`.trim();
   }
 }

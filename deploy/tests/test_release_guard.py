@@ -31,7 +31,8 @@ class StageOnlyTests(unittest.TestCase):
             self.assertFalse(release_guard.activate(cur, "rel-x", {release_guard.STAGE_ONLY_ENV: "1"}))
         cur.execute.assert_not_called()
         self.assertTrue(release_guard.activate(cur, "rel-x", {}))
-        cur.execute.assert_called_once_with("SELECT activate_product_release(%s)", ("rel-x",))
+        self.assertEqual(cur.execute.call_args_list, [mock.call("SELECT activate_product_release(%s)", ("rel-x",)),
+                                                      mock.call(release_guard.ANALYZE_MEMBERS)])
 
     def test_every_activating_loader_goes_through_the_guard(self):
         for name in ("etl_sales.py", "etl_price_release.py", "etl_crime_release.py", "stage_release.py"):

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Dot } from "@/components/knit";
 import { SatinBlock, SatinStacked } from "@/components/knit/satin";
 import type { ChangelogEntry, ChangelogNumber, Inline } from "@/lib/changelog";
-import { formatEntryDate, isoWeek } from "@/lib/changelog";
+import { fixesText, formatEntryDate, isoWeek } from "@/lib/changelog";
 
 /** Bullet dots and the number's parts, in yarn order (board: cherry, sky, cobalt, tangerine, leaf). */
 const BULLET_YARN = ["var(--yarn-cherry)", "var(--yarn-sky)", "var(--yarn-cobalt)", "var(--yarn-tangerine)", "var(--yarn-leaf)"];
@@ -71,6 +71,10 @@ export function NumberOfWeek({ number, barWidth = 300 }: { number: ChangelogNumb
       <p className="changelog-number__source">Source: <Link href={number.url}>{number.source}</Link></p>
     </section>
   );
+}
+
+export function EntryFixes({ fixes }: { fixes: readonly number[] }) {
+  return <p className="changelog-fixes" data-testid="changelog-fixes">{fixesText(fixes)}</p>;
 }
 
 export function EntryNext({ next }: { next: string }) {

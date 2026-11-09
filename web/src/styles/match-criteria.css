@@ -175,4 +175,5 @@
 .fit-popup__score small { color: var(--muted); font-size: 12px; }
 .fit-popup__rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .fit-popup__row { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 6px; }
+.fit-popup__google { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-weight: 700; text-decoration-color: var(--stitch-quiet); text-underline-offset: 3px; }
 .fit-popup__edge { display: inline-grid; place-items: center; width: 14px; font-size: 15px; line-height: 1; }

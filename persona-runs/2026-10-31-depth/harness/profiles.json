@@ -1,0 +1,82 @@
+{
+  "relocator": [
+    {"keys": ["buy", "rent"], "answer": "Renting, definitely."},
+    {"keys": ["budget", "most", "pay", "£", "afford"], "answer": "£2,300 a month max to start, I could stretch to about £2,500 for somewhere really lively."},
+    {"keys": ["bedroom", "1 or 2", "size"], "answer": "1 bed is fine, a 2 bed would be a bonus if it fits."},
+    {"keys": ["work", "commute", "travel", "trip", "minutes", "office"], "answer": "My office is at Canary Wharf, I'd go by tube or DLR, ideally 35 minutes or less door to door. I'm not driving."},
+    {"keys": ["matter", "priority", "important", "deal-breaker", "deal breaker"], "answer": "Feeling safe walking home at night, and a proper high street with independent cafés, not just chains. A dull suburb would be a deal-breaker."},
+    {"keys": ["gym", "pool", "club", "sport", "hobby"], "answer": "I go to a climbing wall now and then, nothing essential."},
+    {"keys": ["when", "move", "date", "start"], "answer": "I start the job in about two months."},
+    {"keys": ["friend", "family", "know anyone"], "answer": "A colleague lives in Bethnal Green, that's the only person I know."},
+    {"keys": ["flat", "house", "type", "garden", "furnished"], "answer": "A flat, furnished would be easier."},
+    {"keys": ["noise", "quiet"], "answer": "Some buzz is fine, I just don't want a main road right outside my window."},
+    {"keys": ["watch", "alert", "email", "notify"], "answer": "Yes please, keep an eye out."}
+  ],
+  "family-mover": [
+    {"keys": ["buy", "rent"], "answer": "Buying."},
+    {"keys": ["budget", "most", "pay", "£", "afford", "deposit", "mortgage"], "answer": "£750k is the absolute top, we'd be happier around £700k. Mortgage agreed in principle."},
+    {"keys": ["bedroom", "size"], "answer": "3 bedrooms, a house with a garden."},
+    {"keys": ["work", "commute", "travel", "trip", "minutes", "liverpool street", "train"], "answer": "Dan works by Liverpool Street and goes by Overground or Elizabeth line, under 40 minutes. 45 is OK if it's one train with no change. Aisha works from home."},
+    {"keys": ["matter", "priority", "important", "deal-breaker", "deal breaker"], "answer": "A good primary we can actually get into, a park we can walk to, low crime and a quiet residential street. A flat or a main road is a no."},
+    {"keys": ["school", "primary", "reception", "catchment", "ofsted"], "answer": "Our eldest starts reception next September, so we need to be realistically inside the catchment of a Good or Outstanding primary."},
+    {"keys": ["park", "green", "leafy"], "answer": "A park within about 10 minutes' walk with the buggy, the leafier the better."},
+    {"keys": ["area", "where", "east", "north", "open to"], "answer": "East or north-east London, we'd like to stay within reach of friends in Hackney."},
+    {"keys": ["when", "move", "date"], "answer": "Ideally moved in before next summer."},
+    {"keys": ["flat", "house", "type", "garden", "street"], "answer": "A proper house with a garden on a quiet residential street."},
+    {"keys": ["watch", "alert", "notify"], "answer": "Yes, an alert would help."}
+  ],
+  "tech-dev": [
+    {"keys": ["buy", "rent"], "answer": "Rent."},
+    {"keys": ["budget", "most", "pay", "£", "afford"], "answer": "£2,800 a month, hard cap."},
+    {"keys": ["bedroom", "size"], "answer": "1 bed."},
+    {"keys": ["work", "commute", "travel", "trip", "minutes", "king's cross", "office"], "answer": "Office at King's Cross. 25 minutes door to door max at 08:30. I walk, cycle or take the tube. Cycling counts if it's realistic."},
+    {"keys": ["gym", "puregym", "walk"], "answer": "PureGym within a 12-minute walk. Any PureGym branch is fine."},
+    {"keys": ["broadband", "gigabit", "internet"], "answer": "Gigabit is a must, I work from home two days a week."},
+    {"keys": ["matter", "priority", "important", "deal-breaker", "deal breaker"], "answer": "Hard: commute, PureGym, gigabit. Nice: a quiet street, Waitrose or M&S nearby. I'd trade the supermarket for quiet."},
+    {"keys": ["noise", "quiet", "street"], "answer": "A genuinely quiet street matters, I sleep badly with traffic noise."},
+    {"keys": ["supermarket", "waitrose", "m&s"], "answer": "Waitrose or M&S within a 10-minute walk would be nice, not essential."},
+    {"keys": ["flat", "type", "furnished"], "answer": "Flat, unfurnished is fine."},
+    {"keys": ["when", "move", "date"], "answer": "My lease ends in three months."}
+  ],
+  "tech-family-swim": [
+    {"keys": ["buy", "rent"], "answer": "Buying."},
+    {"keys": ["budget", "most", "pay", "£", "afford"], "answer": "Up to £1m, and we'd rather not be at the very top."},
+    {"keys": ["bedroom", "size"], "answer": "3 or more bedrooms, a house."},
+    {"keys": ["work", "commute", "office"], "answer": "Commute doesn't matter, we both mostly work from home."},
+    {"keys": ["pool", "swim", "club", "50m", "aquatics", "crystal palace", "minutes", "drive", "car", "trip"], "answer": "Our eldest trains at a 50m pool, London Aquatics Centre or Crystal Palace, so within about 25 minutes by car at 6am or after school, plus a competitive club that trains there."},
+    {"keys": ["school", "primary", "top-100", "catchment"], "answer": "Within reach of one of London's top 100 primaries, and realistically inside its admissions distance."},
+    {"keys": ["matter", "priority", "important", "deal-breaker", "deal breaker"], "answer": "Low crime first, then the school and the pool. A park nearby. A flat is a deal-breaker."},
+    {"keys": ["park", "green"], "answer": "A park within a short walk."},
+    {"keys": ["area", "where", "north", "south", "east", "west", "open to"], "answer": "Anywhere in London that works."},
+    {"keys": ["flood", "noise", "planning"], "answer": "Low flood risk and not on a main road."},
+    {"keys": ["watch", "alert", "notify"], "answer": "Yes, set up an alert."}
+  ],
+  "crime-explorer": [
+    {"keys": ["why", "purpose", "use", "piece", "article", "for"], "answer": "Just curious, I'm not moving. I might share it with friends."},
+    {"keys": ["scope", "england", "region", "london", "where"], "answer": "All of England, and then the big cities outside London."},
+    {"keys": ["level", "council", "neighbourhood", "city centre", "small"], "answer": "Councils first, then city-centre neighbourhoods."},
+    {"keys": ["crime", "type", "theft", "phone", "snatch"], "answer": "Theft from the person, the phone-snatching kind, not robbery or burglary."},
+    {"keys": ["rate", "count", "per resident", "per 1,000"], "answer": "Per resident is fine, but tell me if footfall makes it misleading."},
+    {"keys": ["period", "year", "when", "trend", "change"], "answer": "The latest year, compared with three or four years ago."},
+    {"keys": ["source", "cite"], "answer": "Yes, name the source and period so I can check it."}
+  ],
+  "green-explorer": [
+    {"keys": ["where", "scope", "england", "region", "live anywhere"], "answer": "Anywhere in England; I like the South West and the North East."},
+    {"keys": ["green", "measure", "parks", "woods", "canopy"], "answer": "Parks and woods I can walk to matter more than farmland."},
+    {"keys": ["noise", "quiet"], "answer": "Quiet, little road or rail noise."},
+    {"keys": ["broadband", "gigabit", "internet", "mobile"], "answer": "Gigabit for most homes is a must, I work remotely. Decent mobile signal too."},
+    {"keys": ["budget", "price", "afford", "£", "buy", "rent"], "answer": "Buying, up to about £400k for a 2-3 bed house."},
+    {"keys": ["level", "council", "neighbourhood", "town"], "answer": "Councils first, then the best neighbourhoods or towns inside them."},
+    {"keys": ["town", "city", "rural", "village"], "answer": "A small town with a station would be ideal, not deep countryside."}
+  ],
+  "city-ranker": [
+    {"keys": ["buy", "rent"], "answer": "Renting at first."},
+    {"keys": ["budget", "most", "pay", "£", "afford", "rent"], "answer": "Up to about £1,200 a month for a 1 bed."},
+    {"keys": ["bedroom", "size"], "answer": "1 bed."},
+    {"keys": ["work", "commute", "travel", "office"], "answer": "I work remotely, but I'd like to be within 20 minutes of the city centre by tram, metro or bus."},
+    {"keys": ["matter", "priority", "important", "young professional", "suit", "deal-breaker"], "answer": "Bars, cafés and gyms nearby, feeling safe at night, decent transport. A sleepy suburb is a no."},
+    {"keys": ["cities", "which", "where", "scope"], "answer": "Manchester, Leeds, Newcastle and Sheffield, nowhere else."},
+    {"keys": ["crime", "year", "per resident"], "answer": "Per resident please, the latest year."},
+    {"keys": ["age", "social", "scene"], "answer": "I'm 28 and single, so a social scene matters."}
+  ]
+}

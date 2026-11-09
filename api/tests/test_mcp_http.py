@@ -15,7 +15,7 @@ try:
     import area_api.app as app_module
     import anyio
 
-    from area_api import feature_flags, mcp_server, tools
+    from area_api import answer_cache, card_cache, feature_flags, guidance, mcp_server, tool_links, tools, usage
     from area_api.evidence import EvidenceReader
 except ImportError:  # pragma: no cover - dependency-free environments
     TestClient = None
@@ -80,7 +80,7 @@ class McpHttpTests(unittest.TestCase):
         self.assertEqual(set(search["inputSchema"]["properties"]), {"q", "limit"})
         self.assertIn("ONS code", search["inputSchema"]["properties"]["q"]["description"])
         self.assertEqual(search["inputSchema"]["required"], ["q"])
-        self.assertTrue(search["description"].startswith("Resolve free text"))
+        self.assertTrue(search["description"].startswith("Moved: use search_places"))
 
     def test_every_tool_declares_its_directory_hints(self):
         listed = self._rpc("tools/list").json()["result"]["tools"]
@@ -122,6 +122,24 @@ class McpHttpTests(unittest.TestCase):
         self.assertNotIn("coming soon", instructions.lower())
         self.assertEqual([name for name, text in opened.items() if "coming soon" in text.lower()], [])
 
+    def test_a_kept_answer_reads_the_same_with_its_own_id_and_event(self):
+        events = []
+        call = {"name": "list_metrics", "arguments": {}}
+        with mock.patch.dict(os.environ, {"CLOSE_KNIT_ANSWER_CACHE": "1"}), \
+                mock.patch.object(usage, "record", side_effect=lambda *args: events.append(args[3])):
+            card_cache.forget_release()
+            answer_cache.clear()
+            first = self._rpc("tools/call", call, id=7).json()
+            second = self._rpc("tools/call", call, id=8).json()
+        answer_cache.clear()
+        card_cache.forget_release()
+        self.assertEqual((first["id"], second["id"]), (7, 8))
+        self.assertEqual(first["result"]["structuredContent"], second["result"]["structuredContent"])
+        self.assertEqual(first["result"]["content"], second["result"]["content"])
+        calls = [event for event in events if event.get("tool") == "list_metrics"]
+        self.assertEqual([event["hit"] for event in calls], [False, True])
+        self.assertEqual(calls[0]["repeat"], calls[1]["repeat"])
+
     def test_tool_call_matches_rest_mirror(self):
         arguments = {"area_id": "uk:lsoa:E01000004", "metric_id": "crime", "period": "2026-06"}
 
@@ -130,8 +148,34 @@ class McpHttpTests(unittest.TestCase):
 
         self.assertEqual(rest.status_code, 200, rest.text)
         self.assertFalse(mcp["result"].get("isError"), mcp)
-        self.assertEqual(mcp["result"]["structuredContent"], rest.json())
+        # The same answer, with MCP's site links tagged by client family ("test" is none of the known ones).
+        self.assertEqual(mcp["result"]["structuredContent"], tool_links.tag(rest.json(), "other"))
+        self.assertTrue(mcp["result"]["structuredContent"]["links"]["page"].endswith(
+            "/area/lsoa/E01000004?utm_source=mcp&utm_medium=other"))
+        self.assertNotIn("utm_source", rest.json()["links"]["page"])
         self.assertEqual(rest.json()["productReleaseId"], OLD_RELEASE)
+
+    def test_text_block_is_compact_json_equal_to_structured_content(self):
+        # find-areas-levels decision 10 (PR 0): the SDK indented the text block (indent=2), ~2.7x the bytes
+        # hosts hand the model. Widget tools (Apps) and plain tools both send compact JSON that parses back.
+        answer = {"schemaVersion": "tool-test.v1", "value": {"areas": [
+            {"id": f"uk:lsoa:E0100{i:04d}", "title": "Highams Park · E4", "price": [585000, 745000],
+             "f": {"cr": [44, 8], "lh": [21]}} for i in range(20)]}, "caveats": ["£ and · stay as written"]}
+        original = mcp_server.call_tool
+        mcp_server.call_tool = lambda name, context, arguments, seen=None: answer
+        self.addCleanup(setattr, mcp_server, "call_tool", original)
+
+        for name, arguments in (("get_area_overview", {"area_id": "uk:lsoa:E01000004"}),
+                                ("get_area_metric", {"area_id": "uk:lsoa:E01000004", "metric_id": "crime"})):
+            result = self._rpc("tools/call", {"name": name, "arguments": arguments}).json()["result"]
+            self.assertFalse(result.get("isError"), result)
+            text = result["content"][0]["text"]
+            self.assertEqual(json.loads(text), result["structuredContent"], name)
+            compact = json.dumps(result["structuredContent"], ensure_ascii=False, separators=(",", ":"))
+            indented = json.dumps(result["structuredContent"], ensure_ascii=False, indent=2)
+            self.assertEqual(len(text.encode()), len(compact.encode()), name)
+            self.assertLess(len(text.encode()), 0.6 * len(indented.encode()), name)
+            self.assertIn("Highams Park · E4", text)
 
     def test_tool_errors_carry_the_rest_error_code(self):
         arguments = {"area_id": "uk:lsoa:E09999999", "metric_id": "crime", "period": "2026-06"}
@@ -197,7 +241,7 @@ class McpHttpTests(unittest.TestCase):
 
     def test_find_a_home_prompt_starts_the_guided_search(self):
         prompts = self._rpc("prompts/list").json()["result"]["prompts"]
-        self.assertEqual([p["name"] for p in prompts], ["find-a-home"])
+        self.assertEqual([p["name"] for p in prompts], ["find-a-home", *guidance.PROMPTS])
 
         result = self._rpc("prompts/get", {"name": "find-a-home",
                                            "arguments": {"situation": "renting, 1 bed"}}).json()["result"]
@@ -217,7 +261,7 @@ class McpHttpTests(unittest.TestCase):
         # /mcp bypasses the preview login, so a stranger must never see what the public site withholds.
         seen = {}
 
-        def spy(name, context, arguments):
+        def spy(name, context, arguments, _=None):
             seen.update(preview=feature_flags.preview(), withheld=feature_flags.withheld())
             return {"ok": True}
         original = mcp_server.call_tool
@@ -239,13 +283,16 @@ class McpHttpTests(unittest.TestCase):
             os.environ.pop("CLOSE_KNIT_PER_HOME_VALUATION", None)
             server = mcp_server.build_server(lambda: None)
             listed = {tool.name: tool for tool in anyio.run(server.list_tools)}
+            original = mcp_server._description(tools.ORIGINAL["get_home_prices"])
 
-        self.assertIn("never say what the home is worth", listed["get_home_prices"].description)
+        # While get_home_prices is an alias it lists the one-line move; its own wording stays the public one.
+        self.assertTrue(listed["get_home_prices"].description.startswith("Moved: use get("))
+        self.assertIn("never say what the home is worth", original)
 
     def test_data_tools_answer_coming_soon_while_the_flag_is_off(self):
         called = []
         original = mcp_server.call_tool
-        mcp_server.call_tool = lambda name, context, arguments: called.append(name) or {"ok": True}
+        mcp_server.call_tool = lambda name, context, arguments, seen=None: called.append(name) or {"ok": True}
         self.addCleanup(setattr, mcp_server, "call_tool", original)
         arguments = {"area_id": "uk:lsoa:E01000001", "metric_id": "crime", "period": "2026-06"}
 
@@ -263,7 +310,7 @@ class McpHttpTests(unittest.TestCase):
     def test_feedback_still_works_while_the_flag_is_off(self):
         called = []
         original = mcp_server.call_tool
-        mcp_server.call_tool = lambda name, context, arguments: called.append(name) or {"ok": True}
+        mcp_server.call_tool = lambda name, context, arguments, seen=None: called.append(name) or {"ok": True}
         self.addCleanup(setattr, mcp_server, "call_tool", original)
 
         with mock.patch.dict(os.environ, {"CLOSE_KNIT_MCP_DATA": "0"}):

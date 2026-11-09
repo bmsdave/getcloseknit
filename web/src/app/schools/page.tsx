@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { AreaPageShell, DemoNote } from "@/components/area-pages";
 import { BreadcrumbData } from "@/components/breadcrumb-data";
 import { Breadcrumbs } from "@/components/entity-nav";
+import { CompareSavedSchools } from "@/components/school/compare-saved-schools";
 import { SchoolFilterChips, SchoolSearch } from "@/components/schools/school-filters";
 import { SchoolList } from "@/components/schools/school-list";
 import { Schools101Grid } from "@/components/schools/schools-101-grid";
@@ -89,6 +90,7 @@ export default async function SchoolsPage({ searchParams }: { searchParams: Sear
         <p className="schools-hub__stats" data-testid="schools-stats">
           <strong>{directory.schools.length.toLocaleString("en-GB")}</strong> state schools
           <span aria-hidden="true"> · </span><strong>{boroughs.length}</strong> {councilWord(london, true)}
+          {" "}<CompareSavedSchools className="schools-chip" />
         </p>
       )}
       {mode && <DemoNote mode={mode} />}
@@ -125,8 +127,8 @@ export default async function SchoolsPage({ searchParams }: { searchParams: Sear
                 yarn={YARN} variants={variants} start={tileGoodPair(tile)} />
             ))}
           </ul>
-          {/* Your tops (custom top-N lists) are the board's next step; out of scope for now. */}
-          <button type="button" className="schools-chip schools-hub__own" disabled data-testid="schools-own-top">Build your own top · soon</button>
+          {/* Your tops: weigh the measures yourself (issue #197, /schools/rank). */}
+          <Link href="/schools/rank" className="schools-chip schools-hub__own" data-testid="schools-own-top">Build your own top</Link>
         </section>
 
         <section id="schools-boroughs" className="rankings-group" aria-labelledby="schools-boroughs-title" data-testid="schools-boroughs">

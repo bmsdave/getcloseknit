@@ -18,7 +18,8 @@ const COVERAGE = {
     { id: "E07000072", region: SOUTH_EAST, bbox: [-0.06, 51.45, 0.4, 51.8], areas: 1 },
   ],
 };
-// Two squares by the map's middle at both views (z9 at 51.5,-0.12 and z8 at 51.6,0.2), on a laptop and a phone.
+// Two squares by the map's middle at both views (z9 at 51.5,-0.12 and z9.2 at 51.6,0.05), on a laptop and a phone:
+// a 412px phone at z9.2 spans about half a degree of longitude, so the second view sits close enough to see both.
 const AREAS: Record<string, { carrier: "lsoa" | "msoa"; id: string; box: [number, number, number, number]; london: number; england: number }[]> = {
   [LONDON]: [
     { carrier: "lsoa", id: "uk:lsoa:E01000001", box: [-0.14, 51.5, -0.06, 51.58], london: 20, england: 85 },
@@ -67,7 +68,7 @@ async function routeEngland(page: Page, requests: string[]) {
   });
 }
 
-for (const view of [{ lat: 51.5, lng: -0.12, zoom: 9 }, { lat: 51.6, lng: 0.2, zoom: 9.2 }]) {
+for (const view of [{ lat: 51.5, lng: -0.12, zoom: 9 }, { lat: 51.6, lng: 0.05, zoom: 9.2 }]) {
   test(`across London's boundary at z${view.zoom}, both sides paint in one frame at one level on one scale for the view`, async ({ page }) => {
     const requests: string[] = [];
     await routeEngland(page, requests);

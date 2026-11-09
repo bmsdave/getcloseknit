@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest import mock
 
-from area_api import safety, standouts
+from area_api import personal_places, release_store, safety, standouts
 from area_api.evidence import MalformedQuery
 
 
@@ -33,6 +33,55 @@ def _raw(**extra):
                     "families": {"value": 1, "percentile": 43, "radiusMetres": 800}},
         **extra,
     }
+
+
+class PresetReadTests(unittest.TestCase):
+    """One area's read of a ready-made criterion, which the page does for 14 of them on every view."""
+
+    PRESET = "good-coffee"
+
+    def setUp(self):
+        self.addCleanup(release_store.use_memory())
+        personal_places.clear_cache()
+        self.addCleanup(personal_places.clear_cache)
+        self.values = {"uk:lsoa:A": {"value": 3.0}, "uk:lsoa:B": {"value": 1.0}, "uk:lsoa:C": {"value": None}}
+        reads = mock.patch.object(standouts.custom_criteria, "preset_values", return_value=(self.values, "", []))
+        self.reads = reads.start()
+        self.addCleanup(reads.stop)
+        ranks = mock.patch.object(standouts.custom_criteria, "percentiles", return_value={"uk:lsoa:A": 80, "uk:lsoa:B": None})
+        ranks.start()
+        self.addCleanup(ranks.stop)
+        areas = mock.patch.object(standouts.regions, "area_regions_on", return_value={})
+        areas.start()
+        self.addCleanup(areas.stop)
+
+    def read(self, area, release="rel-1"):
+        return standouts._preset(object(), release, self.PRESET, area)
+
+    def test_an_area_reads_its_value_and_rank(self):
+        self.assertEqual(self.read("uk:lsoa:A"), {"value": 3.0, "percentile": 80, "radiusMetres": 800})
+        self.assertEqual(self.read("uk:lsoa:B"), {"value": 1.0, "percentile": None, "radiusMetres": 800})
+
+    def test_an_area_without_a_value_reads_none(self):
+        self.assertIsNone(self.read("uk:lsoa:C"))
+        self.assertIsNone(self.read("uk:lsoa:Z"))
+
+    def test_the_stored_values_are_decoded_once_per_release(self):
+        for area in ("uk:lsoa:A", "uk:lsoa:B", "uk:lsoa:C"):
+            self.read(area)
+        self.assertEqual(self.reads.call_count, 1)
+        self.read("uk:lsoa:A", release="rel-2")
+        self.assertEqual(self.reads.call_count, 2)
+
+    def test_a_caller_cannot_change_the_kept_answer(self):
+        self.read("uk:lsoa:A")["value"] = 99
+        self.assertEqual(self.read("uk:lsoa:A")["value"], 3.0)
+
+    def test_a_failed_read_is_none_and_is_not_kept(self):
+        self.reads.side_effect = RuntimeError("no places table")
+        self.assertIsNone(self.read("uk:lsoa:A"))
+        self.reads.side_effect = None
+        self.assertEqual(self.read("uk:lsoa:A")["value"], 3.0)
 
 
 class TileTests(unittest.TestCase):

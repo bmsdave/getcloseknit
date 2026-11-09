@@ -69,6 +69,35 @@ class ManifestTests(unittest.TestCase):
         for script in TOOLS.glob("etl_england_*_bundle.py"):
             self.assertTrue(any(script.name in step.run and step.bundle for step in m.STEPS), script.name)
 
+    def test_rents_and_ofsted_stage_the_sources_they_write(self):
+        # 2026-10-30: both wrote rows under new source ids that no release held (typical-rent at 0 in every region).
+        for step_id, script in (("prices.rents", "etl_rents.py"), ("schools.ofsted", "etl_ofsted_history.py")):
+            item = m.step(step_id)
+            self.assertTrue(item.lock, step_id)
+            self.assertIn(f"{script} load", item.run, step_id)
+            self.assertIn("stage_release.stage(", (TOOLS / script).read_text(), script)
+        self.assertNotIn("src-ons-pipr", m.step("prices.rents").run)
+
+    def test_ks4_from_explore_education_statistics_stages_what_it_loads(self):
+        # x1 school-explorer: KS4 2024/25 called the latest although DfE published 2025/26 on 15 October 2026.
+        item = m.step("schools.ks4-schools")
+        self.assertTrue(item.lock)
+        self.assertIn("etl_ks4_schools.py load ${DB}", item.run)
+        self.assertIn("schools.performance", item.after)  # etl_schools.py empties school_observation before it
+        self.assertIn(item.id, m.step("schools.stage").after)
+        self.assertIn("stage_release.stage(", (TOOLS / "etl_ks4_schools.py").read_text())
+
+    def test_what_reads_the_active_releases_ks4_runs_by_name_after_it_is_active(self):
+        layer, attributes = m.step("schools.good-schools-nearby"), m.step("schools.ks4-attributes")
+        self.assertIn("etl_layers_v5.py load ${DB} good-schools-nearby", layer.run)
+        self.assertTrue(layer.lock)  # stages the layer's release
+        self.assertIn("etl_schools.py ks4 ${DB}", attributes.run)
+        self.assertFalse(attributes.lock)  # school.attributes only
+        for item in (layer, attributes):
+            self.assertIn("schools.ks4-schools", item.after)
+            self.assertIn("active release", item.manual)
+        self.assertEqual(m.VARS["PRICE_END"], "2026-09")
+
     def test_probe_steps_are_python_loaders_of_the_tools_folder(self):
         for step in m.STEPS:
             if step.probe:
@@ -114,6 +143,14 @@ class RunTests(unittest.TestCase):
         self.assertEqual(values["DB"], "postgresql://x/y")
         self.assertEqual(etl.expand("${PSQL} ${BUNDLES}", values), f"psql postgresql://x/y {values['BUNDLES']}")
         self.assertEqual(values["PY"], sys.executable)
+
+    def test_the_run_log_never_shows_the_database_password(self):
+        values = dict(etl.variables({}), DB="postgresql://etl:s3cret@db:5432/area")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            etl.run_step(m.Step("core.x", "psql ${DB} -c 'select 1'"), values, dry_run=True)
+        self.assertNotIn("s3cret", out.getvalue())
+        self.assertIn("postgresql://etl:***@db:5432/area", out.getvalue())
 
     def test_a_staging_step_holds_the_release_lock_and_gives_it_back(self):
         with tempfile.TemporaryDirectory() as folder:

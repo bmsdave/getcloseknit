@@ -17,10 +17,10 @@ export function SchoolChipRows({ filter, rows, href, onChange, testPrefix = "fil
           <span className="schools-filters__label" aria-hidden="true">{row.label}</span>
           <div className="schools-filters__chips">
             {row.chips.map((chip) => href ? (
-              <Link key={chip.id} href={href(chip.next)} scroll={false} className="schools-chip" data-chip={chip.id}
+              <Link key={chip.id} href={href(chip.next)} scroll={false} className="schools-chip" data-control="school.chip" data-control-value={chip.id} data-chip={chip.id}
                 aria-current={chip.current ? "true" : undefined}>{chip.label}</Link>
             ) : (
-              <button key={chip.id} type="button" className="schools-chip" data-chip={chip.id} aria-pressed={chip.current}
+              <button key={chip.id} type="button" className="schools-chip" data-control="school.chip" data-control-value={chip.id} data-chip={chip.id} aria-pressed={chip.current}
                 onClick={() => onChange?.(chip.next)}>{chip.label}</button>
             ))}
           </div>

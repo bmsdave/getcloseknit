@@ -1,0 +1,100 @@
+{
+ "personas": [
+  {
+   "id": "relocator",
+   "turns": [
+    "hi! I'm moving to London from Manchester for a job at Canary Wharf, never lived there. looking to rent a 1 or 2 bed, max £2,300 a month. where should I even start looking?",
+    "ok cool. I'd love a proper high street with independent cafés, not just chains. and honestly I'm a bit nervous about walking home alone at night. can you give me a shortlist with that in mind?",
+    "hmm, a couple of those sound a bit far out or a bit dodgy from what my colleague said. actually I'd rather pay a bit more and be somewhere livelier, even if it's £2,500. does that change anything?",
+    "ok let's focus on your top two. what's it actually like to live there day to day? cafés, the walk from the station at night, noise, that kind of thing",
+    "and the second one, how long is the commute really, door to door at 8:30am? do I need to change trains? what if that line goes down?",
+    "can you find me some actual flats to rent in those two right now? and is the rent they're asking normal for the area or am I getting ripped off?",
+    "last thing, what should I watch out for when renting in London as a total newbie? deposits, agents, viewings... and can you keep an eye out for new flats for me?"
+   ]
+  },
+  {
+   "id": "article-reader",
+   "turns": [
+    "We just read one of those 'best places to live in London' articles and it raved about Walthamstow, Peckham and Ealing. We're first-time buyers with about £450k. Was the article right? What's the catch?",
+    "Ok so what can £450k actually buy in each of those? A flat? How many bedrooms? We'd love two bedrooms if possible.",
+    "Honestly if they're all a stretch, where else is like those places but actually affordable for us? Give us a shortlist.",
+    "Hmm, we're not sure about some of these, they feel a bit out of the way. We'd rather have a smaller place somewhere with a good vibe and a decent commute into central than more space far out. Can you redo it with that?",
+    "Let's dig into your top two. What's the real catch with each one: crime, noise, flooding, prices going down, anything the article wouldn't tell us?",
+    "For the second one, are prices rising or falling there? Are we buying at the top? And what would stamp duty be for us as first-time buyers?",
+    "Can you show us real listings in our budget in your top two, and tell us if any of them look overpriced? Also what should we do first, mortgage in principle, surveyor?"
+   ]
+  },
+  {
+   "id": "landlord",
+   "turns": [
+    "I'm looking for my next buy-to-let, London or the South East, around £300-400k. I want the best gross yield with low voids, ideally freehold. Where are the numbers best right now?",
+    "Give me a ranked shortlist with gross yield, typical rent, typical purchase price, and something on demand or void risk for each. Show where the figures come from.",
+    "Some of those yields look too good to be true. Are you comparing like for like, same bedrooms and same property type? I'd rather have a solid 5-6% in a strong rental market than 8% somewhere nobody wants to live. Re-rank on that basis.",
+    "Take your top two. Break down the rent levels by bedroom count, how fast homes sell, and whether there's a lot of new-build flat stock competing for tenants.",
+    "For the second one: any Article 4 direction or HMO licensing I should know about? What's the flood risk? And what's the leasehold versus freehold split there?",
+    "With the Renters' Rights Act coming in, which of the two is more exposed if I end up with a bad tenant or long void? Give me your honest view on the risk.",
+    "Find me actual listings in both areas in budget, check whether the asking prices are fair against recent sales, and estimate the gross yield on each one."
+   ]
+  },
+  {
+   "id": "family-mover",
+   "turns": [
+    "We're renting in Hackney with two kids (4 and 1) and want to buy a 3-bed house, max £750k. Need a good primary nearby, a park we can walk to, low crime, and Dan needs under 40 min to Liverpool Street. East or north-east London. Where should we look?",
+    "Some of these aren't what we pictured. We want a proper house with a garden on a quiet residential street, not flats near a main road. Can you adjust and tell us what changed?",
+    "Actually Dan says 45 minutes is fine if it's one train with no changes. Does relaxing that open up anywhere greener or leafier?",
+    "Let's focus on your top two. Tell us about the schools, the nearest parks, crime, noise and how house prices have moved there.",
+    "Schools are the big one. Our eldest starts reception next September. For the second one, can we actually get into the good primary, or is 'near a good school' meaningless? How far away did the last child get a place?",
+    "Dan's sceptical about the commute times. Can you check the door-to-door journey to Liverpool Street from both, at rush hour, with the line and changes?",
+    "OK, show us actual 3-bed houses for sale under £750k in those two, ideally with a garden, and tell us if any look overpriced. Then what should we do next, and can you watch for new ones?"
+   ]
+  },
+  {
+   "id": "tech-dev",
+   "turns": [
+    "Rent, 1-bed, max £2,800/month. Hard constraints: ≤25 min door-to-door to King's Cross, PureGym within walking distance, gigabit broadband. Nice to have: quiet street, Waitrose or M&S close. Give me a ranked shortlist with the numbers.",
+    "For each one give me the exact door-to-door minutes, the walk to the nearest PureGym in minutes, the % of homes with gigabit, and typical 1-bed rent. No adjectives, just the numbers and sources.",
+    "Your gigabit figure is an area percentage, that doesn't tell me my flat will have it. And are those commute times at 8:30am on a weekday or off-peak? Re-check and drop anything that fails a hard constraint.",
+    "Change of plan: I'd trade the Waitrose for a genuinely quiet street. Re-rank with noise weighted higher and show what moved.",
+    "Deep dive on your top two: road and rail noise levels, night-time crime, and what the commute looks like if the main line is down.",
+    "For the second one, what's the real 1-bed rent distribution? Is £2,800 the top of the market or the middle? What do I actually get for that?",
+    "Pull live 1-bed listings under £2,800 in both, flag any priced above the local rent level, and tell me how to verify the broadband on a specific address before I sign."
+   ]
+  },
+  {
+   "id": "tech-family-swim",
+   "turns": [
+    "We're buying a 3+ bed house in London, up to £1m, two small kids. Priorities: low crime, a park nearby, close to a top-100 primary, and serious swimming — our eldest swims competitively, so we want a 50m pool (London Aquatics Centre or Crystal Palace) within about 25 minutes and a good club. Commute doesn't matter. Where?",
+    "For each area on the shortlist, show me minutes to the 50m pool, the nearest swimming club, the top-100 primary and its distance, crime level, and the typical price of a 3-bed house.",
+    "Some of these are clearly flats territory and a £1m house won't exist there. Drop anything where 3-bed houses actually sell above £1m. And is 25 minutes by car or public transport? Training is 6am, so I care about the drive.",
+    "Let's focus on your top two. Which clubs train at the 50m pool, and how would the morning trip actually work from each?",
+    "For the second one, is the top-100 primary realistically reachable? What's the catchment or last distance offered, and is it oversubscribed?",
+    "Any flood risk, heavy road noise or planning changes near either of your top two I should know before buying?",
+    "Find me real 3+ bed houses for sale under £1m in both, check if the prices are fair against recent sales, and tell me the next steps. Set up an alert too."
+   ]
+  },
+  {
+   "id": "downsizer",
+   "turns": [
+    "Hello. I'm a retired teacher selling my house in Croydon and I'd like to move to the coast or a nice market town in the South East. A 2-bedroom flat or bungalow, up to £350,000. I need a doctor and chemist I can walk to, somewhere quiet that doesn't flood, and a train to London to see my grandchildren. Could you help?",
+    "Thank you. Could you tell me a little more about each place, in plain words? How long is the train to London, and how far is the walk to the doctor and the chemist?",
+    "I'm a bit worried about some of the seaside towns. I've heard they can be rather lively in summer and some parts are quite run down. Could you suggest somewhere calmer, perhaps a market town inland, even if it's not by the sea?",
+    "Let's look more closely at your top two. Is it safe for a woman living on her own? Are there many older people, and things to do, like a library or groups?",
+    "For the second one, could you check the flood risk properly, both from rivers and the sea and from heavy rain? I don't want any surprises with insurance.",
+    "How long would it take me to get to my daughter in Croydon by train from each of them, and do I have to change?",
+    "Could you find some bungalows or 2-bedroom flats for sale in those two places within my budget, and tell me whether the prices seem fair? What should I do next?"
+   ]
+  },
+  {
+   "id": "listing-check",
+   "turns": [
+    "Hi. I'm looking at a 2-bed flat on Rightmove, Bellenden Road in Peckham, SE15 4QY. Asking £525k, leasehold, 689 sq ft. Is that a fair price?",
+    "What have similar 2-bed flats on that street and nearby actually sold for recently? Price per square foot compared with what I'm being asked?",
+    "The listing says it's close to the railway. How noisy is it there, day and night? And what's crime like on that street?",
+    "I'm also looking at a 3-bed terraced house in Walthamstow, E17 4PP, asking £690k. Can you run the same check on that one: fair price, recent sales nearby, noise, crime?",
+    "Actually I'm leaning towards the house now. Compare the two side by side: price fairness, schools nearby, flood risk, and how prices have moved in each area.",
+    "For the second one, the house, are there any flood or planning issues, and how good are the primary schools within walking distance? Could my child realistically get in?",
+    "If I go ahead with an offer, what should I offer and what should I check first: survey, lease length on the flat, searches? Can you also alert me if similar homes come up nearby?"
+   ]
+  }
+ ]
+}

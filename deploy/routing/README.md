@@ -18,7 +18,8 @@ Inputs (TfL open data terms accepted 2026-10-06; "Powered by TfL Open Data"):
    route sequences (line speed + dwell, fixed weekday headway). Labelled as an
    approximation in the source release caveats. National Rail (Rail Data
    Marketplace registration) replaces it when the operator registers.
-   Until it does, the API flags National Rail-only areas (commute.national_rail_only):
+   The all-transport reach matrix (docs/reach-map.md section 11) already routes on National Rail, locally and behind
+   CLOSE_KNIT_REACH_ALL_TRANSPORT. Until that is cleared, the API flags National Rail-only areas (commute.national_rail_only):
    get_commute reports confidence "low" with a caveat naming the station, and find_areas
    scores them as unknown rather than excluded under must place limits.
 3. Geofabrik Greater London OSM extract (ODbL) for walking and cycling.
@@ -32,6 +33,66 @@ cycling, capped at 120 minutes. `deploy/tools/etl_commute.py load` validates
 bounds) and stages a product release with the timetable and OSM source
 releases. Pinned places within 1.5 km of a hub are scored through it (hub
 minutes + the walk from the hub); other places remain straight-line estimates.
+
+`commute_r5.py reach` is the all-to-all transit matrix for the reach map: every LSOA to every LSOA, one parquet shard
+per 40 origins, in five bands; a rerun skips finished shards. `reach_crosscheck.py` compares it and the straight-line
+estimate with TfL Journey Planner on pairs away from the hubs. Generated data stays under `~/data/aework/reach/`.
+Known gaps (pilot, 2026-11-07): `tfl-rail-approx` has no Saturday trips and ends at 23:30, and the timetable holds
+trips after midnight as 00:xx on the next day, which R5 does not load, so `late-evening` and `saturday` under-report.
+
+### Reach matrix: run, pack, load
+
+The contract is `docs/reach-map.md`. Numbers are minutes from an LSOA to the pin. R5 runs on the ETL machine only;
+everything generated stays under `~/data/aework/reach/` (374 MB packed for five bands, under 10 GB in all).
+
+1. Run R5, band by band (about 1.9 h for all five, projected from the pilot; not yet run). `ROUTING` is this repository's
+   `deploy/routing`:
+
+   ```sh
+   for band in weekday-am weekday-day weekday-pm late-evening saturday; do
+     docker run --rm --name "ck-reach-$band" -e XDG_CACHE_HOME=/reach/cache -v ~/data/aework/commute:/work:ro \
+       -v ~/data/aework/reach:/reach -v ~/data/osm:/osm:ro -v ROUTING/r5:/app:ro area-explorer-r5:1.1.7 \
+       reach --osm /osm/greater-london-latest.osm.pbf \
+       --gtfs gtfs/tfl-buses.zip gtfs/tfl-rail-modes-clean.zip gtfs/tfl-rail-approx.zip \
+       --origins origins-lsoa.csv --band "$band" --out /reach/full --max-memory 12G || break
+   done
+   ```
+
+   **To resume, run the same command again.** A shard is written to `.part` and swapped in whole, so a crash loses one
+   chunk of 40 origins and a rerun routes only the shards that are missing. Keep `--chunk` across reruns: shards cut
+   differently overlap, and the pack step then fails with `duplicate pair`. R5 is not repeatable (two pilot runs differ on
+   23% of p50 cells, by about 1 min), so a resumed band mixes runs, which stays within that noise.
+
+2. Pack the shards, in the same image, which has pyarrow:
+
+   ```sh
+   docker run --rm --entrypoint python -v ~/data/aework/reach:/reach -v ~/data/aework/commute:/work:ro \
+     -v ROUTING/r5:/app:ro area-explorer-r5:1.1.7 /app/reach_pack.py \
+     --origins /work/origins-lsoa.csv --full /reach/full --out /reach/packed
+   ```
+
+   It packs every band folder under `--full`, and fails on a duplicate or missing pair, so a lost shard cannot pass as
+   unreachable. Rerun step 1 for that band, then rerun this.
+
+3. Load, on the ETL machine, with stdlib and psycopg:
+
+   ```sh
+   python3 deploy/tools/etl_reach.py load <database-url> ~/data/aework/reach/packed [--band <id>]
+   ```
+
+   `transport.reach` in `etl_manifest.py` runs the same, by name only. The loader attaches to the active routing release
+   and stages no product release; with none it exits with `no active routing release`. Every check runs before anything
+   is written (order, London coverage, file size, values, percentiles, self-pairs, reachable share, a sanity pair), then
+   each band is replaced in one transaction. `--band` reloads one band after a fix, and its order must match the bands
+   already loaded. It prints one JSON line per band.
+
+4. Restart the `api` and `mcp` services, which hold band lists and answers in memory.
+
+A new commute network leaves `reach_matrix` on the old network: the map says `not-loaded` and the tools answer as they do
+today, until a new reach run is loaded.
+
+To try the steps on a pilot's `--sample` run, pass `--origins` a file of the pilot's origins only: pairs outside it are
+left out and counted, which gives a square matrix. The sanity pair is not checked unless both its LSOAs are in the order.
 
 ### Cycling and driving: several views, then a check
 

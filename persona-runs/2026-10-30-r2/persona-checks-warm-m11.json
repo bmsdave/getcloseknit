@@ -1,0 +1,22 @@
+{
+  "plan": "persona-runs/2026-10-30-r2/PLAN.md",
+  "base": "https://getcloseknit.com",
+  "client": "ck-persona-check",
+  "cold": false,
+  "finishedAt": "2026-10-30T15:29:20Z",
+  "passed": 0,
+  "failed": [
+    "m11-brand-angel"
+  ],
+  "results": [
+    {
+      "id": "m11-brand-angel",
+      "ws": "R2-WS2",
+      "line": "find_areas near Angel, place M&S (supermarket, walk 15): Angel N1 (uk:lsoa:E01002802) reaches M&S in <= 10 min, within 1 min of the unified place table's nearest M&S (evaluate_custom_criterion nearest)",
+      "status": "FAIL",
+      "seconds": 5.08,
+      "limitSeconds": null,
+      "detail": "uk:lsoa:E01002802 not in 3 areas near Angel"
+    }
+  ]
+}

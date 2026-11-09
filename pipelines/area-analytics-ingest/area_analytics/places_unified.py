@@ -1109,6 +1109,9 @@ def load_files(url: str, out_path: str) -> None:
             for block in iter(lambda: handle.read(1 << 20), b""):
                 copy.write(block)
         count = conn.execute("SELECT count(*) FROM place").fetchone()[0]
+        # The surgeries the NHS closed, matched again on the new rows (migration 147).
+        if conn.execute("SELECT to_regproc('public.rebuild_place_closed')").fetchone()[0]:
+            print(f"load-files: {conn.execute('SELECT rebuild_place_closed()').fetchone()[0]} places closed by NHS ODS")
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute("ANALYZE place")
     print(f"load-files: {count} places from {out_path}")

@@ -37,7 +37,7 @@ test("every metric and the Census layers satisfy the public metric contract", ()
     METRICS.map((metric) => assertMetricDefinition(metric).id),
     ["price-per-square-metre", "stock-value-per-square-metre", "crime", "deprivation", "income", "social-renting", "station-access",
       "food-hygiene", "noise", "road-collisions", "air-no2", "rent-change-1y", "rent-change-5y", "typical-price", "typical-price-flat", "typical-price-terraced", "typical-price-semi", "typical-price-detached",
-      ...CENSUS_METRIC_IDS, ...NATURE_METRIC_IDS, "hpi-change-5y", "hpi-change-10y", "council-tax-band-mean", "ownership-company-share", "ownership-overseas-share", "short-lets-per-1000", "pipeline-homes-per-1000", "mobile-4g-indoor", "mobile-5g-outdoor", "future-station-distance", "hmo-per-1000",
+      ...CENSUS_METRIC_IDS, ...NATURE_METRIC_IDS, "hpi-change-5y", "hpi-change-10y", "council-tax-band-mean", "build-age", "ownership-company-share", "ownership-overseas-share", "short-lets-per-1000", "planning-home-works", "planning-refusal-rate", "planning-renovation", "pipeline-homes-per-1000", "mobile-4g-indoor", "mobile-5g-outdoor", "future-station-distance", "hmo-per-1000",
       "typical-rent", "typical-rent-1-bed", "typical-rent-3-bed", "flood-risk", "good-schools-nearby", "good-schools-nearby-secondary", "student-share",
       "supermarket-walk", "gp-walk", "broadband-gigabit"],
   );

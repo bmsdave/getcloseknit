@@ -20,6 +20,12 @@ AFTER_021 = {"food-hygiene", "noise", "air-no2", "typical-price", "typical-price
              "good-schools-nearby-secondary", "student-share",
              # Migration 101 (Layers v5 batch 2) too.
              "supermarket-walk", "gp-walk", "broadband-gigabit",
+             # Migration 139 (Building age) too.
+             "build-age",
+             # Migration 140 (Home works, Refusals) too.
+             "planning-home-works", "planning-refusal-rate",
+             # Migration 143 (Renovation) writes its own path.
+             "planning-renovation",
              # etl_kids.py writes its own guide path; migration 120 repairs a stored definition.
              "road-collisions"}
 

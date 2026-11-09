@@ -1,0 +1,53 @@
+{
+  "plan": "persona-runs/2026-10-30-r4/PLAN.md",
+  "base": "https://getcloseknit.com",
+  "client": "ck-persona-checks",
+  "cold": false,
+  "finishedAt": "2026-10-31T14:05:48Z",
+  "passed": 0,
+  "failed": [
+    "P1-13-overview-size",
+    "B3-house-intent",
+    "L-live-soft",
+    "AG-council-crime"
+  ],
+  "skipped": [],
+  "results": [
+    {
+      "id": "P1-13-overview-size",
+      "ws": "WS2",
+      "line": "get_area_overview answer < 20 KB",
+      "status": "FAIL",
+      "seconds": 0.94,
+      "limitSeconds": null,
+      "detail": "20789 bytes"
+    },
+    {
+      "id": "B3-house-intent",
+      "ws": "R4-WS2",
+      "line": "family turn 1 (\u00a3750k 3-bed house, Liverpool St 40 must): no Homerton South, Hackney Wick or Lea Bridge, every houseMarketShare >= 1/3, one of Highams Park, Woodford, Chingford, Wanstead or South Woodford in the top 20; swim turn 1: no Carpenters or Hackney Wick",
+      "status": "FAIL",
+      "seconds": 3.88,
+      "limitSeconds": null,
+      "detail": "none of Highams Park, Woodford, Chingford, Wanstead, South Woodford in the top 20"
+    },
+    {
+      "id": "L-live-soft",
+      "ws": "R4-WS2",
+      "line": "CLOSE_KNIT_LIVE_TFL on: find_areas rent \u00a32,300 1-bed, Canary Wharf transit 40 (ranked): a row's minutes are the TfL fact it shows (rawValue = fact.value when measured), no Sidcup or Welling in the top 5 (TfL 65 min against a 35-min rail estimate) and no top-5 row measured at 1.5x the 40 min or more; skipped while nothing is measured",
+      "status": "FAIL",
+      "seconds": 1.89,
+      "limitSeconds": null,
+      "detail": "top 5 measured at 1.5x the 40 min or more: ['Bexley 023E 60']"
+    },
+    {
+      "id": "AG-council-crime",
+      "ws": "ACC-aggregates",
+      "line": "review of ACC-aggregates: query(level lad, Westminster, crime) is the council's crimes per 1,000 residents (346.1, \u00b110 % as months roll), not its LSOAs weighted by dwellings (460.6) nor their median (107.5); the method says residents",
+      "status": "FAIL",
+      "seconds": 0.12,
+      "limitSeconds": 15,
+      "detail": "method ''"
+    }
+  ]
+}

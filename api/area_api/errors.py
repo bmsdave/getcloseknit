@@ -1,8 +1,11 @@
 """One error taxonomy for REST and MCP: exception -> (status, code)."""
+import json
+
 from psycopg.errors import QueryCanceled
 
 from . import evidence
 from .custom_criteria import InvalidCriterion
+from .data_envelope import SEPARATORS, DataError
 from .matching import InvalidMatchRequest
 from .objections import InvalidObjection, ObjectionConflict, ObjectionLimit, ObjectionNotFound
 from .repository import CorrectionError
@@ -21,6 +24,7 @@ _CODES: list[tuple[type[Exception], int, str]] = [
     (ToolNotFound, 404, "tool-not-found"),
     (evidence.AreaNotFound, 404, "area-not-found"),
     (evidence.SchoolNotFound, 404, "school-not-found"),
+    (evidence.DestinationNotFound, 404, "destination-not-found"),
     (evidence.AddressNotFound, 404, "address-not-found"),
     (evidence.PropertyNotFound, 404, "property-not-found"),
     (evidence.PropertyAmbiguous, 409, "property-ambiguous"),
@@ -34,12 +38,16 @@ _CODES: list[tuple[type[Exception], int, str]] = [
 
 
 def classify(error: Exception) -> tuple[str, str]:
+    if isinstance(error, DataError):  # the data tools' errors are their compact JSON answer (mcp-data-api.md §2)
+        return error.code, json.dumps(error.payload(), separators=SEPARATORS, ensure_ascii=False, default=str)
     status, code = status_and_code(error)
     # Unexpected failures carry SQL, paths or stack details: the caller only learns the code.
     return code, "internal error" if code == "internal-error" else str(error)
 
 
 def status_and_code(error: Exception) -> tuple[int, str]:
+    if isinstance(error, DataError):
+        return error.status, error.code
     for kind, status, code in _CODES:
         if isinstance(error, kind):
             return status, code

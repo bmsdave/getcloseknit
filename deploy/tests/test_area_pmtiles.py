@@ -104,7 +104,7 @@ class DeployWiringTests(unittest.TestCase):
         self.assertIn("root * /srv", block)
         self.assertIn('Cache-Control "public, max-age=31536000, immutable"', block)
         self.assertIn("file_server", block)
-        self.assertLess(caddy.index("handle /tiles/*"), caddy.index("import proxy web:4180"))
+        self.assertLess(caddy.index("handle /tiles/*"), caddy.index("import cached_proxy edge-cache:4181 web:4180"))
 
 
 if __name__ == "__main__":

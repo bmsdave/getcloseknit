@@ -1,0 +1,63 @@
+PASS    5.09s  WS1 B2-brand-waitrose-or-ms: 8 areas, first Middlesbrough 001A
+PASS    3.76s  WS1 B2-sport-swimming: 8 areas, first Redcar and Cleveland 001A
+PASS    3.50s  WS1 B2-pool-no-boroughs: 8 areas, first Redcar and Cleveland 001A
+PASS    3.81s  WS1 A4-top-school-cold: 8 areas, first North East Lincolnshire 003E
+PASS    4.43s  WS1 B1-priya-canary-wharf: 8 areas in ['Greenwich', 'Newham', 'Southwark', 'Tower Hamlets']
+PASS    3.69s  WS1 B1-aisha-dan-liverpool-st: 8 areas, none in Coulsdon
+PASS    4.09s  WS1 B1-marco-kings-cross: 8 areas, none in Crayford, Sutton, Orpington
+PASS    0.37s  R2-WS2 M5-eastbourne-estimate: car 115, transit 116 min, range 96-116 (estimate, outside-routing)
+PASS    0.18s  WS1 M2-route-adds-up: 1 routes, 0 not representative
+PASS    1.10s  WS1 m6-park-beckenham: Beckenham Place Park
+PASS    1.19s  WS1 m6-park-peckham: Peckham Rye Common
+PASS    5.91s  WS2 M1-shortlist-ranks: 8 areas over 8 LADs, criteria[0] range
+PASS    7.62s  WS2 M8-regions-london: 6 areas, all in E12000007
+PASS    7.34s  WS2 M8-regions-south-east: 6 areas, all in E12000008
+PASS    0.17s  WS2 A3-schools-range: Error executing tool find_areas: invalid-query: the schools range layer has no data in this release: for schools use pla
+PASS    4.79s  WS2 M9-any-of-pool: 8 areas
+FAIL    7.82s  WS2 M11-venues-and-stations: uk:lsoa:E01031453 nearest GP 'Bognor Podiatry Clinic'
+PASS    4.82s  R3-WS-C m4-street-name: Chester Road E11 -> 3 Chester Road, London, E11 2JR; Broadview Close confidence low
+PASS   12.87s  R3-WS-D m11-brand-angel: Islington 020F: M&S 3.8 min (place table 3.8), nearest Angel of 3
+PASS    0.00s  R2-WS2 venue-unverified: 1 venue(s), facilitiesVerified false
+PASS    0.84s  WS2 M4-like-for-like-listing: in-line, -2.0% vs same-type-ppm
+PASS   21.80s  WS2 M3-one-typical-price: uk:lsoa:E01004394: 510000; flat 432500
+PASS    1.01s  R2-WS1 M4-no-floor-area: in-line, 2.1% (same-type-median-price)
+PASS   10.70s  WS2 M3-house-over-flat: 4 areas compared
+PASS    2.57s  WS2 M7-similar-cheaper: 1 areas, origin crime percentile 18
+PASS    0.11s  WS2 M10-flood-mapped-band: highestMappedBand high, atRiskShare 0.0145
+PASS    0.25s  WS2 m2-rent-honesty: averageMonthlyRent 1400
+PASS    0.00s  WS2 M2-commute-no-coordinates: no coordinates
+PASS    0.13s  WS2 m1-watch-slug-and-wording: slug greenwich-deptford
+PASS    0.11s  WS2 #4-portal-house-filter: 1 Rightmove links
+PASS    0.11s  WS2 m13-street-area-prices: areaPrices set
+PASS    0.14s  WS2 m5-commute-center: 1 place(s)
+PASS    0.00s  WS2 P1-13-overview-size: 19806 bytes
+PASS    5.29s  R3-WS-A+B B1-nr-mixed: 2 met areas checked
+FAIL    2.87s  R3-WS-B M2-one-commute: Lea Bridge: headline 19 and transit 48 with no 'National Rail not modelled' label
+PASS    2.16s  R3-WS-A M3-budget-must: 20 areas, all within or unverified
+FAIL    6.32s  R3-WS-A M3-stretch-not-top: Tower Hamlets 008A above Redbridge 029C on budget band (1 breaks)
+PASS    6.02s  R3-WS-C M6-indie-find-areas: 10 areas agree
+PASS    0.00s  R3-WS-A M1-rank-monotonic: 20 areas in order
+PASS    6.27s  R3-WS-A M1-no-zeroing: 19 areas in order, 13 zeroed
+FAIL    6.23s  R4-WS2 B2-coverage-gap: a must on a coverage gap stays listed: ['St Albans 006D 140.6 min', 'St Albans 018F 51.9 min', 'St Albans 019D 57.8 min', 'St Albans 020E 87.6 min']
+PASS    1.92s  R3-WS-A+C M10-flood-postcode: SE15 4QY, E17 4PP at postcode level
+PASS    1.15s  R3-WS-A m2-rent-basis: above-borough-average (borough-all-tenancies, 42.9%)
+FAIL    1.40s  R3-WS-C M3-implausible: implausible typical prices: ['Redbridge 012C 118750 (median 238000)']
+PASS    0.00s  R3-WS-A B1-england-commute-caveat: 7112 areas outside London had no routed minutes and were left out by the must 'Liverpool St': the search covered them, t
+FAIL    3.13s  R4-WS2 M3-one-price: two prices for one area: ['Redbridge 012C budget factor 206000.0, estimatedPrice 118750, typicalPrice 118750', 'Bexley 016C budget factor 269000.0, estimatedPrice 212500, typicalPrice 212500', 'Croydon 025A budget factor 233000.0, estimatedPrice 265000, typicalPrice 265000', 'Bexley 007A budget factor 278000.0, estimatedPrice 226000, typicalPrice 226000']
+FAIL    1.31s  R4-WS2 M3-similar-one-price: find_similar_areas prices differ: ['Lambeth 035C 450000.0 vs overview 378500']
+FAIL    0.00s  R4-WS1 m2-rent-fresh: rent month before 2026-09: [('uk:lsoa:E01004394', '2026-08')]
+FAIL    1.24s  R4-WS1 m16-ofsted-dated: Greenleaf has no inspectionDate
+FAIL    5.97s  R4-WS1 m11-puregym-seven-sisters: Tottenham Green West · N15: PureGym 43.0 min
+FAIL    2.71s  R4-WS2 B3-house-intent: flat markets kept: ['Hackney 019F Homerton South · E9 Hackney']
+FAIL    0.00s  R4-WS2 M3-within-first: stretch above a within row: ['Hackney 019F', 'Southwark 001A', 'Waltham Forest 025E']
+FAIL    8.99s  R4-WS2 B1-clear-fails-out: clear fails listed: ['tech-dev: Waltham Forest 014G place:puregym 71.0 min (target 12)', 'tech-dev: Haringey 029D place:puregym 47.3 min (target 12)', 'tech-dev: Haringey 015F place:puregym 69.0 min (target 12)', 'tech-dev: Haringey 025D place:puregym 53.8 min (target 12)']
+SKIP    0.00s  R4-WS2 L-live-musts: no measured must: CLOSE_KNIT_LIVE_TFL looks off
+FAIL    0.00s  R4-WS2 V-labels: labels: ["Newham 004D place:liverpool-st label ''", "Newham 004D budgetLabel 'within budget: typical house ~£497,000'", 'Newham 004D crime verifyUrl None', "Newham 006C place:liverpool-st label ''"]
+FAIL    0.09s  R4-WS2 m8-borough-names: find_areas failed: Error executing tool find_areas: invalid-query: unknown borough 'Waltham Forest': see search_places
+FAIL    1.08s  R4-WS3 V-verify-urls: verifyUrl not on its primary source: ['Newham 004D commute: https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.55114%2C0.04901&InputTo=51.51766%2C-0.08448&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime', 'Newham 004D price: None', 'Newham 004D crime: None', 'Newham 006C commute: https://tfl.gov.uk/plan-a-journey/results?InputFrom=51.54831%2C0.01150&InputTo=51.51766%2C-0.08448&Date=20261103&Time=0830&TimeIs=Departing&JourneyPreference=leasttime']
+FAIL    0.13s  R4-WS3 M2-highams-park: range [47, 57] misses TfL 38-45
+PASS    0.46s  WS3 m9-rate-previous: ratePrevious not-stored
+PASS    0.42s  WS3 m15-rank-schools-metres: 10 schools
+PASS    0.00s  WS3 guidance-instructions: 8390 chars
+PASS    0.00s  WS3 guidance-skill-stale-phrases: 4 files clean
+44 PASS, 17 FAIL, 1 SKIP -> /private/tmp/claude-501/-Users-vadim-project-close-knit--claude-worktrees-london-wildlife-trees-layers-7ce1bc/766863fe-dd7f-460e-b596-5a8e43133957/scratchpad/r4-cold-all.json

@@ -1,0 +1,50 @@
+/* SEO board items 1, 2 and 4: the area answer card, the H1's search words and intro, and the home page's Browse areas. */
+.area-title__words { font-size: 0.75em; font-weight: 700; letter-spacing: -0.01em; }
+.area-intro { margin: var(--space-1) 0 0; max-width: 68ch; color: var(--ink); font-size: var(--fs-md); line-height: 1.5; }
+
+.area-answer { display: grid; gap: var(--space-3); margin-top: var(--space-5); padding: var(--space-6); border-radius: 18px; background: var(--surface); }
+.area-answer__title { margin: 0; font: 800 var(--fs-lg)/1.2 var(--font-display); letter-spacing: -0.02em; }
+.area-answer__lead { margin: 0; font-size: var(--fs-md); font-weight: 500; line-height: 1.5; }
+.area-answer__asof { color: var(--muted); font-weight: 400; white-space: nowrap; }
+.area-answer__facts { display: grid; gap: var(--space-3); margin: 0; }
+.area-answer__fact { display: grid; grid-template-columns: 110px minmax(0, 1fr) 210px; gap: var(--space-1) var(--space-4); align-items: center; }
+.area-answer__fact dt { font-size: var(--fs-sm); font-weight: 650; }
+.area-answer__fact dd { margin: 0; }
+.area-answer__value { font-size: var(--fs-md); font-weight: 800; line-height: 1.25; }
+.area-answer__value small { display: block; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; line-height: 1.35; }
+.area-answer__missing { color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
+.area-answer__strip { display: grid; gap: 2px; }
+.area-answer__ends { display: flex; justify-content: space-between; color: var(--muted); font-size: var(--fs-2xs); font-weight: 600; }
+.area-answer__sources { margin: 0; padding-top: var(--space-3); border-top: 1px solid var(--rule); color: var(--muted); font-size: var(--fs-2xs); font-weight: 600; line-height: 1.45; }
+.area-answer__sources a { color: var(--muted); }
+
+@media (max-width: 640px) {
+  .area-answer { padding: var(--space-4); }
+  .area-answer__fact { grid-template-columns: minmax(0, 1fr); }
+  .area-answer__fact dt { color: var(--muted); font-size: var(--fs-xs); }
+}
+
+/* Over the map's fixed panels once scrolled to (they sit at z-index 11–13), under its header (20) and menus. */
+.browse-areas { position: relative; z-index: 19; padding: var(--space-8) var(--space-4); background: var(--paper); }
+.browse-areas__card { max-width: 1180px; margin: 0 auto; display: grid; gap: var(--space-4); padding: var(--space-6); border-radius: 18px; background: var(--surface); }
+.browse-areas__card h2 { margin: 0; font: 800 var(--fs-lg)/1.2 var(--font-display); letter-spacing: -0.02em; }
+.browse-areas__cols { display: grid; grid-template-columns: 230px minmax(0, 1fr) 260px; gap: var(--space-7); }
+.browse-areas__cols h3 { margin: 0 0 6px; color: var(--muted); font-size: var(--fs-2xs); font-weight: 750; }
+.browse-areas__list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.browse-areas__list--boroughs { display: block; columns: 3; column-gap: var(--space-5); }
+.browse-areas__list--boroughs li { break-inside: avoid; }
+.browse-areas__list a { display: flex; align-items: center; min-height: 32px; font-size: var(--fs-sm); font-weight: 600; text-decoration: none; }
+.browse-areas__list a:hover { text-decoration: underline; }
+.browse-areas__more { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
+.browse-areas__note { margin: 0; color: var(--muted); font-size: var(--fs-2xs); font-weight: 600; }
+.browse-areas__tags { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: var(--space-3) 0 0; border-top: 1px solid var(--rule); list-style: none; }
+.browse-areas__tags a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--radius-pill); background: var(--chip); font-size: var(--fs-sm); font-weight: 700; text-decoration: none; }
+
+@media (max-width: 900px) {
+  .browse-areas__cols { grid-template-columns: minmax(0, 1fr); gap: var(--space-5); }
+  .browse-areas__list--boroughs { columns: 2; }
+}
+@media (max-width: 640px) {
+  .browse-areas__card { padding: var(--space-4); }
+  .browse-areas__list a { min-height: 44px; }
+}

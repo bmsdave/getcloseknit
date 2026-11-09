@@ -4,7 +4,7 @@ The loaders stage product releases; none of them activates while CLOSE_KNIT_STAG
 and PGOPTIONS='-c close_knit.stage_only=on' for psql and psycopg, for every step it runs). At the end of the run
 `finish` composes one release from everything the run staged (the active release's members with each staged
 release's additions and removals), builds its ranks and coverage, checks the coverage guard, runs
-`release_build --tiers 0,1 --release <id>` and only then activates it.
+`release_build --tiers 0,1 --release <id>` and only then activates it, then pings IndexNow (indexnow.py).
 
     python3 release_guard.py activate <database-url> [--release-build "<command>"]   finish a run by hand
 
@@ -24,7 +24,10 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import indexnow
+
 STAGE_ONLY_ENV = "CLOSE_KNIT_STAGE_ONLY"
+ANALYZE_MEMBERS = "ANALYZE product_release_member"
 THRESHOLD_ENV = "CLOSE_KNIT_COVERAGE_DROP_THRESHOLD_PERCENT"
 THRESHOLD_SETTING = "close_knit.coverage_drop_threshold_percent"
 STAGE_ONLY_SETTING = "close_knit.stage_only"
@@ -58,6 +61,9 @@ def activate(cur, release_id: str, environ=os.environ) -> bool:
         return False
     set_threshold(cur, environ)
     cur.execute("SELECT activate_product_release(%s)", (release_id,))
+    # A new release id is not in the planner's statistics yet: it estimated 1 member row instead of ~490, chose a
+    # nested loop and query(level: "rgn") hit its 8 s timeout. The table is small; this takes ms.
+    cur.execute(ANALYZE_MEMBERS)
     return True
 
 
@@ -182,6 +188,8 @@ def finish(url: str, base: str | None = None, since=None, label: str = "refresh"
     with psycopg.connect(url, row_factory=dict_row) as conn, conn.cursor() as cur:
         activate(cur, release_id, {k: v for k, v in environ.items() if k != STAGE_ONLY_ENV})
     print(f"activated {release_id}; next: release_build --tiers 2,3 in the background")
+    # Search engines hear the pages changed (indexnow.py: needs CLOSE_KNIT_INDEXNOW_KEY; never raises).
+    indexnow.ping(environ)
     return release_id
 
 

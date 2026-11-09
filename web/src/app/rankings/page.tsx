@@ -8,6 +8,7 @@ import {
   availableRankings, boroughTable, RANKING_GROUPS, RANKING_TILES, rankingBySlug, rankingGroupAnchor, rankingPreview, tileGoodPair, type RankingGroup,
 } from "@/lib/area-pages";
 import { loadAreaPages } from "@/lib/area-pages-data";
+import { MATCH_RANKINGS, matchRankingPath } from "@/lib/match-rankings";
 import { pageMetadata } from "@/lib/seo";
 
 import { RankingTileCard, type TileVariant } from "./ranking-tile";
@@ -22,8 +23,8 @@ export const metadata: Metadata = pageMetadata({
 const CRUMBS = [{ label: "London", href: "/area/london" }, { label: "Rankings", href: null }];
 
 /** Each group's yarn: the dot by its name and its tiles' mini bars. */
-const GROUP_YARN: Record<RankingGroup | "Boroughs", string> = {
-  Boroughs: "var(--yarn-sky)", Cost: "var(--yarn-tangerine)", Safety: "var(--yarn-cherry)", Schools: "var(--yarn-sun)",
+const GROUP_YARN: Record<RankingGroup | "Boroughs" | "Combined", string> = {
+  Boroughs: "var(--yarn-sky)", Combined: "var(--yarn-leaf)", Cost: "var(--yarn-tangerine)", Safety: "var(--yarn-cherry)", Schools: "var(--yarn-sun)",
   "Getting around": "var(--yarn-cobalt)", "Going out": "var(--yarn-pink)", "Everyday life": "var(--yarn-sky)",
   "Homes & area": "var(--yarn-leaf)",
 };
@@ -65,8 +66,9 @@ export default async function RankingsPage() {
       </div>
       {loaded && <DemoNote mode={loaded.mode} />}
       <nav className="rankings-index__bar" aria-label="Ranking groups" data-testid="ranking-chips">
-        <a href={`#${anchor("Boroughs")}`} className="rankings-chip">Boroughs</a>
-        {sections.map(({ group }) => <a key={group} href={`#${anchor(group)}`} className="rankings-chip">{group}</a>)}
+        <a href={`#${anchor("Boroughs")}`} data-control="rankings.chip" className="rankings-chip">Boroughs</a>
+        <a href={`#${anchor("Combined")}`} data-control="rankings.chip" className="rankings-chip">Combined</a>
+        {sections.map(({ group }) => <a key={group} href={`#${anchor(group)}`} data-control="rankings.chip" className="rankings-chip">{group}</a>)}
       </nav>
       <div className="rankings-index__groups">
         <section id={anchor("Boroughs")} className="rankings-group rankings-group--boroughs" aria-labelledby={`${anchor("Boroughs")}-title`}>
@@ -76,6 +78,18 @@ export default async function RankingsPage() {
               slug: null, href: "/area/london", title: "London boroughs side by side: price, crime, income, schools, families, going out",
               level: "Boroughs", top: boroughs,
             }]]} />
+          </ul>
+        </section>
+        {/* Several measures at once, scored by My match, one neighbourhood per borough (lib/match-rankings.ts). */}
+        <section id={anchor("Combined")} className="rankings-group" aria-labelledby={`${anchor("Combined")}-title`} data-testid="rankings-combined">
+          <GroupHead id={anchor("Combined")} label="Combined" yarn={GROUP_YARN.Combined} count={count(MATCH_RANKINGS.length)} />
+          <ul className="rankings-tiles">
+            {MATCH_RANKINGS.map((ranking) => (
+              <li key={ranking.slug} className="rankings-tile">
+                <a data-control="rankings.tile" data-control-value={ranking.slug} className="rankings-tile__name" href={matchRankingPath(ranking)}>{ranking.title}</a>
+                <span className="rankings-group__count">Ranked on {ranking.rankedOn}, one per borough</span>
+              </li>
+            ))}
           </ul>
         </section>
         {sections.map(({ group, tiles }) => (
