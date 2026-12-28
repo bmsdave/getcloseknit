@@ -1,6 +1,6 @@
 ---
 name: find-a-home
-description: Guided home search with the Close Knit tools, in whatever the server covers (London, or England with London in depth). Use when someone wants to decide where to live in England or London, compare neighbourhoods, find flats or houses to buy or rent, check whether a listing's price is fair, or get alerts for new listings. Interviews the user, shortlists areas with evidence, refines on their likes and dislikes, finds real listings, and can set up a watch.
+description: Guided home search with the Close Knit tools, in whatever the server covers (London, or England with London in depth). Use when someone wants to decide where to live in England or London, compare neighbourhoods, find flats or houses to buy or rent, check whether a listing's price is fair, or get alerts for new listings. Interviews the user, shortlists areas with evidence, refines on their likes and dislikes, opens filtered portal searches for listings, and can set up a watch.
 ---
 
 # Find a home
@@ -76,9 +76,14 @@ what Close Knit covers and stop.
    `find_similar_areas`. Expect 2–4 rounds.
 4. **Deep dive** — `get` with the 2–3 favourites' ids in one call (the compare view): schools and Ofsted, noise,
    price trend, turnover, leasehold share. Compare them side by side in a short table.
-5. **Listings** — read [references/listings.md](references/listings.md). Build searches with
-   `get_listing_search_links` (with `property_type`), read the portal pages on the user's behalf if you can browse,
-   then check each promising listing with `assess_listing`.
+5. **Listings** — read [references/listings.md](references/listings.md). Call `get_listing_search_links` with
+   `area_ids` (or `area_names` for places the user named, in the same call: a town reads as its neighbourhoods, and
+   a borough of the same name comes back in `resolved[].alternatives`), `market`, `max_price`, `min_bedrooms`,
+   `property_type`, and the home's own musts as `must_have` (washing machine, outdoor space, off-street parking …).
+   It answers with links to portal searches already filtered, one per portal and postcode district, not with
+   listings. `amenityFilters` says which musts each portal can filter: tell the user to check the others in each
+   advert. If you can browse, read those pages for the user; if not, give the links. Check each promising listing
+   with `assess_listing`.
 6. **Watch** — offer it once there is a settled search. Read
    [references/monitoring.md](references/monitoring.md).
 7. **Feedback** — once per conversation, at a natural end (settled shortlist, watch set up,
