@@ -30,8 +30,8 @@ If the `close-knit` tools are missing, say the connector is not reachable; never
    - `sort`: `{metric, dir}`, `{stat: "median", metric}`, `{deviation: metric}`.
    - `saved: "metric:crime"` runs a named ranking (`describe_data(kind: "ranking")` lists them).
    - `kind: "school"` ranks schools (`phase`, `ofsted`, `measure`, `near`).
-   Answers come in pages of 10: `next` (with `release`, so pages don't shift) gives the next; `download` is a CSV
-   link with every row for the user or a code agent.
+   Answers come in pages of 10: `next` (with `release`, so pages don't shift) gives the next; a CSV
+   link in the answer holds every row.
 3. **Read in depth** — `get(ids)` for 1-10 things by typed id (`uk:lsoa:…`, `uk:msoa:…`, `uk:lad:…`, `uk:rgn:…`,
    `sector:…`, `pc:…`, `uprn:…`, `school:…`, `place:…`; `search_places` turns a name into an id). Without
    `select` it gives a summary and an index of sections; `select: ["safety.rate", "layers.air-no2"]` gives
@@ -75,9 +75,9 @@ never substitute a proxy silently: when the nearest metric Close Knit has differ
 (`defs.not`) before the table.
 
 - **One kind of crime** is `crime-<category>` (`crime-theft-from-the-person`, `crime-burglary`, ...: every
-  police.uk category per 1,000 residents at LSOA, MSOA and LAD), never the total `crime` or a top-5 mix.
+  police category per 1,000 residents at LSOA, MSOA and LAD), never the total `crime` or a top-5 mix.
   Anti-social behaviour is `crime-anti-social-behaviour`, an incident log outside the crime rate. British
-  Transport Police publishes on police.uk as its own force; Close Knit's rates leave it out: say exactly that.
+  Transport Police is its own force in the national police data; Close Knit's rates leave it out: say exactly that.
 - **A council's or region's figure** is its own row: `query(level: "lad")` reads a LAD's own rate for metrics
   that hold one (`ownRows` in `describe_data`), and `defs.refs` gives England and the region. A group row's
   median of LSOAs is not the council's figure: call it "the median neighbourhood" if you quote it.
@@ -117,7 +117,7 @@ the dates, never "rising" alone.
 
 - A null, suppressed or missing figure means no data there: say so, never fill it.
 - If `describe_data(query: …)` finds no metric for the question (a hospital's waiting times, a council's
-  spending), say Close Knit does not have it and name the official source: police.uk,
+  spending), say Close Knit does not have it and name the official source: the national police data site,
   DfE Compare school performance, Ofsted, ONS, HM Land Registry, NHS, the council.
 - When the person will quote a ranking (an article, a post, a report), open the official source for the top
   one or two figures (a `verifyUrl` where the answer has one) and say whether it matches. If it does not, say
@@ -126,7 +126,7 @@ the dates, never "rising" alone.
 ## The answer
 
 - Two or three sentences, then a compact table: rank, name, value with unit, and one context column
-  (borough, outcode or the best LSOA). At most 10 rows unless asked; give the `download` link for the rest.
+  (borough, outcode or the best LSOA). At most 10 rows unless asked; give the CSV link for the rest.
 - Under the table: what is counted, period, level, scope, source. One line.
 - Then one standout and one next step as a question: "Want the neighbourhoods inside Salford?"
 

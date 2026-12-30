@@ -7,7 +7,7 @@ matters most; it shortlists areas, shows the evidence and opens filtered searche
 - `explore-places`: questions about areas, schools and places.
 
 The plugin connects to `https://getcloseknit.com/mcp`. It is free and needs no account. If the tools are missing,
-open `/mcp` in Claude Code, or Connectors in the Claude app, and reconnect `close-knit`.
+reconnect Close Knit in your connector settings.
 
 **Not legal, financial or other professional advice.** Answers about prices, rents, tenancies and leases are general
 information from public records. Check your own case with a qualified adviser before you act on it.

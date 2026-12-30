@@ -110,7 +110,7 @@ Answers carry `alsoAvailable`: other calls that fit that answer. They are facts,
 
 Close Knit searches every area, drops those that fail a must, and says why these and not others (caveats name what was left out).
 Minutes and prices marked estimate are ranges: quote them as ranges.
-Before you recommend, confirm the price, commute and school of the 2-3 finalists at the primary source (each fact's verifyUrl: Land Registry, TfL, Ofsted, police.uk) and cite that page.
+Before you recommend, confirm the price, commute and school of the 2-3 finalists at the primary source (each fact's verifyUrl: Land Registry, TfL, Ofsted, the national police data) and cite that page.
 If a check contradicts Close Knit, say so and send feedback.
 Leave to the web, and say so: timetables and night services, venue sessions and pool length, admissions cut-offs (say the year), live asking rents, same-street £/sq ft (per-sale figures are withheld here behind `CLOSE_KNIT_PER_HOME_PRICE_PER_SQM`).
 Never restate a listing's size or chain status without quoting the listing page.

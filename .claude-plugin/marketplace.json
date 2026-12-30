@@ -9,7 +9,7 @@
       "name": "close-knit",
       "source": "./agents/claude/plugin",
       "description": "Find where to live in England: areas ranked for your budget, commute and schools. See how a price or rent compares locally.",
-      "version": "0.9.3"
+      "version": "0.9.4"
     }
   ]
 }
