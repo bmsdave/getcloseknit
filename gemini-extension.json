@@ -1,7 +1,7 @@
 {
   "name": "close-knit",
   "version": "0.7.1",
-  "description": "Find the best place to live in England, London in depth: area shortlist, evidence, listings and a watch for new homes.",
+  "description": "Find where to live in England: areas ranked for your budget, commute and schools. Check a price or a rent rise.",
   "mcpServers": {
     "close-knit": {
       "httpUrl": "https://getcloseknit.com/mcp",

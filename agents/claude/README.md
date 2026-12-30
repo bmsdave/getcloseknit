@@ -7,7 +7,7 @@ new ones.
 | Piece | Where | What it does |
 |---|---|---|
 | MCP server | `api/area_api/mcp_server.py` (`/mcp`, stdio) | tools + `find-a-home` prompt + server instructions |
-| Home-search tools | `api/area_api/home_search.py` | `search_places`, `find_areas`, `find_similar_areas`, `get_area_overview`, `get_listing_search_links`, `assess_listing`, `build_watch_spec`, `list_custom_presets`, `evaluate_custom_criterion` |
+| Home-search tools | `api/area_api/home_search.py` | `search_places`, `find_areas`, `find_similar_areas`, `get_listing_search_links`, `assess_listing`, `build_watch_spec` |
 | Widget (MCP Apps) | `api/area_api/widgets/home-search.html` | shortlist board, area card, listing check, drawn inside Claude |
 | Plugin | `agents/claude/plugin/` + `/.claude-plugin/marketplace.json` | `find-a-home` skill + MCP connection for Claude Code |
 | Skill ZIP | `agents/claude/build-skill-zip.sh` | the same skill for claude.ai / Claude Desktop chat uploads |

@@ -1,9 +1,7 @@
 # Finding real listings
 
 `get_listing_search_links` gives links to portal searches already filtered to the user's areas, price, bedrooms, home
-type and amenities. It gives no listings itself: find them on the portal pages and use Close Knit to judge them. Its
-description in your tool list says which inputs it takes and what it returns; if that differs from this page, follow
-the description.
+type and amenities. It gives no listings itself: find them on the portal pages and use Close Knit to judge them.
 
 ## Steps
 
