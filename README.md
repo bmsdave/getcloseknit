@@ -1,6 +1,6 @@
 # Close Knit
 
-Close Knit helps people choose where to live in England, check a home's asking price and check a rent rise.
+Close Knit helps people choose where to live in England and see how a home's price or rent compares locally.
 It ranks areas for a budget, commute and schools, with London in depth. It is a map site ([getcloseknit.com](https://getcloseknit.com)), a public API and a
 remote MCP server that AI assistants call: recorded sale prices, rents, crime, schools, flood risk, noise,
 deprivation, broadband, planning and commute times, from official open data. It is free, with no account.
