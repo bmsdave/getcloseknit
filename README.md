@@ -1,7 +1,7 @@
 # Close Knit
 
-Close Knit is evidence about neighbourhoods and homes in England, with London in depth, to help people
-choose where to live. It is a map site ([getcloseknit.com](https://getcloseknit.com)), a public API and a
+Close Knit helps people choose where to live in England, check a home's asking price and check a rent rise.
+It ranks areas for a budget, commute and schools, with London in depth. It is a map site ([getcloseknit.com](https://getcloseknit.com)), a public API and a
 remote MCP server that AI assistants call: recorded sale prices, rents, crime, schools, flood risk, noise,
 deprivation, broadband, planning and commute times, from official open data. It is free, with no account.
 
@@ -49,27 +49,27 @@ with the arguments as a JSON body; the tool index with JSON schemas is `GET /api
 and the [server card](https://getcloseknit.com/.well-known/mcp/server-card.json), which lists every tool.
 
 The tools: `find_areas`, `match_areas`, `find_similar_areas`, `open_shared_search`, `search_places`,
-`get_commute` (home search); `search_areas`, `get_area_overview`, `get_area_evidence_pack`, `list_metrics`,
-`get_area_metric`, `rank_areas_by_metric`, `get_flood_risk`, `get_rent_levels` (areas); `get_home_prices`,
-`get_address_history`, `get_nearby_sales_summary`, `get_market_depth` (homes and prices);
-`get_listing_search_links`, `assess_listing`, `build_watch_spec` (listings); `list_custom_presets`,
-`evaluate_custom_criterion` (your own criteria from places on the map); `rank_schools`,
-`list_school_measures` (schools); `send_feedback`.
+`get_commute` (choose where to live); `assess_listing`, `check_area_rent` (check a price or a rent);
+`get_listing_search_links`, `build_watch_spec` (listings); `describe_data`, `get`, `query`, `get_places`,
+`search`, `fetch` (data); `send_feedback`, `rate_answer`.
 
 ## Example answers
 
-Answers from the live server, October 2026. Figures change with each data release.
+Answers from the live server, December 2026. Figures change with each data release.
 
-**"How much crime is there around Clapham Junction?"** `search_areas` finds the neighbourhood
-(Wandsworth 012A, SW11) and `get_area_metric(crime)` answers: 74.4 recorded crimes per 1,000 residents in
-the 12 months to August 2026, a higher rate than 58% of London's neighbourhoods and 65% of England's; the
-largest categories are violence and sexual offences and anti-social behaviour. Source: police.uk street
-crime, Open Government Licence v3.0. Confidence high (observed, not modelled).
+**"How much crime is there around Clapham Junction?"** `search_places` finds the neighbourhood
+(Clapham Junction & East Hill, SW11) and `get` with its id answers: 74.4 recorded crimes per 1,000 residents in the
+12 months to September 2026, a higher rate than 59% of London's neighbourhoods; violence and sexual offences and
+anti-social behaviour are the largest categories. Source: police.uk street crime, Open Government Licence v3.0.
 
-**"Where in the North West are homes cheapest per square metre?"** `rank_areas_by_metric` with
-`region: "North West"` puts three Blackpool neighbourhoods first at £970/m², tied. Confidence medium: they
-had too few sales of their own, so the figure is their MSOA's (`quality: "fallback"`). Source: HM Land Registry
-Price Paid with EPC floor areas.
+**"Where in the North West are homes cheapest per square metre?"** `query` with `scope: "North West"`, sorted by
+`price-per-square-metre`, puts a central Blackpool neighbourhood first at £905/m² (12 months to October 2026), then
+three on Blackpool's South Promenade at £987/m². Source: HM Land Registry Price Paid with EPC floor areas.
+
+**"My landlord wants £2,100 for a 2-bed in E17, up from £1,900 last November. Is that fair?"** `check_area_rent`
+answers: average 2-bed rents in Waltham Forest rose 4.2% from November 2025 to November 2026, which would make the rent
+£1,980; the proposed rise is 10.5%, £120 a month above that. It adds the tenant's rights on a rise (gov.uk) and a page
+to send the landlord. Source: ONS Price Index of Private Rents, borough-wide, so never one home's market rent.
 
 **"Help me find a 2-bed flat to buy in London under £600k, within 30 minutes of King's Cross."**
 `search_places` resolves King's Cross, `find_areas` returns a ranked shortlist with each area's standing,
