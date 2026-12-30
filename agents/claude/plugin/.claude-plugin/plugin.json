@@ -1,7 +1,7 @@
 {
   "name": "close-knit",
-  "version": "0.9.2",
-  "description": "Find where to live in England: areas ranked for your budget, commute and schools. Check a price or a rent rise.",
+  "version": "0.9.3",
+  "description": "Find where to live in England: areas ranked for your budget, commute and schools. See how a price or rent compares locally.",
   "author": { "name": "Close Knit" },
   "homepage": "https://getcloseknit.com/agents",
   "privacyPolicyUrl": "https://getcloseknit.com/privacy",

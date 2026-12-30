@@ -1,7 +1,7 @@
 {
   "name": "close-knit",
   "version": "0.7.1",
-  "description": "Find where to live in England: areas ranked for your budget, commute and schools. Check a price or a rent rise.",
+  "description": "Find where to live in England: areas ranked for your budget, commute and schools. See how a price or rent compares locally.",
   "mcpServers": {
     "close-knit": {
       "httpUrl": "https://getcloseknit.com/mcp",
