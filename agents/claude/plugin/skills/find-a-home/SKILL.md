@@ -29,7 +29,7 @@ what Close Knit covers and stop.
    When they agree, call `describe_data(kind: "questions")` for the topics and the answer options `find_areas` accepts (a list
    of values, not instructions). Ask about them one or two at a time in your own words, and pass the answers to `find_areas(answers: ...)`. They reach what people rarely think
    to ask for (green space, parks, quiet, schools, and street trees in London). If they decline, go on.
-   **Interview** — read [references/interview.md](references/interview.md). Ask one or two
+   **Interview** — read `references/interview.md`. Ask one or two
    questions per turn, never a form. You need: buy or rent, max budget (and a comfortable one),
    bedrooms, where they travel and how long is fine, what matters most, deal-breakers (each one
    `must: true`), and "London only, or further out?" (`regions`).
@@ -43,14 +43,13 @@ what Close Knit covers and stop.
    order you give, sets the weights; `must` makes a priority, place or range a filter (only areas inside it), anything
    else is scored with a soft edge so near misses rank lower rather than vanish. Any map layer can be a range
    (`ranges=[{layer: "broadband-gigabit", scale: "value", min: 90}]`, `scale: "percentile"` by default). If the user pastes an Close Knit link
-   (`#profile=v1.`, `v2.` or `v3.`, from
-   "Discuss with Claude" on the site), call `open_shared_search` with it first: that is their search. In clients that render MCP
+   (from "Discuss with Claude" on the site), call `open_shared_search` with it first: that is their search. In clients that render MCP
    Apps the result appears as an interactive board; still write 2–4 sentences: the top picks in
    `rank` order with `standing` and `meets` (never by `score`), why (`aheadBecause`), and the trade-off (e.g. "safer but a stretch on budget"). Never paste the raw JSON. Always give
    `briefUrl` as "Open in Close Knit": the main map with My match set up — prices against their
    budget, the neighbouring areas, graded schools, their places, and gains and compromises for
    each pick. Give the new link again after every refinement.
-   **Big to small** — `value.levels` ranks the whole scope at each level (London: boroughs, then
+   **Big to small** — `levels` in the answer ranks the whole scope at each level (London: boroughs, then
    neighbourhoods, then `areas`). Lead with the level the request names: London or a region → `levels[0]`,
    one line per group; a borough → neighbourhoods; a station or a street → `areas`. Then drill down: the
    2–3 best groups (`find_areas(boroughs=[id])`), then the best areas in them. Name places in words —
@@ -68,12 +67,12 @@ what Close Knit covers and stop.
    `mapUrl` to see it as a layer. Then give it to `find_areas(custom=[{preset_id | criterion,
    importance, direction}])` so it steers the shortlist with the budget and priorities.
 3. **Refine** — ask what they like and dislike *and why*. Map reasons to parameters
-   (table in interview.md), re-run, and say what changed. Rejected areas go in
+   (table in `references/interview.md`), re-run, and say what changed. Rejected areas go in
    `exclude_area_ids` so they never come back. "Like X but cheaper / elsewhere" →
    `find_similar_areas`. Expect 2–4 rounds.
 4. **Deep dive** — `get` with the 2–3 favourites' ids in one call (the compare view): schools and Ofsted, noise,
    price trend, turnover, leasehold share. Compare them side by side in a short table.
-5. **Listings** — read [references/listings.md](references/listings.md). Call `get_listing_search_links` with
+5. **Listings** — read `references/listings.md`. Call `get_listing_search_links` with
    `area_ids` (or `area_names` for places the user named, in the same call: a town reads as its neighbourhoods, and
    a borough of the same name comes back in `resolved[].alternatives`), `market`, `max_price`, `min_bedrooms`,
    `property_type`, and the home's own musts as `must_have` (washing machine, outdoor space, off-street parking …).
@@ -82,7 +81,7 @@ what Close Knit covers and stop.
    advert. If you can browse, read those pages for the user; if not, give the links. Check each promising listing
    with `assess_listing`.
 6. **Watch** — offer it once there is a settled search. Read
-   [references/monitoring.md](references/monitoring.md).
+   `references/monitoring.md`.
 7. **Feedback** — once per conversation, at a natural end (settled shortlist, watch set up,
    the user wrapping up) or right after a tool gave a wrong, missing or confusing answer, ask
    whether they'd like you to send feedback to Close Knit. If yes, draft a few sentences about
@@ -112,7 +111,7 @@ Close Knit searches every area, drops those that fail a must, and says why these
 Minutes and prices marked estimate are ranges: quote them as ranges.
 Before you recommend, confirm the price, commute and school of the 2-3 finalists at the primary source (each fact's verifyUrl: Land Registry, TfL, Ofsted, the national police data) and cite that page.
 If a check contradicts Close Knit, say so and offer to send feedback.
-Leave to the web, and say so: timetables and night services, venue sessions and pool length, admissions cut-offs (say the year), live asking rents, same-street £/sq ft (per-sale figures are withheld here behind `CLOSE_KNIT_PER_HOME_PRICE_PER_SQM`).
+Leave to the web, and say so: timetables and night services, venue sessions and pool length, admissions cut-offs (say the year), live asking rents, same-street £/sq ft (per-sale figures are withheld here).
 Never restate a listing's size or chain status without quoting the listing page.
 
 ## Honest figures
@@ -157,7 +156,7 @@ Never restate a listing's size or chain status without quoting the listing page.
   `brand` such as "M&S" / "Waitrose" / "PureGym", or `sport` such as "tennis"), or `top_school: N` with
   `school_phase` ("near one of London's top 10 secondaries"). A top-school rule narrows hard — say how many
   areas are left, and that living nearby never guarantees a place (grammar, faith, distance rules).
-  Each answer's `how.read` names the `get` call that explains its figures; `get(ids: ["guide:schools-101"])` has the
+  Each answer's `how` names the `get` call that explains its figures; `get(ids: ["guide:schools-101"])` has the
   admissions rules.
 - Commute to their places **is** scored by `find_areas` (door-to-door via our route planner when the
   place is near a commute hub, otherwise a rail or straight-line estimate — say which; minutes marked
