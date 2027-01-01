@@ -1,8 +1,8 @@
 # Close Knit for Claude
 
 Talk to Claude to find where to live in England (London in depth): it interviews you, shortlists neighbourhoods with
-evidence, refines them on your likes and dislikes, finds homes on the portals and can watch for
-new ones.
+evidence, refines them on your likes and dislikes, finds homes on the portals and gives you a ready
+text for checking new ones.
 
 | Piece | Where | What it does |
 |---|---|---|
@@ -81,8 +81,8 @@ Settings → Connectors → Add custom connector → `https://<tunnel-host>/mcp`
 Expect: one or two follow-up questions → shortlist (board in Claude app / claude.ai) → "not for me:
 too expensive" removes an area and the next run says what changed → "like Ealing 027B but cheaper"
 → overview of a favourite with schools and the price trend → portal links that open filtered
-searches → a real listing checked with `assess_listing` → a watch created as a scheduled task, and
-its second run reports only new listings.
+searches → a real listing checked with `assess_listing` → a ready text for checking new
+listings (the skill creates no task), and pasting it again reports only new ones.
 
 ## Publish
 

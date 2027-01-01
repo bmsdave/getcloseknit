@@ -3,7 +3,7 @@
 Helps you decide where to live in England, with London in depth. Tell Claude your budget, your commute and what
 matters most; it shortlists areas, shows the evidence and opens filtered searches on the property portals.
 
-- `find-a-home`: a guided home search, from the first questions to a watch for new homes.
+- `find-a-home`: a guided home search, from the first questions to a ready text for checking new homes.
 - `explore-places`: questions about areas, schools and places.
 
 The plugin connects to `https://getcloseknit.com/mcp`. It is free and needs no account. If the tools are missing,
